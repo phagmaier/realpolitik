@@ -11,6 +11,8 @@ Lead a civilization from its first city to the space age on a generated hex map,
 - The first playable *release* is the full campaign, not a demo, short scenario or early-era game. The owner plays internal builds at every milestone; none of them counts as that release.
 - Standard world of roughly 4,000 hexes. Aim for 300–400 rounds in a contested game. A win takes effect as soon as it is earned, even in an earlier age.
 - Rivals play every system, not just armies. Normal rivals have no hidden advantages. Harder settings may grant declared economic bonuses, never privileged information.
+- **Reference machine (2026-12-25).** Performance is judged on [the owner's laptop](#hardware-and-performance).
+- **License (2026-12-25).** [MIT](../LICENSE) for code and original content. The owner does not plan to sell the game and welcomes reuse. Dependencies and contributed assets need permissive terms; do not add noncommercial or share-alike material.
 - Original code, names, text, maps, art, audio, technology graph, civilization abilities and number tables. Matching how a mechanic works is intended; copying its expression or data is not. [Research](research/strategy-games.md#license-boundary) explains the boundary. Record provenance for contributed assets and historical claims.
 
 **Delegated decisions.** Everything below, including all numbers, is an agent choice within those constraints. Revise it on evidence, recording the reason, the updated acceptance example and the affected [tasks](TASKS.md). Architecture lives in the [decision records](adr/0001-headless-rust.md) and terms in the [glossary](GLOSSARY.md).
@@ -250,10 +252,23 @@ Save locally at human decision boundaries, including after any order. Autosave a
 
 ## Hardware and performance
 
-Targets to demonstrate, **not measured results**. Reference class: x86-64 Linux, four modern laptop CPU cores, 8 GB system RAM, integrated Intel or AMD graphics, no discrete GPU. Test a release build offline at 1366 × 768 and check layout at 1920 × 1080. Record CPU, graphics adapter, driver, display backend, resolution, build, scenario and seed. A high-end desktop or software renderer alone cannot certify the target.
+Targets to demonstrate, **not measured results**. The owner's laptop is the reference machine.
+
+| Part | Reference |
+| --- | --- |
+| Model | Framework Laptop 13, AMD Ryzen 7040 series |
+| Processor | Ryzen 7 7840U, 8 cores and 16 threads |
+| Graphics | Integrated Radeon 780M, Mesa 26.3 |
+| Memory | 16 GB, shared with graphics |
+| Display | 2256 × 1504 at 60 Hz, scale 2, which leaves **1128 × 752 points** for layout |
+| System | NixOS, Wayland under Hyprland |
+
+Measure a release build offline, full screen at native resolution, on AC power with the balanced power profile. Record the power state, kernel, Mesa version, build, scenario and seed. Report a battery run as well, without gating on it. No other machine or software renderer can certify the targets, and passing here promises nothing about weaker laptops.
+
+Every screen must fit 1128 × 752 points. Also check the layout at 1920 × 1080 with scale 1, and offer an interface scale setting.
 
 - Collect at least 20 late-game waits from saved positions after round 250 with all eight empires active, 16 city-states, populated trade routes and contested fronts. Time from End Turn to usable human input, including every actor, autosave and mandatory presentation. Exclude optional animation. Nearest-rank p95 under 5 seconds. Report median, p95, slowest and per-system costs.
-- While panning a dense region with an overlay, p95 frame time at most 33 ms over 10 seconds. Labels, focus and hit targets fit the smaller screen. Peak resident memory below 2 GiB in the same campaign. The command-line simulation needs no display, graphics device or network.
+- While panning a dense region with an overlay, p95 frame time at most 33 ms over 10 seconds. Peak resident memory below 2 GiB in the same campaign. The command-line simulation needs no display, graphics device or network.
 
 ## Acceptance
 
@@ -273,8 +288,6 @@ Targets to demonstrate, **not measured results**. Reference class: x86-64 Linux,
 
 Nothing here blocks the first task.
 
-- **Owner, before any public release:** choose a license for the project.
-- **Owner, before hardware sign-off:** name the reference laptop.
 - **Agents:** select and source the eight civilizations; design the technology graph; settle costs against the pacing targets.
 - **Evidence needed from play:** how often games end before the industrial era, how much late-game management remains, and whether closing a pass offers several credible responses.
 

@@ -33,7 +33,7 @@ Each system lands complete in its milestone. That means rivals use it, ledgers e
 Prove the whole path once, small: content data → rules → rival → save → window. A fresh session should finish each task.
 
 - [ ] **RP-009 — Found a city and watch it grow.** No dependency. [Settlement](rules/settlement.md).
-  - Create the Cargo workspace and lockfile, mise pin, `crates/sim`, `crates/lab` and `scenarios/first-city.json`: a small fixed hex map, one empire, one settler. Orders: found, set production, lock a citizen, end turn.
+  - Create the Cargo workspace (`license = "MIT"`) and lockfile, mise pin, `crates/sim`, `crates/lab` and `scenarios/first-city.json`: a small fixed hex map, one empire, one settler. Orders: found, set production, lock a citizen, end turn.
   - Deliver `cargo run -p lab -- run scenarios/first-city.json`, printing ordered results as JSON, with no display needed. Add the verified commands to `AGENTS.md`.
   - Check `cargo test -p lab --test first_city`: every row of the `first-city` table through settlement 6, then its variants. Leave settlement 7 to RP-010, because the storehouse has no effect yet. Malformed scenarios fail before any result, naming the field.
 
@@ -59,12 +59,12 @@ Prove the whole path once, small: content data → rules → rival → save → 
 
 - [ ] **RP-015 — Play it in a window.** Depends on RP-014. [Interface](SPEC.md#interface).
   - Add `crates/desktop` and the locked Nix development shell. Show the map, fog, city screen, technology tree, next-decision button, alerts, ledgers, save and load. Set the atlas style here with a few original symbols, because every later screen inherits it.
-  - Check `cargo test -p desktop --test first_cities` for selection, keyboard and pointer parity, and blocked input during the rival's turn. Then play 60 rounds in a real window at 1366 × 768, measure labels and hex picking, and keep the capture and driver details.
+  - Check `cargo test -p desktop --test first_cities` for selection, keyboard and pointer parity, and blocked input during the rival's turn. Then play 60 rounds full screen on the [reference laptop](SPEC.md#hardware-and-performance), measure labels and hex picking at 1128 × 752 points, and keep the capture and driver details.
   - **Owner build 1.** Question: is the turn rhythm pleasant, and can you read the map at a glance?
 
 - [ ] **RP-016 — Measure a full-size world early.** Depends on RP-015. [Performance](SPEC.md#hardware-and-performance).
   - Build a synthetic 80 × 52 late-game world: eight empires with 12 cities each, 16 city-states, 400 units, 200 effect sources per empire and dense roads.
-  - Check `cargo test -p lab --test scale` compares any cached result with the naive evaluator. Record release-mode time for settlement, visibility, connections, rival decisions, frame time and memory on named hardware. Name the dominant cost and decide what to cache. This is an early warning, not the release gate.
+  - Check `cargo test -p lab --test scale` compares any cached result with the naive evaluator. Record release-mode time for settlement, visibility, connections, rival decisions, frame time and memory on the [reference laptop](SPEC.md#hardware-and-performance). Name the dominant cost and decide what to cache. This is an early warning, not the release gate.
 
 - [ ] **RP-017 — Review M1 and expand M2.** Depends on RP-016. Review the recorded range against [A2, A4 and A7](SPEC.md#acceptance).
   - Look for hidden information reaching rivals or refusals, double payment, unguarded changes, saved derived state and content logic outside the effects system. Fix defects or record the blocker. Record the end revision, then write M2's tasks.
@@ -146,9 +146,9 @@ Goal: every path is winnable, by people and rivals, near the intended pace. Spec
 Goal: the full campaign, ready to install. Spec: [interface](SPEC.md#interface), [performance](SPEC.md#hardware-and-performance), [acceptance](SPEC.md#acceptance).
 
 - Replace all placeholder art: terrain, units, buildings, wonders, leaders and icons in the atlas style, with provenance for each asset.
-- Sound cues and background music, original or freely licensed with provenance.
+- Sound cues and background music, original or permissively licensed with provenance.
 - Handbook polish, first-time hints, settings, key bindings and a full keyboard-only game.
 - A Linux package that runs without development tools.
-- Hardware sign-off. **Blocked until the owner names a reference laptop.** A faster development machine cannot waive it.
+- Hardware sign-off on the [reference laptop](SPEC.md#hardware-and-performance), from real late-game saves rather than the RP-016 synthetic world.
 - Final review from the previous boundary for leaks, save compatibility, unreachable paths and performance, with evidence for every [acceptance](SPEC.md#acceptance) row.
 - **Owner build 8** is the release candidate.
