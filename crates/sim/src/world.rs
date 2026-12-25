@@ -3,9 +3,10 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::city::{City, CityId, CityReport, CityView, Output, WORK_RADIUS};
+use crate::city::{City, CityId, CityReport, CityView, WORK_RADIUS};
 use crate::definition::{InvalidDefinition, Rules, Settler, UnitId, WorldDefinition};
 use crate::hex::Hex;
+use crate::{Content, Effects, Ledger, Quantity};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -48,8 +49,9 @@ pub enum Unresolved {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Settlement {
     pub round: u32,
-    pub gold_added: i64,
-    pub gold: i64,
+    pub gold_added: Quantity,
+    pub gold: Quantity,
+    pub workers: u32,
     pub cities: Vec<CityReport>,
 }
 
@@ -96,19 +98,21 @@ pub struct World {
 
 #[derive(Clone, Debug)]
 struct Empire {
-    gold: i64,
+    gold: Quantity,
+    effects: Effects,
     settler: Option<Settler>,
     cities: Vec<City>,
 }
 
 impl World {
-    pub fn new(definition: WorldDefinition) -> Result<Self, InvalidDefinition> {
-        let (rules, settler) = definition.validate()?;
+    pub fn new(definition: WorldDefinition, content: Content) -> Result<Self, InvalidDefinition> {
+        let (rules, settler, effects) = definition.validate(content)?;
         Ok(World {
             rules,
             round: 1,
             empire: Empire {
-                gold: 0,
+                gold: Quantity::ZERO,
+                effects,
                 settler: Some(settler),
                 cities: Vec::new(),
             },
@@ -124,13 +128,29 @@ impl World {
         }
     }
 
-    pub fn inspect_city(&self, id: CityId) -> Result<CityView, Refusal> {
+    pub fn effects(&self) -> &Effects {
+        &self.empire.effects
+    }
+
+    fn city(&self, id: CityId) -> Result<&City, Refusal> {
         self.empire
             .cities
             .iter()
             .find(|city| city.id == id)
-            .map(|city| city.view(&self.rules))
             .ok_or(Refusal::NoSuchCity(id))
+    }
+
+    pub fn inspect_city(&self, id: CityId) -> Result<CityView, Refusal> {
+        Ok(self
+            .city(id)?
+            .view(&self.rules, &self.empire.effects, self.round))
+    }
+
+    pub fn explain_city(&self, id: CityId) -> Result<Ledger, Refusal> {
+        Ok(self
+            .city(id)?
+            .output(&self.rules, &self.empire.effects, self.round)
+            .0)
     }
 
     pub fn preview_settlement(&self) -> Settlement {
@@ -165,13 +185,13 @@ impl World {
     }
 
     fn set_production(&mut self, id: CityId, queue: &[String]) -> Result<Vec<Event>, Refusal> {
-        let city = self.empire.city_mut(id)?;
+        let city = city_mut(&mut self.empire.cities, id)?;
         let mut queued = BTreeSet::new();
         for building in queue {
             if self.rules.building_cost(building).is_none() {
                 return Err(Refusal::NoSuchBuilding(building.clone()));
             }
-            if city.buildings.contains(building) {
+            if self.empire.effects.buildings(id).contains(building) {
                 return Err(Refusal::AlreadyBuilt(building.clone()));
             }
             if !queued.insert(building) {
@@ -186,7 +206,7 @@ impl World {
     }
 
     fn lock_citizen(&mut self, id: CityId, tile: Hex) -> Result<Vec<Event>, Refusal> {
-        let city = self.empire.city_mut(id)?;
+        let city = city_mut(&mut self.empire.cities, id)?;
         let distance = tile.distance(city.at);
         if !self.rules.contains(tile) {
             return Err(Refusal::OffTheMap(tile));
@@ -215,28 +235,43 @@ impl World {
     }
 }
 
-impl Empire {
-    fn city_mut(&mut self, id: CityId) -> Result<&mut City, Refusal> {
-        self.cities
-            .iter_mut()
-            .find(|city| city.id == id)
-            .ok_or(Refusal::NoSuchCity(id))
-    }
+fn city_mut(cities: &mut [City], id: CityId) -> Result<&mut City, Refusal> {
+    cities
+        .iter_mut()
+        .find(|city| city.id == id)
+        .ok_or(Refusal::NoSuchCity(id))
+}
 
+impl Empire {
     fn settle(&mut self, rules: &Rules, round: u32) -> Settlement {
-        let outputs: Vec<Output> = self.cities.iter().map(|city| city.output(rules)).collect();
-        let gold_added = outputs.iter().map(|output| output.gold).sum();
-        self.gold += gold_added;
+        let ledgers: Vec<_> = self
+            .cities
+            .iter()
+            .map(|city| city.output(rules, &self.effects, round).0)
+            .collect();
+        let gold_added = ledgers
+            .iter()
+            .fold(Quantity::ZERO, |sum, ledger| sum + ledger.total.gold);
+        self.gold = self.gold + gold_added;
         let cities = self
             .cities
             .iter_mut()
-            .zip(outputs)
-            .map(|(city, output)| city.settle(output, rules))
+            .zip(ledgers)
+            .map(|(city, ledger)| {
+                let report = city.settle(ledger, rules);
+                if let Some(id) = &report.completed {
+                    self.effects
+                        .acquire(&rules.content, id, Some(city.id), round)
+                        .expect("only validated buildings enter the queue");
+                }
+                report
+            })
             .collect();
         Settlement {
             round,
             gold_added,
             gold: self.gold,
+            workers: self.effects.workers(),
             cities,
         }
     }

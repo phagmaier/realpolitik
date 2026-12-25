@@ -1,49 +1,28 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
-use std::iter::Sum;
 
 use serde::{Deserialize, Serialize};
 
 use crate::definition::{Rules, Yields};
 use crate::hex::Hex;
+use crate::{Effects, Ledger, LedgerLine, Output, Quantity};
 
 pub(crate) const WORK_RADIUS: u16 = 3;
 const FOOD_PER_CITIZEN: i64 = 2;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct CityId(pub u32);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-pub struct Output {
-    pub food: i64,
-    pub production: i64,
-    pub gold: i64,
-}
-
-impl Sum<Yields> for Output {
-    fn sum<I: Iterator<Item = Yields>>(sources: I) -> Self {
-        let nothing = Output {
-            food: 0,
-            production: 0,
-            gold: 0,
-        };
-        sources.fold(nothing, |total, source| Output {
-            food: total.food + i64::from(source.food),
-            production: total.production + i64::from(source.production),
-            gold: total.gold + i64::from(source.gold),
-        })
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct CityReport {
     pub city: CityId,
-    pub food_surplus: i64,
-    pub food_stored: i64,
+    pub ledger: Ledger,
+    pub food_surplus: Quantity,
+    pub food_stored: Quantity,
     pub population: u32,
-    pub production_added: i64,
-    pub production_lost: i64,
-    pub production_stored: i64,
+    pub production_added: Quantity,
+    pub production_lost: Quantity,
+    pub production_stored: Quantity,
     pub completed: Option<String>,
 }
 
@@ -53,14 +32,15 @@ pub struct CityView {
     pub at: Hex,
     pub population: u32,
     pub output: Output,
-    pub food_surplus: i64,
-    pub food_stored: i64,
-    pub food_to_grow: i64,
+    pub sources: Vec<LedgerLine>,
+    pub food_surplus: Quantity,
+    pub food_stored: Quantity,
+    pub food_to_grow: Quantity,
     pub worked_tiles: Vec<Hex>,
     pub locked_tiles: Vec<Hex>,
     pub queue: Vec<String>,
-    pub progress: BTreeMap<String, i64>,
-    pub production_overflow: i64,
+    pub progress: BTreeMap<String, Quantity>,
+    pub production_overflow: Quantity,
     pub buildings: BTreeSet<String>,
 }
 
@@ -69,18 +49,17 @@ pub(crate) struct City {
     pub(crate) id: CityId,
     pub(crate) at: Hex,
     population: u32,
-    food_stored: i64,
+    food_stored: Quantity,
     locked_tiles: Vec<Hex>,
     pub(crate) queue: Vec<String>,
-    progress: BTreeMap<String, i64>,
-    production_overflow: i64,
-    pub(crate) buildings: BTreeSet<String>,
+    progress: BTreeMap<String, Quantity>,
+    production_overflow: Quantity,
 }
 
 struct ProductionResult {
-    added: i64,
-    lost: i64,
-    stored: i64,
+    added: Quantity,
+    lost: Quantity,
+    stored: Quantity,
     completed: Option<String>,
 }
 
@@ -90,12 +69,11 @@ impl City {
             id,
             at,
             population: 1,
-            food_stored: 0,
+            food_stored: Quantity::ZERO,
             locked_tiles: Vec::new(),
             queue: Vec::new(),
             progress: BTreeMap::new(),
-            production_overflow: 0,
-            buildings: BTreeSet::new(),
+            production_overflow: Quantity::ZERO,
         }
     }
 
@@ -108,20 +86,28 @@ impl City {
         self.release_surplus_locks();
     }
 
-    pub(crate) fn output(&self, rules: &Rules) -> Output {
-        self.worked_tiles(rules)
-            .into_iter()
-            .map(|tile| rules.yields_at(tile))
-            .chain([rules.city_center])
-            .sum()
+    pub(crate) fn output(
+        &self,
+        rules: &Rules,
+        effects: &Effects,
+        round: u32,
+    ) -> (Ledger, Vec<Hex>) {
+        let worked = self.worked_tiles(rules);
+        let tiles = worked
+            .iter()
+            .map(|&tile| rules.yields_at(tile))
+            .chain([(rules.city_center, None)]);
+        let ledger = effects.ledger(&rules.content, self.id, round, tiles);
+        (ledger, worked)
     }
 
-    pub(crate) fn settle(&mut self, output: Output, rules: &Rules) -> CityReport {
-        let food_surplus = self.food_surplus(output);
+    pub(crate) fn settle(&mut self, ledger: Ledger, rules: &Rules) -> CityReport {
+        let food_surplus = self.food_surplus(ledger.total);
         self.feed(food_surplus);
-        let production = self.produce(output.production, rules);
+        let production = self.produce(ledger.total.production, rules);
         CityReport {
             city: self.id,
+            ledger,
             food_surplus,
             food_stored: self.food_stored,
             population: self.population,
@@ -132,22 +118,23 @@ impl City {
         }
     }
 
-    pub(crate) fn view(&self, rules: &Rules) -> CityView {
-        let output = self.output(rules);
+    pub(crate) fn view(&self, rules: &Rules, effects: &Effects, round: u32) -> CityView {
+        let (ledger, worked_tiles) = self.output(rules, effects, round);
         CityView {
             city: self.id,
             at: self.at,
             population: self.population,
-            output,
-            food_surplus: self.food_surplus(output),
+            output: ledger.total,
+            sources: ledger.lines,
+            food_surplus: self.food_surplus(ledger.total),
             food_stored: self.food_stored,
-            food_to_grow: food_to_grow(self.population),
-            worked_tiles: self.worked_tiles(rules),
+            food_to_grow: Quantity::whole(food_to_grow(self.population)),
+            worked_tiles,
             locked_tiles: self.locked_tiles.clone(),
             queue: self.queue.clone(),
             progress: self.progress.clone(),
             production_overflow: self.production_overflow,
-            buildings: self.buildings.clone(),
+            buildings: effects.buildings(self.id).clone(),
         }
     }
 
@@ -161,7 +148,7 @@ impl City {
                 food,
                 production,
                 gold,
-            } = rules.yields_at(*tile);
+            } = rules.yields_at(*tile).0;
             let total = u64::from(food) + u64::from(production) + u64::from(gold);
             (Reverse((total, food, production)), *tile)
         });
@@ -173,20 +160,20 @@ impl City {
             .collect()
     }
 
-    fn food_surplus(&self, output: Output) -> i64 {
-        output.food - FOOD_PER_CITIZEN * i64::from(self.population)
+    fn food_surplus(&self, output: Output) -> Quantity {
+        output.food - Quantity::whole(FOOD_PER_CITIZEN * i64::from(self.population))
     }
 
-    fn feed(&mut self, surplus: i64) {
+    fn feed(&mut self, surplus: Quantity) {
         let balance = self.food_stored + surplus;
-        let cost = food_to_grow(self.population);
+        let cost = Quantity::whole(food_to_grow(self.population));
         if balance >= cost {
             self.population += 1;
             self.food_stored = balance - cost;
-        } else if balance >= 0 {
+        } else if balance >= Quantity::ZERO {
             self.food_stored = balance;
         } else {
-            self.food_stored = 0;
+            self.food_stored = Quantity::ZERO;
             self.population = (self.population - 1).max(1);
             self.release_surplus_locks();
         }
@@ -200,14 +187,14 @@ impl City {
         self.locked_tiles.drain(..surplus);
     }
 
-    fn produce(&mut self, production: i64, rules: &Rules) -> ProductionResult {
+    fn produce(&mut self, production: Quantity, rules: &Rules) -> ProductionResult {
         let current = self
             .queue
             .first()
             .and_then(|item| Some((item.clone(), rules.building_cost(item)?)));
         let Some((item, cost)) = current else {
             return ProductionResult {
-                added: 0,
+                added: Quantity::ZERO,
                 lost: production,
                 stored: self.production_overflow,
                 completed: None,
@@ -215,23 +202,22 @@ impl City {
         };
 
         let overflow = std::mem::take(&mut self.production_overflow);
-        let progress = self.progress.remove(&item).unwrap_or(0) + overflow + production;
+        let progress = self.progress.remove(&item).unwrap_or_default() + overflow + production;
         if progress < cost {
             self.progress.insert(item, progress);
             return ProductionResult {
                 added: production,
-                lost: 0,
+                lost: Quantity::ZERO,
                 stored: progress,
                 completed: None,
             };
         }
 
         self.queue.remove(0);
-        self.buildings.insert(item.clone());
         self.production_overflow = progress - cost;
         ProductionResult {
             added: production,
-            lost: 0,
+            lost: Quantity::ZERO,
             stored: self.production_overflow,
             completed: Some(item),
         }

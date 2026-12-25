@@ -1,6 +1,6 @@
 # 0002 — One effects system for all rules content
 
-Accepted as a delegated engineering decision on 2026-12-25. Nothing is built yet. Decide this before any technology, building or policy exists, because every later system depends on it.
+Accepted as a delegated engineering decision on 2026-12-25. The first implementation covers the [worked example](#worked-example). Extend the vocabulary only when another rule needs it.
 
 ## Problem
 
@@ -47,6 +47,14 @@ The result is (10 + 3 + 2) × 130% = **19.50**. Multiplying percentages in seque
 - A `grant` of one free worker pays once across save, load, preview and losing and regaining its source.
 - An unknown kind, condition or reference fails on load and names the entry and field.
 - Adding a sixth source of a kind already supported needs a content change only.
+
+## First content file
+
+[Rules](../../content/rules.json) uses stable entry IDs. A scenario lists the buildings it offers with fixture costs, the empire's starting `sources` and any tile `improvement`. Building yields target their city; other yields target all owned cities. The source supplies the duration, so a timed source cannot leave one of its bonuses running. Grants target the empire once per source ID, independent of where that source was acquired. These defaults cover the example without needing a separate selector for each effect.
+
+`lab explain <scenario> --city <id>` shows current yields after the last step. Settlement reports keep the ledger from collection, before growth and completion. Lines start with worked tiles, then contributions in entry ID order, with percentages shown as percentage points. The [settlement rules](../rules/settlement.md#yield-ledger) define the timing.
+
+Version 1 allows up to 65,535 effects in the file, each worth up to 65,535 units or percentage points. Individual limits alone would let stacked worker grants exceed the empire counter. With both limits even an all-grant file fits, and a city can retain exact hundredths when every worked tile qualifies for every bonus. A restored grant history must account for the workers paid, including grants from sources no longer held.
 
 ## Trade-offs
 

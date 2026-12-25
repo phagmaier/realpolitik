@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "entries": {
+    "storehouse": {
+      "source": "building",
+      "effects": [
+        { "kind": { "yield": "food" }, "amount": { "flat": 2 } }
+      ]
+    },
+    "workshop": {
+      "source": "building",
+      "effects": [
+        { "kind": { "yield": "production" }, "amount": { "flat": 3 } },
+        { "kind": { "grant": "worker" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "metal_casting": {
+      "source": "technology",
+      "effects": [
+        { "kind": { "yield": "production" }, "amount": { "flat": 1 }, "per": "worked_mine" }
+      ]
+    },
+    "guild_charter": {
+      "source": "policy",
+      "effects": [
+        { "kind": { "yield": "production" }, "amount": { "percent": 10 } }
+      ]
+    },
+    "golden_age": {
+      "source": { "golden_age": { "rounds": 10 } },
+      "effects": [
+        { "kind": { "yield": "production" }, "amount": { "percent": 20 } }
+      ]
+    }
+  }
+}

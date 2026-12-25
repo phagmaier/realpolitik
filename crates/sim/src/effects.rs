@@ -1,0 +1,242 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+
+use crate::content::{Amount, Condition, Content, Count, Kind, Resource, Source};
+use crate::{CityId, Improvement, Quantity, Yields};
+
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(transparent)]
+pub struct Effects {
+    state: State,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct State {
+    acquired: BTreeMap<String, u32>,
+    buildings: BTreeMap<CityId, BTreeSet<String>>,
+    grants_paid: BTreeSet<String>,
+    workers: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Output {
+    pub food: Quantity,
+    pub production: Quantity,
+    pub gold: Quantity,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Ledger {
+    pub total: Output,
+    pub lines: Vec<LedgerLine>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct LedgerLine {
+    pub source: String,
+    pub resource: Resource,
+    pub amount: Amount<i64>,
+}
+
+impl Effects {
+    pub fn load(content: &Content, text: &str) -> Result<Self, String> {
+        let state: State = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        let check = |id: &str, field: &str, building: bool| {
+            let entry = content
+                .entries
+                .get(id)
+                .ok_or_else(|| format!("{field}: unknown source {id:?}"))?;
+            if (entry.source == Source::Building) != building {
+                return Err(format!("{field}: wrong scope for {id:?}"));
+            }
+            if entry.worker_grant() != 0 && !state.grants_paid.contains(id) {
+                return Err(format!("grants_paid: missing grant for {id:?}"));
+            }
+            Ok(())
+        };
+        for id in state.acquired.keys() {
+            check(id, "acquired", false)?;
+        }
+        for buildings in state.buildings.values() {
+            for id in buildings {
+                check(id, "buildings", true)?;
+            }
+        }
+        let mut workers = 0;
+        for id in &state.grants_paid {
+            let count = content
+                .entries
+                .get(id)
+                .map_or(0, |entry| entry.worker_grant());
+            if count == 0 {
+                return Err(format!("grants_paid: no grant for {id:?}"));
+            }
+            workers += count;
+        }
+        if workers != state.workers {
+            return Err("workers: count disagrees with grants_paid".to_owned());
+        }
+        Ok(Self { state })
+    }
+
+    pub fn acquire(
+        &mut self,
+        content: &Content,
+        id: &str,
+        city: Option<CityId>,
+        round: u32,
+    ) -> Result<(), String> {
+        let entry = content
+            .entries
+            .get(id)
+            .ok_or_else(|| format!("unknown source {id:?}"))?;
+        match (entry.source, city) {
+            (Source::Building, Some(city)) => {
+                self.state
+                    .buildings
+                    .entry(city)
+                    .or_default()
+                    .insert(id.to_owned());
+            }
+            (Source::Building, None) => return Err(format!("building {id:?} needs a city")),
+            (_, Some(_)) => return Err(format!("{id:?} is not a building")),
+            (_, None) => {
+                self.state.acquired.insert(id.to_owned(), round);
+            }
+        }
+        let count = entry.worker_grant();
+        if count != 0 && !self.state.grants_paid.contains(id) {
+            self.state.workers += count;
+            self.state.grants_paid.insert(id.to_owned());
+        }
+        Ok(())
+    }
+
+    pub fn lose(&mut self, id: &str, city: Option<CityId>) {
+        if let Some(city) = city {
+            if let Some(buildings) = self.state.buildings.get_mut(&city) {
+                buildings.remove(id);
+            }
+        } else {
+            self.state.acquired.remove(id);
+        }
+    }
+
+    pub fn workers(&self) -> u32 {
+        self.state.workers
+    }
+
+    pub(crate) fn buildings(&self, city: CityId) -> &BTreeSet<String> {
+        static EMPTY: BTreeSet<String> = BTreeSet::new();
+        self.state.buildings.get(&city).unwrap_or(&EMPTY)
+    }
+
+    fn active(&self, id: &str, source: Source, city: CityId, round: u32) -> bool {
+        match source {
+            Source::Building => self.buildings(city).contains(id),
+            Source::Technology | Source::Policy => self
+                .state
+                .acquired
+                .get(id)
+                .is_some_and(|&start| round >= start),
+            Source::GoldenAge { rounds } => self
+                .state
+                .acquired
+                .get(id)
+                .is_some_and(|&start| round >= start && round - start < u32::from(rounds.get())),
+        }
+    }
+
+    pub fn ledger(
+        &self,
+        content: &Content,
+        city: CityId,
+        round: u32,
+        tiles: impl IntoIterator<Item = (Yields, Option<Improvement>)>,
+    ) -> Ledger {
+        let mut food = 0;
+        let mut production = 0;
+        let mut gold = 0;
+        let mut mines = 0;
+        for (yields, improvement) in tiles {
+            food += i64::from(yields.food);
+            production += i64::from(yields.production);
+            gold += i64::from(yields.gold);
+            mines += i64::from(improvement == Some(Improvement::Mine));
+        }
+        let mut lines = Vec::new();
+        for (resource, value) in [
+            (Resource::Food, food),
+            (Resource::Production, production),
+            (Resource::Gold, gold),
+        ] {
+            if value != 0 {
+                lines.push(LedgerLine {
+                    source: "worked_tiles".to_owned(),
+                    resource,
+                    amount: Amount::Flat(value),
+                });
+            }
+        }
+        let holds = |condition: &Condition| match condition {
+            Condition::Building(id) => self.buildings(city).contains(id),
+            Condition::GoldenAge => content.entries.iter().any(|(id, entry)| {
+                matches!(entry.source, Source::GoldenAge { .. })
+                    && self.active(id, entry.source, city, round)
+            }),
+        };
+        for (id, entry) in &content.entries {
+            if !self.active(id, entry.source, city, round) {
+                continue;
+            }
+            for effect in &entry.effects {
+                let Kind::Yield(resource) = effect.kind else {
+                    continue;
+                };
+                let count = match effect.per {
+                    None => 1,
+                    Some(Count::WorkedMine) => mines,
+                };
+                if count == 0 || !effect.conditions.iter().all(holds) {
+                    continue;
+                }
+                let amount = match effect.amount {
+                    Amount::Flat(n) => Amount::Flat(i64::from(n) * count),
+                    Amount::Percent(n) => Amount::Percent(i64::from(n) * count),
+                };
+                lines.push(LedgerLine {
+                    source: id.clone(),
+                    resource,
+                    amount,
+                });
+            }
+        }
+        Ledger::from_lines(lines)
+    }
+}
+
+impl Ledger {
+    fn from_lines(lines: Vec<LedgerLine>) -> Self {
+        let mut flat = [0; 3];
+        let mut percent = [100; 3];
+        for line in &lines {
+            let index = line.resource as usize;
+            match line.amount {
+                Amount::Flat(value) => flat[index] += value,
+                Amount::Percent(value) => percent[index] += value,
+            }
+        }
+        let yield_of = |resource: Resource| {
+            let i = resource as usize;
+            Quantity(i128::from(flat[i]) * i128::from(percent[i]))
+        };
+        let total = Output {
+            food: yield_of(Resource::Food),
+            production: yield_of(Resource::Production),
+            gold: yield_of(Resource::Gold),
+        };
+        Self { total, lines }
+    }
+}

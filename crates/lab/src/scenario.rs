@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
-use sim::{CityId, CityView, Event, Order, Refusal, Settlement, World, WorldDefinition};
+use sim::{
+    CityId, CityView, Content, Event, Ledger, Order, Refusal, Settlement, World, WorldDefinition,
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -21,7 +23,7 @@ enum Step {
 enum Outcome {
     Accepted(Vec<Event>),
     Refused(String),
-    Inspected(CityView),
+    Inspected(Box<CityView>),
     Previewed(Settlement),
 }
 
@@ -37,16 +39,26 @@ pub struct Scenario {
 }
 
 impl Scenario {
-    pub fn parse(text: &str) -> Result<Self, String> {
+    pub fn parse(text: &str, content: Content) -> Result<Self, String> {
         let mut json = serde_json::Deserializer::from_str(text);
         let definition: ScenarioDefinition =
             serde_path_to_error::deserialize(&mut json).map_err(|error| error.to_string())?;
         json.end().map_err(|error| error.to_string())?;
-        let world = World::new(definition.world).map_err(|invalid| format!("world.{invalid}"))?;
+        let world =
+            World::new(definition.world, content).map_err(|invalid| format!("world.{invalid}"))?;
         Ok(Scenario {
             world,
             steps: definition.steps,
         })
+    }
+
+    pub fn explain(mut self, city: CityId) -> Result<Ledger, Refusal> {
+        for step in self.steps {
+            if let Step::Order(order) = step {
+                let _ = self.world.apply(&order);
+            }
+        }
+        self.world.explain_city(city)
     }
 
     pub fn run(self) -> Vec<StepResult> {
@@ -65,7 +77,7 @@ impl Scenario {
 fn perform(world: &mut World, step: &Step) -> Result<Outcome, Refusal> {
     match step {
         Step::Order(order) => world.apply(order).map(Outcome::Accepted),
-        Step::Inspect { city } => world.inspect_city(*city).map(Outcome::Inspected),
+        Step::Inspect { city } => Ok(Outcome::Inspected(Box::new(world.inspect_city(*city)?))),
         Step::PreviewSettlement => Ok(Outcome::Previewed(world.preview_settlement())),
     }
 }

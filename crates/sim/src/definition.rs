@@ -5,6 +5,7 @@ use std::num::{NonZeroU16, NonZeroU32};
 use serde::{Deserialize, Serialize};
 
 use crate::hex::Hex;
+use crate::{Content, Effects, Quantity};
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -12,6 +13,8 @@ pub struct WorldDefinition {
     pub map: MapDefinition,
     pub city_center: Yields,
     pub buildings: Vec<BuildingDefinition>,
+    #[serde(default)]
+    pub sources: Vec<String>,
     pub settler: Settler,
 }
 
@@ -28,6 +31,13 @@ pub struct MapDefinition {
 pub struct TileDefinition {
     pub at: Hex,
     pub yields: Yields,
+    pub improvement: Option<Improvement>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Improvement {
+    Mine,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
@@ -73,7 +83,8 @@ impl std::error::Error for InvalidDefinition {}
 pub(crate) struct Rules {
     columns: u16,
     rows: u16,
-    tile_yields: BTreeMap<Hex, Yields>,
+    tile_yields: BTreeMap<Hex, (Yields, Option<Improvement>)>,
+    pub(crate) content: Content,
     pub(crate) city_center: Yields,
     building_costs: BTreeMap<String, NonZeroU32>,
 }
@@ -83,7 +94,7 @@ impl Rules {
         hex.column < self.columns && hex.row < self.rows
     }
 
-    pub(crate) fn yields_at(&self, hex: Hex) -> Yields {
+    pub(crate) fn yields_at(&self, hex: Hex) -> (Yields, Option<Improvement>) {
         self.tile_yields.get(&hex).copied().unwrap_or_default()
     }
 
@@ -97,16 +108,20 @@ impl Rules {
             .filter(move |hex| hex.distance(center) <= u32::from(radius))
     }
 
-    pub(crate) fn building_cost(&self, id: &str) -> Option<i64> {
+    pub(crate) fn building_cost(&self, id: &str) -> Option<Quantity> {
         self.building_costs
             .get(id)
-            .map(|cost| i64::from(cost.get()))
+            .map(|cost| Quantity::whole(i64::from(cost.get())))
     }
 }
 
 impl WorldDefinition {
-    pub(crate) fn validate(self) -> Result<(Rules, Settler), InvalidDefinition> {
+    pub(crate) fn validate(
+        self,
+        content: Content,
+    ) -> Result<(Rules, Settler, Effects), InvalidDefinition> {
         let mut rules = Rules {
+            content,
             columns: self.map.columns.get(),
             rows: self.map.rows.get(),
             tile_yields: BTreeMap::new(),
@@ -117,15 +132,22 @@ impl WorldDefinition {
         for (index, tile) in self.map.tiles.into_iter().enumerate() {
             let field = || format!("map.tiles[{index}].at");
             require_on_map(&rules, tile.at, field)?;
-            if rules.tile_yields.insert(tile.at, tile.yields).is_some() {
+            if rules
+                .tile_yields
+                .insert(tile.at, (tile.yields, tile.improvement))
+                .is_some()
+            {
                 return Err(invalid(field(), format!("{} is listed twice", tile.at)));
             }
         }
 
         for (index, building) in self.buildings.into_iter().enumerate() {
             let field = || format!("buildings[{index}].id");
-            if building.id.is_empty() {
-                return Err(invalid(field(), "must not be empty".to_owned()));
+            if !rules.content.is_building(&building.id) {
+                return Err(invalid(
+                    field(),
+                    format!("unknown building {:?}", building.id),
+                ));
             }
             if rules.building_costs.contains_key(&building.id) {
                 return Err(invalid(
@@ -136,8 +158,14 @@ impl WorldDefinition {
             rules.building_costs.insert(building.id, building.cost);
         }
 
+        let mut effects = Effects::default();
+        for (index, id) in self.sources.iter().enumerate() {
+            effects
+                .acquire(&rules.content, id, None, 1)
+                .map_err(|problem| invalid(format!("sources[{index}]"), problem))?;
+        }
         require_on_map(&rules, self.settler.at, || "settler.at".to_owned())?;
-        Ok((rules, self.settler))
+        Ok((rules, self.settler, effects))
     }
 }
 

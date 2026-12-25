@@ -15,6 +15,12 @@ Settle one empire completely before the next actor acts.
 
 Anything completed in steps 4 and 5 changes yields from the *next* settlement. It never adds a second payout to this one. A new citizen is assigned immediately and works from the next settlement. Completed units appear in the city, or on the nearest legal hex if it is full, and can act this turn. Queries, previews, saves and loads never settle anything.
 
+## Yield ledger
+
+Count the center and worked tiles once. Only a mine with a citizen on it counts toward a bonus per worked mine. Add flat bonuses to that base, then apply the sum of the percentages once. Keep hundredths through consumption, growth, queue changes, overflow and the treasury. See the [worked production example](../adr/0002-content-effects.md#worked-example).
+
+A building changes its own city. Technologies, policies and a golden age affect every city of the empire. An effect with several conditions needs all of them in the same snapshot. A golden age starting in round 1 lasts through round 10; the world step before round 11 ends it. A one-time grant belongs to the empire: a workshop grants one free worker on completion, not again when another workshop is built or the first is replaced. A preview can predict the worker but cannot claim it.
+
 ## Growth
 
 Each citizen eats two food. The surplus fills a store. A city of population `p` grows when the store reaches
@@ -47,7 +53,7 @@ One empire, one city, no upkeep, no other yields. The city center gives 3 food, 
 | 6 | 2 | 6 | 2 | 4 | 2 | 6 |
 | 7 | 4 | 10 | 2 | 4 | 6 | 7 |
 
-The city grows at settlement 3 and finishes the storehouse at settlement 6, keeping 2 production. The extra food first arrives at settlement 7. Between those two settlements the player queues a second item too costly to finish at once, because an empty queue would lose settlement 7's production.
+The city grows at settlement 3 and finishes the storehouse at settlement 6, keeping 2 production. The extra food first arrives at settlement 7. Between those two settlements the player queues a workshop costing 30 production, because an empty queue would lose settlement 7's production.
 
 Also exercise these variants:
 

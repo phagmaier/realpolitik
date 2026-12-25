@@ -9,7 +9,10 @@
       ]
     },
     "city_center": { "food": 3, "production": 2, "gold": 1 },
-    "buildings": [{ "id": "storehouse", "cost": 16 }],
+    "buildings": [
+      { "id": "storehouse", "cost": 16 },
+      { "id": "workshop", "cost": 30 }
+    ],
     "settler": { "id": 1, "at": { "column": 2, "row": 2 } }
   },
   "steps": [
@@ -20,6 +23,8 @@
     { "order": "end_turn" },
     { "order": "end_turn" },
     { "order": "end_turn" },
+    { "order": "end_turn" },
+    { "order": { "set_production": { "city": 1, "queue": ["workshop"] } } },
     { "order": "end_turn" }
   ]
 }

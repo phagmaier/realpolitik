@@ -101,7 +101,7 @@ fn food_and_population(settlement: &Value) -> (i64, i64, i64) {
 }
 
 #[test]
-fn six_settlements_match_the_table() {
+fn seven_settlements_match_the_table() {
     let settlements = settlements(&parse_results(run_lab(&fixture_path())));
     let rows: Vec<[i64; 7]> = settlements
         .iter()
@@ -129,6 +129,7 @@ fn six_settlements_match_the_table() {
             [2, 2, 2, 4, 10, 1, 4],
             [2, 4, 2, 4, 14, 1, 5],
             [2, 6, 2, 4, 2, 1, 6],
+            [4, 10, 2, 4, 6, 1, 7],
         ]
     );
 
@@ -138,12 +139,37 @@ fn six_settlements_match_the_table() {
         .collect();
     assert_eq!(completed[..5], [&Value::Null; 5]);
     assert_eq!(completed[5], "storehouse");
+    assert_eq!(completed[6], &Value::Null);
+}
+
+#[test]
+fn explain_shows_the_final_city_ledger_or_refuses_an_unknown_city() {
+    let explain = |id: &str| {
+        Command::new(env!("CARGO_BIN_EXE_lab"))
+            .arg("explain")
+            .arg(fixture_path())
+            .args(["--city", id])
+            .output()
+            .unwrap()
+    };
+    let output = explain("1");
+    assert!(output.status.success());
+    let ledger: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(ledger["total"], json!({"food":8,"production":4,"gold":1}));
+    assert!(
+        ledger["lines"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({"source":"storehouse", "resource":"food", "amount":{"flat":2}}))
+    );
+    let missing = explain("2");
+    assert_rejected("there is no city 2", missing);
 }
 
 #[test]
 fn looking_never_settles() {
     let undisturbed = settlements(&results("undisturbed", &fixture()));
-    assert_eq!(undisturbed.len(), 6);
+    assert_eq!(undisturbed.len(), 7);
 
     let mut steps = Vec::new();
     for step in fixture()["steps"].as_array().unwrap() {
@@ -160,9 +186,9 @@ fn looking_never_settles() {
     }
     let predicted: Vec<&Value> = watched
         .chunks(5)
-        .skip(1)
-        .take(undisturbed.len())
-        .map(|looks| &looks[2]["outcome"]["previewed"])
+        .zip(watched.chunks(5).skip(1))
+        .filter(|(_, next)| next[0]["step"]["order"] == "end_turn")
+        .map(|(looks, _)| &looks[2]["outcome"]["previewed"])
         .collect();
     assert_eq!(predicted, undisturbed.iter().collect::<Vec<_>>());
 }
@@ -277,17 +303,15 @@ fn a_shortage_drains_the_store_before_it_costs_a_citizen() {
 
 #[test]
 fn switching_production_keeps_progress() {
-    let mut scenario = fixture_with_steps(vec![
+    let scenario = fixture_with_steps(vec![
         found(),
         queue(&["storehouse"]),
         end_turn(),
-        queue(&["wall", "storehouse"]),
+        queue(&["workshop", "storehouse"]),
         end_turn(),
-        queue(&["storehouse", "wall"]),
+        queue(&["storehouse", "workshop"]),
         end_turn(),
     ]);
-    scenario["world"]["buildings"] =
-        json!([{ "id": "storehouse", "cost": 16 }, { "id": "wall", "cost": 30 }]);
     let stored: Vec<Value> = settlements(&results("switching", &scenario))
         .iter()
         .map(|settlement| settlement["cities"][0]["production_stored"].clone())
@@ -394,11 +418,13 @@ fn malformed_scenarios_fail_before_any_result() {
         s["world"]["buildings"][0]["id"] = json!("");
     });
     case("world.buildings[1].id", |s| {
-        let duplicate = s["world"]["buildings"][0].clone();
-        s["world"]["buildings"]
-            .as_array_mut()
-            .unwrap()
-            .push(duplicate);
+        s["world"]["buildings"][1]["id"] = json!("storehouse");
+    });
+    case("world.buildings[1].id", |s| {
+        s["world"]["buildings"][1]["id"] = json!("missing");
+    });
+    case("world.sources[0]", |s| {
+        s["world"]["sources"] = json!(["workshop"]);
     });
     case("world.settler.at", |s| {
         s["world"]["settler"]["at"]["row"] = json!(5);
