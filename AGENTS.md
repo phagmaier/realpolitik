@@ -10,6 +10,12 @@ Original offline historical empire game for Linux, modeled on Civilization V wit
 - Use the [glossary](docs/GLOSSARY.md) for terms and the decision records for [architecture](docs/adr/0001-headless-rust.md) and [content effects](docs/adr/0002-content-effects.md).
 - Keep rule changes, observable examples and affected tasks together. Record why a delegated rule changed and what evidence supports it. Do not create scaffolding for later tasks.
 
+## Commit and push
+
+- Commit and push to `main` without asking, whenever a change is finished and its checks pass. The owner approved this on 2026-12-25. Use a branch when work is risky or will stay unfinished, and delete it once merged.
+- The [repository](https://github.com/phagmaier/realpolitik) is public and a push cannot be taken back. Before pushing, check that the change holds no secrets, personal data or material outside the [license boundary](docs/research/strategy-games.md#license-boundary).
+- Ask before force-pushing, rewriting pushed history, publishing a release or changing repository settings.
+
 ## Protect the campaign
 
 - Put legality and outcomes in the simulation. The desktop and lab drive the same session. Rival code receives only its own observation and memory. Do not leak hidden facts through previews, refusals, path costs or timing.
