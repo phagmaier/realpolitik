@@ -1,81 +1,154 @@
 # Realpolitik delivery queue
 
-[Campaign contract](SPEC.md#campaign-contract) · [Package ownership](adr/0001-headless-rust.md#decision) · [Terms](GLOSSARY.md)
+[Campaign contract](SPEC.md#campaign-contract) · [Parity checklist](PARITY.md) · [Architecture](adr/0001-headless-rust.md#decision) · [Effects](adr/0002-content-effects.md) · [Terms](GLOSSARY.md)
 
 ## Pickup
 
-- **Next: RP-001.** No implementation tasks completed. Start from the planning commit. The first deliverable is evidence for a single decision; the first player release remains the entire campaign.
-- **Review boundary:** before RP-001 record the exact starting revision here. Before RP-008 capture the last implementation revision. Review the interval between the two; never record a moving branch as reviewed.
-- **Checks:** these are intended targets, not existing commands. Each task creates the specific target it names. Run it from the workspace root and retain the reproduced outcome or failure input, not a generic assertion that the build passed.
-- **Progress:** after a task, retire its checklist entry, record last done, evidence, invalidation conditions and next runnable ID here in the same commit. Include the ID in the commit subject. Git history retains completed entries. Keep IDs stable when splitting later work. Only independent tasks with disjoint owners should run in parallel.
+- **Next: RP-009.** No implementation exists yet.
+- **Last done:** none. RP-001 to RP-008 were retired unstarted on 2026-12-25, when the owner redirected the game toward Vox Populi. Their route fixture is now the first outcome of M2. Do not reuse those IDs.
+- **Review boundary:** before RP-009, record the exact starting revision here. RP-017 reviews from there to a fixed end revision, never a moving branch.
+- **Checks:** commands below are targets that each task creates, not existing commands. Run them from the workspace root and keep the reproduced outcome or failing input.
+- **After a task:** remove its entry, then record last done, evidence, what would invalidate it and the next runnable ID here, in the same commit. Put the ID in the commit subject. Git history keeps completed entries.
+- **Expanding a milestone:** its first task turns the outline into runnable tasks, using what the previous milestone taught. Continue the ID sequence.
 
-## First engineering checkpoint — the price of losing a pass
+## Milestones
 
-Prove the defining decision through the same rules a human and rival will use. This is not a reduced campaign or a separately shipped scenario. The [passage contract](rules/passage.md) supplies the missing fixture data. Do not create empty packages for future milestones.
+| Milestone | The owner can… |
+| --- | --- |
+| M1 · First cities | found cities, explore and research against one rival in a window |
+| M2 · Early empire | play the first 100 rounds on a real generated world |
+| M3 · War | fight a rival that fights back sensibly |
+| M4 · Neighbours | trade, negotiate, spread a religion and court city-states |
+| M5 · Culture and people | pursue wonders, great people and tourism |
+| M6 · Industry to information | play every era and system to the end of the technology graph |
+| M7 · Endings and balance | win or lose by every path at a chosen difficulty |
+| M8 · Release | install and play the finished campaign |
 
-- [ ] **RP-001 — Ask which route serves a city.** No dependency. [A1](SPEC.md#acceptance), [path rules](rules/passage.md#finding-a-route).
-  - Create `crates/sim`, `crates/lab`, the root Cargo workspace and lockfile, mise pin, `scenarios/closed-pass.json` and `crates/lab/tests/passage.rs`. Include only the initial links, actors, cities, control and passage needed to answer this question. Establish a reproducible headless toolchain on Linux; add native build inputs only where needed.
-  - Deliver `cargo run -p lab -- inspect scenarios/closed-pass.json --actor home --city B`. Emit machine-readable route IDs, cost and service; return nonzero with a field-specific diagnostic on malformed input. No GUI runtime or display required. Document the verified invocation in the agent entry point.
-  - Check `cargo test -p lab --test passage`: open gives `p1,p2` and 2; without the grant B is isolated, not free to reach. The seat has service without links. Missing endpoints, duplicate IDs and nonpositive costs fail before a result is emitted. A permuted equal-cost graph chooses the same route.
+Each system lands complete in its milestone. That means rivals use it, ledgers explain it, the handbook lists it, saves and replays cover it, the interface reaches it and its parity row is satisfied. Placeholder art is fine before M8 if the asset ledger marks it.
 
-- [ ] **RP-002 — Predict and execute a closure.** Depends on RP-001. [A1](SPEC.md#acceptance), [fixture variants](rules/passage.md#fixture-closed-pass).
-  - `crates/sim` order, observation and route modules; `crates/lab` scenario runner; `scenarios/closed-pass.json`. Add the scripted sequence of legitimate controller, construction and expiry events. Expose `cargo run -p lab -- run scenarios/closed-pass.json` with ordered, actor-scoped results. Separate privileged fixture setup from legal play orders.
-  - Check `cargo test -p lab --test closure`: preview twice without changing the world, refuse a non-controller, close, finish the bypass, reopen. Also finish first, close, block, repair and expire. Recalculate before the next order, not next round. A hidden unrelated road or unit must not appear in a preview. Compare changed route and cause, not just a final flag.
+**Owner builds.** Every milestone ends with a build the owner plays, with the question they should answer. Record their findings here as tasks before starting the next milestone. Waiting for feedback does not block expanding the next one.
 
-- [ ] **RP-003 — Account for the cost of isolation.** Depends on RP-002. [A1](SPEC.md#acceptance), [service effects](rules/passage.md#what-service-changes).
-  - `crates/sim` settlement, practice and stores rules; enrich the fixture with the specified workshop, contract and force. Extend the existing runner's per-step report. Settle from one consistent state; queries cannot earn benefits.
-  - Check `cargo test -p lab --test isolation`: assert every row of the worked example, including local output, lost access, stores and restored trade. Verify the prebuilt bypass, expired contract, project interruption, substitute work and exact-once resumption. The cut never eliminates B or its force.
+## M1 — First cities
 
-- [ ] **RP-004 — Resume the same crisis.** Depends on RP-003. [A2](SPEC.md#acceptance), [save behavior](SPEC.md#interface-and-saves).
-  - Introduce `crates/session` for order history, the turn boundary and versioned local saves. Move lab orchestration there; leave path and economy rules in `sim`. Add resume and replay to `crates/lab`, and an interrupted-write case in a private temporary directory.
-  - Check `cargo test -p lab --test resume`: reload after step 2, compare each subsequent event and state with uninterrupted play. A changed order reports the first divergent action. A damaged file, incompatible content identity or failed replacement preserves the active session and previous good save. Re-querying a restored city pays nothing.
+Prove the whole path once, small: content data → rules → rival → save → window. A fresh session should finish each task.
 
-- [ ] **RP-005 — Give a rival a reason to change plans.** Depends on RP-004. [A4](SPEC.md#acceptance), [rival rules](SPEC.md#computer-rivals).
-  - In `crates/sim` make a transit purchase and funded bypass construction legal for **either** controller, with costs, duration and affordability. Add `crates/rivals` and integrate it via `crates/session`. Supply `scenarios/transit-choice.json` with a workshop that would lose four coins per settlement, an affordable right costing two for three settlements, and a bypass costing six that takes one settlement to finish. Vary the asking price to twenty, available funds, remaining contract duration and known construction options.
-  - Check `cargo test -p lab --test transit_choice`: a solvent rival protecting three remaining payments buys cheap access, builds rather than overpays when the toll rises, and does neither if no remaining benefit justifies the expense. Compare net benefit after missed income. Concealed forces cannot change the order. Trace the alternatives; reload before choosing and require the same order. Never select by fixture ID.
+- [ ] **RP-009 — Found a city and watch it grow.** No dependency. [Settlement](rules/settlement.md).
+  - Create the Cargo workspace and lockfile, mise pin, `crates/sim`, `crates/lab` and `scenarios/first-city.json`: a small fixed hex map, one empire, one settler. Orders: found, set production, lock a citizen, end turn.
+  - Deliver `cargo run -p lab -- run scenarios/first-city.json`, printing ordered results as JSON, with no display needed. Add the verified commands to `AGENTS.md`.
+  - Check `cargo test -p lab --test first_city`: every row of the `first-city` table through settlement 6, then its variants. Leave settlement 7 to RP-010, because the storehouse has no effect yet. Malformed scenarios fail before any result, naming the field.
 
-- [ ] **RP-006 — Put the decision on the Linux map.** Depends on RP-004. [A1, A7](SPEC.md#acceptance), [interface](SPEC.md#interface-and-saves).
-  - `crates/desktop`, original map symbols, native Nix dependencies and a locked development shell. Display a real session. Inspect B, preview and execute a change as the authorized controller, then inspect B as its owner in a separate scenario view. Do not add a player-switching mode to the campaign. Route overlays and impact labels come from actor observations, not omniscient fixture data.
-  - Check `cargo test -p desktop --test passage_view` for selection, keyboard and pointer parity, duplicate input during processing and focus. Launch the Linux window, exercise the passage sequence and save/resume. Measure label bounds, hex selection and visible route endpoints at the smaller target resolution. Record driver and capture evidence. Lab tests alone cannot close this task.
+- [ ] **RP-010 — Let content change the rules.** Depends on RP-009. [Effects](adr/0002-content-effects.md#worked-example).
+  - Write the worked example's cases as failing tests first, then the effects evaluator, `content/` loading and the ledger. Include one technology, building, policy and timed golden age, enough for the example only.
+  - Check `cargo test -p sim --test effects`: every worked-example case, plus settlement 7 of `first-city`. `cargo run -p lab -- explain <scenario> --city <id>` prints the ledger. This interface is the costliest to change later, so stop and revise the decision record if a case does not fit.
 
-- [ ] **RP-007 — Bound the cost of a busy frontier.** Depends on RP-005 and RP-006. [A4, A7](SPEC.md#acceptance), [hardware targets](SPEC.md#hardware-and-performance).
-  - `crates/lab` scale fixture and timings; `crates/desktop` dense view. Use a reproducible 80 × 50 synthetic map with eight empires, branching roads, active contracts and changed rights. Compare unaffected queries with a single closure and simultaneous interruptions. Keep timing data out of deterministic state.
-  - Check `cargo test -p lab --test network_scale` for agreement with simple independent reachability on small cyclic cases. Record a release-mode sample for route work, rival candidates, pan time and memory on named hardware. Identify the dominant cost and decide whether caching is warranted. This is an early risk check, **not** the late-campaign hardware gate.
+- [ ] **RP-011 — Explore without seeing everything.** Depends on RP-009. [War](SPEC.md#war), [observation](GLOSSARY.md#observation-and-order).
+  - Add terrain, rivers, movement costs, sight, stacking limits, remembered terrain and the actor observation type.
+  - Check `cargo test -p lab --test explore`: a scout pays terrain costs and stops legally at a surprise unit. Two worlds that differ only in unseen units give identical observations, previews and refusals.
 
-- [ ] **RP-008 — Review the shared rule boundary.** Depends on RP-007. Review the recorded revision interval against [A1, A2, A4 and A7](SPEC.md#acceptance).
-  - Follow one closed pass across simulation, rival observation, save, command-line report and UI. Look for privileged reads, extra payouts, unguarded mutation and persistence of derived state. Reproduce any discrepancy with the smallest saved input. Resolve defects or record the exact blocker, owner and next action. Record the reviewed endpoint, expand the next checkpoint into runnable tasks and reconcile future dependencies.
+- [ ] **RP-012 — Grow into three cities.** Depends on RP-010 and RP-011. [Cities](SPEC.md#cities), [technology](SPEC.md#technology).
+  - Add settlers that use up a citizen, city spacing, border growth, workers with two improvements, a research queue and about eight ancient technologies in the final content format.
+  - Check `cargo test -p lab --test expand`: a scripted 60-round opening reaches three cities. Overflow, switching and zero science behave as specified. Content validation rejects a cycle, a missing reference and a technology that unlocks nothing.
 
-## Remaining campaign — required before the first playable release
+- [ ] **RP-013 — Resume exactly.** Depends on RP-012. [Saves](SPEC.md#saves).
+  - Add `crates/session`: actor order, world step, order history and versioned saves. Move orchestration there from the lab. Add `resume` and `replay` to the lab.
+  - Check `cargo test -p lab --test resume`: save at round 30, resume, and match every later event. A changed order reports the first difference. A damaged file, incompatible version or interrupted write preserves both the session and the previous save.
 
-These are outcome groups, not optional expansions. Detail each into fresh-session tasks when its inputs are stable. Include rival decisions, player controls, replay cases and original content in the task that introduces each rule. Keep a long-running seeded history as a development target from the first world onward; do not finish a short game and retrofit eras later.
+- [ ] **RP-014 — Play against one rival.** Depends on RP-013. [Rivals](SPEC.md#computer-rivals).
+  - Add `crates/rivals` with a first economy layer: scout, settle, improve, build and research by valuing effects. It receives an observation, never the world.
+  - Check `cargo test -p lab --test rival_opening`: across 20 seeds, 100 rounds finish with no refused orders, stalls or empty queues; the rival founds at least three cities where land allows. Hidden changes never change its orders. A trace explains one settling and one research choice.
 
-### World and time
+- [ ] **RP-015 — Play it in a window.** Depends on RP-014. [Interface](SPEC.md#interface).
+  - Add `crates/desktop` and the locked Nix development shell. Show the map, fog, city screen, technology tree, next-decision button, alerts, ledgers, save and load. Set the atlas style here with a few original symbols, because every later screen inherits it.
+  - Check `cargo test -p desktop --test first_cities` for selection, keyboard and pointer parity, and blocked input during the rival's turn. Then play 60 rounds in a real window at 1366 × 768, measure labels and hex picking, and keep the capture and driver details.
+  - **Owner build 1.** Question: is the turn rhythm pleasant, and can you read the map at a glance?
 
-After RP-008. [Round flow](SPEC.md#how-a-campaign-runs), [economy](SPEC.md#economy-and-development), [discoveries](SPEC.md#discoveries) · A2–A4.
+- [ ] **RP-016 — Measure a full-size world early.** Depends on RP-015. [Performance](SPEC.md#hardware-and-performance).
+  - Build a synthetic 80 × 52 late-game world: eight empires with 12 cities each, 16 city-states, 400 units, 200 effect sources per empire and dense roads.
+  - Check `cargo test -p lab --test scale` compares any cached result with the naive evaluator. Record release-mode time for settlement, visibility, connections, rival decisions, frame time and memory on named hardware. Name the dominant cost and decide what to cache. This is an early warning, not the release gate.
 
-- Select the researched roster and source ledger. Produce distinct legal starts, seeded terrain, fog, exploration and founding. Verify rejected seeds are bounded, hostile hidden changes are invisible and moving the seat never moves a founding site.
-- Design the whole original research graph and its historical ranges before filling in balance. Validate missing references, cycles, unreachable alternatives, prerequisites trapped behind imports and orphaned unlocks. Exercise the basin/pass choice, zero research, switching, isolation, adoption and simultaneous completion.
-- Deliver growth, work, local needs, settlement, resources, institutions, law and treasury commitments. Use seeded runs to reach power and communications by legal decisions without requiring conquest. Track idle rounds, stalled research and AI spending failures.
+- [ ] **RP-017 — Review M1 and expand M2.** Depends on RP-016. Review the recorded range against [A2, A4 and A7](SPEC.md#acceptance).
+  - Look for hidden information reaching rivals or refusals, double payment, unguarded changes, saved derived state and content logic outside the effects system. Fix defects or record the blocker. Record the end revision, then write M2's tasks.
 
-### Contested networks
+## M2 — Early empire (outline)
 
-Requires world, economy and observations. [Foreign affairs](SPEC.md#foreign-affairs), [combat](SPEC.md#campaigns-and-combat), [rivals](SPEC.md#computer-rivals) · A1–A5.
+Goal: the first 100 rounds feel like the opening of Vox Populi. Spec: [setup](SPEC.md#how-a-campaign-runs), [happiness](SPEC.md#happiness), [policies](SPEC.md#policies-and-ideology), [resources](SPEC.md#resources-and-trade).
 
-- Implement port and rail routes, trade and research agreements, relationship memory, independent powers, patronage, religion, cultural exchange, limited intelligence and counterintelligence. Exercise a deal that becomes unaffordable, a broken pledge, failed sabotage, a lost port and local retention of a borrowed skill after training.
-- Deliver land and sea operations, tactical movement, withdrawal, siege, occupation, liberation and seat loss. Exercise bottlenecks, a revealed ambush, interruption of maritime supply and abandoning a failing operation. Test war, peace and expiring foreign rights together.
-- Deliver assembly sessions and contested public works. Verify voting, abstention, embargo expiry and independent decisions. Trace one corridor through every change without contradictory ownership or duplicated benefits.
+- Connections: the [`closed-pass` fixture](rules/passage.md#fixture-closed-pass), step by step in the lab and then on the map, with roads derived into links, isolation and the shared resource pool.
+- World generation at full size: continents, rivers, features, resources, natural wonders, ruins and validated starts for eight empires and 16 city-states. Test 200 seeds with bounded retries.
+- Happiness with world medians, local causes, golden ages, celebrations and gold investment.
+- The complete technology graph as a design document first: 80 entries, eight eras, prerequisites and what each unlocks. Then ancient and classical content.
+- The three opening policy trees and pantheon beliefs.
+- Four civilizations, with sources and at least one example each of when their ability is not the best move.
+- Content: about 18 technologies, 15 buildings, 21 policies, 14 pantheons and all 40 resources.
+- **Owner build 2.** Question: did you face a real choice about settling, policies and happiness by round 100?
 
-### Race to the finish
+## M3 — War (outline)
 
-Requires all interacting systems. [Endings](SPEC.md#endings), [fairness](SPEC.md#computer-rivals), [saves](SPEC.md#interface-and-saves) · A2–A6.
+Goal: a rival that moves armies competently on one-unit-per-hex terrain. This is the riskiest rival work, so it comes before most content. Spec: [war](SPEC.md#war), [rivals](SPEC.md#computer-rivals).
 
-- Land each path with visible progress, legal counterplay and rival pursuit. Test an early finish, human loss, tied votes, simultaneous qualifiers, elimination, terminal reload, round 400 and shared placement. Record a reproducible winning play sequence per path rather than setting a victory flag in a fixture.
-- Run paired seeds with starting positions rotated, no secret subsidies and variations in map connectivity. Compare achieved paths, stalled empires, time to modern capability and turns spent managing individual forces. Set disclosed difficulty modifiers only after the equal-rules baseline. Preserve early wins while tuning for long contested games.
+- Combat with the [damage table](SPEC.md#damage), healing, zones of control, experience, promotions, upgrades, supply and war weariness.
+- City strength, bombardment, blockade, capture, annexing, puppets, razing, liberation and capital loss.
+- Barbarian camps, raids and captured civilians.
+- Coastal and early ocean combat, embarkation and naval blockade.
+- **Tactical rival:** a suite of at least 25 small battle positions with acceptable and unacceptable outcomes, such as focusing fire, protecting ranged units, not feeding units into a pass one by one, taking a weakly held city and leaving a hopeless siege. The suite grows with every defect found.
+- **Operational rival:** muster, escort, reinforce and withdraw. Rival-against-rival wars across 50 seeds end in captures and peace, not permanent stalemate.
+- Content: the medieval technologies; ancient to medieval units, about 25 types and 30 promotions.
+- **Owner build 3.** Question: did a rival's army ever surprise you, or ever look foolish?
 
-### Linux release gate
+## M4 — Neighbours (outline)
 
-Requires every previous group. [Acceptance](SPEC.md#acceptance) · A1–A7.
+Goal: peaceful play is as rich as war. Spec: [foreign affairs](SPEC.md#foreign-affairs), [religion](SPEC.md#religion), [trade](SPEC.md#resources-and-trade).
 
-- Prove a complete offline game via the desktop, from new world through a late reload to results, including each required system. Check keyboard-only orders, all mutation guards, missing/corrupt files, layout and asset provenance. Package a Linux build usable without development tools or external game content.
-- Obtain a named integrated-graphics laptop. **Hardware sign-off blocked until that machine is available.** Measure the specified late saves, memory and map frames. Retain the exact replay inputs and build identity. A faster development machine cannot waive the gate.
-- Review the integration interval since the previous recorded review for information leaks, snowballing, save compatibility, path reachability, premature endings and performance regressions. Record evidence per acceptance row, address findings and present a playable campaign for owner feedback.
+- Opinions with named reasons, the full deal table, friendships, denunciations, defensive pacts, research agreements, joint wars and peace terms.
+- Passage rights per link as a tradeable item. A rival prices a pass by what closing it would cost the user, and by what its own dependence is worth.
+- City-states: five types, temperaments, influence, 14 request kinds, protection, tribute, alliance and liberation.
+- Trade routes, internal and foreign, with plunder. An internal route can reconnect an isolated city.
+- Religions from founding to reformation, with pressure, missionaries and inquisitors.
+- Content: renaissance technologies and units; medieval and renaissance buildings; the three middle policy trees; the remaining 36 beliefs; the other four civilizations.
+- **Owner build 4.** Question: could you predict which rival would betray you, and why?
+
+## M5 — Culture and people (outline)
+
+Goal: a player who never fights has a full game. Spec: [great people](SPEC.md#golden-ages-and-great-people), [culture and tourism](SPEC.md#culture-and-tourism), [cities](SPEC.md#cities).
+
+- Specialists, ten kinds of great people and their improvements.
+- World wonders with races and consolation, and national wonders.
+- Great works, themed sets, trading works, archaeology from recorded events, tourism and influence.
+- Rivals choose which wonders to race for and which to give up.
+- Content: 36 world wonders, 12 national wonders and great works from sourced history.
+- **Owner build 5.** Question: were you ever torn between a wonder and something you needed?
+
+## M6 — Industry to information (outline)
+
+Goal: every era and every remaining system. Spec: [ideology](SPEC.md#policies-and-ideology), [espionage](SPEC.md#espionage), [congress](SPEC.md#world-congress), [vassals](SPEC.md#empires).
+
+- Industrial to information technologies, buildings and units, including railways, air power, carriers, missiles and nuclear weapons with defences.
+- The three late policy trees, three ideologies with 48 tenets, and public opinion.
+- Monopolies, eight corporations and franchises.
+- Espionage: networks, ten missions, counterspies and diplomats.
+- Vassalage and coalition wars.
+- World congress with 18 measures, projects and vote trading.
+- Tactical positions for air and nuclear war added to the M3 suite.
+- Every [content target](SPEC.md#content-targets) reached. The lab reports counts by kind and the share of named rules.
+- **Owner build 6.** Question: does the late game stay interesting, or become housekeeping? Record decisions per round by era.
+
+## M7 — Endings and balance (outline)
+
+Goal: every path is winnable, by people and rivals, near the intended pace. Spec: [endings](SPEC.md#endings), [pacing](SPEC.md#pacing).
+
+- All five endings with live progress, a replayable winning order sequence each, and rivals that pursue and block them. Assert every row of the [vote example](SPEC.md#winning-the-diplomatic-vote).
+- Eight difficulty levels with disclosed bonuses, set only after the equal-rules baseline.
+- Balance campaigns: at least 200 rival-only games with rotated seats, starts and civilizations. Report wins by path, civilization, policy and seat, era arrival against the pacing targets, stalled empires and never-chosen content.
+- **Owner build 7.** Question: play one full game to a result. Which path did you consider and reject, and why?
+
+## M8 — Release (outline)
+
+Goal: the full campaign, ready to install. Spec: [interface](SPEC.md#interface), [performance](SPEC.md#hardware-and-performance), [acceptance](SPEC.md#acceptance).
+
+- Replace all placeholder art: terrain, units, buildings, wonders, leaders and icons in the atlas style, with provenance for each asset.
+- Sound cues and background music, original or freely licensed with provenance.
+- Handbook polish, first-time hints, settings, key bindings and a full keyboard-only game.
+- A Linux package that runs without development tools.
+- Hardware sign-off. **Blocked until the owner names a reference laptop.** A faster development machine cannot waive it.
+- Final review from the previous boundary for leaks, save compatibility, unreachable paths and performance, with evidence for every [acceptance](SPEC.md#acceptance) row.
+- **Owner build 8** is the release candidate.
