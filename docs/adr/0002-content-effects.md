@@ -1,0 +1,55 @@
+# 0002 — One effects system for all rules content
+
+Accepted as a delegated engineering decision on 2026-12-25. Nothing is built yet. Decide this before any technology, building or policy exists, because every later system depends on it.
+
+## Problem
+
+A technology, building, policy, belief, promotion, wonder, corporation, congress measure and civilization ability all do the same thing: change a rule for someone while something holds. The [content targets](../SPEC.md#content-targets) call for hundreds of them.
+
+Vox Populi shows the cost of handling each kind separately. Its data fills over 260 separate tables of per-kind details: 106 for buildings, 61 for beliefs, 56 for policies and 45 for civilization traits. Immunity to isolation is [coded twice](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/CvGameCoreDLL_Expansion2/CvCity.cpp#L21513-L21518), once as a trait and once as a policy. AI preferences are a further set of hand-written weights per entry.
+
+## Decision
+
+Rules content is JSON data. Every entry holds a list of effects, and one evaluator in `crates/sim` applies them all. An effect has these parts:
+
+| Part | Choices |
+| --- | --- |
+| Kind | `yield`, `stat`, `grant`, `unlock` or `permit` |
+| Target | This city, all cities, the capital, tiles or units matching a filter, the empire, or trade partners |
+| Amount | A flat number or a percentage, optionally *per N* of a counted thing, such as citizens or allied city-states |
+| Conditions | A list from a fixed vocabulary, all of which must hold: terrain, resource, building, connected, at war, golden age, era, religion and similar |
+| Duration | While the source is held, for N rounds, or once |
+
+- `yield` changes an amount per settlement. `stat` changes anything else numeric: strength, movement, sight, healing, slots, supply, votes. `grant` happens once. `unlock` makes other content available. `permit` turns a named rule on or off, such as crossing ocean or ignoring isolation.
+- **One stacking rule.** Add every flat amount, add every percentage, then multiply once. Store yields in hundredths. Order of acquisition never matters.
+- **No scripting and no free-form expressions.** The vocabulary is a closed Rust enum, validated on load. Extending it is a code change with a test.
+- **Named rules are the escape hatch.** An ability the vocabulary cannot express names a rule implemented in Rust, with its own test, text and value estimate for rivals. Keep these under one entry in ten. The lab reports the share; crossing it means the vocabulary is missing something.
+- **Sources are kept.** Each result carries the list of effects that produced it. Ledgers, previews, tooltips and the handbook read that list, so explanations cannot drift from the rules.
+- **Rivals reuse the evaluator.** They value an entry by applying its effects to a hypothetical copy of their own observed situation. Leader personality scales categories, not individual entries.
+
+## Worked example
+
+These cases are the acceptance tests for the first implementation. A city works tiles worth 10 production, including two mines.
+
+| Source | Effect | Contribution |
+| --- | --- | --- |
+| Worked tiles | Base | 10 |
+| Workshop (building) | +3 production in this city | +3 |
+| Metal casting (technology) | +1 production per worked mine | +2 |
+| Guild charter (policy) | +10% production in all cities | +10% |
+| Golden age | +20% production while active | +20% |
+
+The result is (10 + 3 + 2) × 130% = **19.50**. Multiplying percentages in sequence would give 19.80, which is wrong. Also check:
+
+- Losing the workshop gives (10 + 2) × 130% = 15.60, and the ledger drops exactly one line.
+- Acquiring the five sources in any order gives the same total and ledger.
+- The golden age effect stops at its last round without another order.
+- A `grant` of one free worker pays once across save, load, preview and losing and regaining its source.
+- An unknown kind, condition or reference fails on load and names the entry and field.
+- Adding a sixth source of a kind already supported needs a content change only.
+
+## Trade-offs
+
+- **An embedded scripting language** would express anything, but rivals and tooltips could not read it, and replays would depend on script behaviour.
+- **Typed fields per content kind**, the approach above, start simple and end with the same mechanic built several times.
+- **This design** costs more before the first building works, and some abilities will need a vocabulary extension first. Evaluate naively at first. Cache only after [measurement](0001-headless-rust.md#replay-is-a-debugging-tool-not-multiplayer-infrastructure) shows a need, and keep the naive path as the test oracle.
