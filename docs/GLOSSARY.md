@@ -1,29 +1,39 @@
 # Realpolitik terminology
 
-## Empire, society and independent power
+Use genre terms where players already know them, such as happiness, wonder and policy. This page covers only terms that are easy to confuse.
 
-An **empire** is a player in the race to win. A **society** is its historical identity and starting capabilities, not an AI personality or a fixed strategy. An **independent power** governs its own territory and bargains and votes, but cannot win the campaign. A **rival** is another empire. Development agents build the game; computer rivals play it offline.
+## Empire, civilization and city-state
 
-## Turn and round
+An **empire** is a player in the race to win. A **civilization** is its historical identity and abilities, not an AI personality or a fixed strategy. A **rival** is another empire. A **city-state** governs its own territory, bargains and votes, but cannot win. **Barbarians** belong to nobody and never negotiate. Development agents build the game; computer rivals play it offline.
 
-A **turn** is one actor's opportunity to give orders. A **round** is one pass through the living actors and common settlement of accounts. The time between giving up control and getting it back is the **turn wait**; it includes every rival, not just one AI decision.
+## Turn, round and world step
 
-## Seat and founding site
+A **turn** is one actor's settlement and orders. A **round** is one turn for every actor followed by the shared **world step**. A **seat** is an actor's fixed place in that order. Civilization V calls a round a turn. The **turn wait** is the time between the human giving up control and getting it back; it includes every other actor.
 
-The **seat** is the empire's current administrative city, the reference point for service. The **founding site** is the permanent location of its first city. Capturing that city can move the seat but never moves the site or creates another one.
+## Settlement and settling
 
-## Link, passage and route
+**Settlement** is the accounting at the start of an actor's turn. Founding a city is **founding**, and the unit is a **settler**. Avoid "settling" in rules text when either could be meant.
 
-A **link** is physical infrastructure between two places. **Passage** is permission to use a controlled link. A **route** is the currently usable path the game finds for a particular empire. Closing passage does not demolish a link. A **corridor** is a stretch of the map on which several routes can depend.
+## Capital and original capital
 
-## Service and trade
+The **capital** is the city the empire is currently governed from, and the reference point for connections. The **original capital** is the first city an empire founded. Capturing a city can move the capital but never changes which city is an original capital, which is what domination counts.
 
-A city **has service** if it can reach its own seat by a usable route. **Isolation** means loss of that connection, not loss of ownership, local output or previously learned skills. **Trade** is an actual exchange with a named destination; permission alone is not a trade agreement.
+## Link, passage right and route
 
-## Discovery, practice and sharing
+A **link** is physical infrastructure between two places. A **passage right** lets another empire's connections use one link. **Open borders** cover units and every link. A **route** is the path the game currently finds for one empire. A **trade route** is a separate thing: a convoy between two named cities for a set term. Closing passage does not demolish a link.
 
-A **discovery** is a research result. A city that has learned it locally has a permanent **practice**. **Sharing** gives another city temporary access to a practice without teaching it permanently. A borrowed capability cannot be lent onwards as if it were local.
+## Connected and isolated
+
+A city is **connected** if a usable route reaches its own capital, and **isolated** if not. Isolation cuts access to shared resources, not ownership or local output. A **blockade** is one cause of isolation, not another word for it.
+
+## Effect, ledger and named rule
+
+An **effect** is one data-driven change to the rules from a technology, building, policy or other source. A **ledger** lists the effects behind a number. A **named rule** is an ability written in code because effects cannot express it.
+
+## Culture, tourism and influence
+
+**Culture** is stored to buy policies and claim tiles, and its lifetime total resists foreign influence. **Tourism** is what an empire projects abroad. Influence *over an empire* is accumulated tourism against that empire's lifetime culture. Influence *with a city-state* is a separate score that decides friends and allies.
 
 ## Observation and order
 
-An **observation** is everything an actor is entitled to know now, including dated reports. An **order** is a proposed change by that actor. A preview predicts consequences from the observation; only an accepted order changes the world. An AI's private reasoning is not part of another actor's observation.
+An **observation** is everything an actor is entitled to know now, including dated reports and public statistics. An **order** is a proposed change by that actor. A preview predicts consequences from the observation; only an accepted order changes the world. A rival's private reasoning is never part of another actor's observation.

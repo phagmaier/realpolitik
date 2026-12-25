@@ -1,16 +1,19 @@
 # Realpolitik
 
-Original offline historical strategy game for Linux. One person plays against local computer rivals. The central decision is whether to depend on a shared route or invest in independence.
+Original offline historical empire game for Linux, modelled on Civilization V with Vox Populi. One person plays against seven computer rivals. Match the mod's systems, depth and pacing with original content. The signature twist is the network: a city cut off from its capital loses what the empire shares.
 
 ## Picking up work
 
-- For implementation read [Pickup](docs/TASKS.md#pickup) first. Take the next unblocked outcome and read its linked rules, not the whole backlog. [Campaign contract](docs/SPEC.md#campaign-contract) separates owner decisions from delegated design. Only changes to the owner contract need design approval.
-- Use the [glossary](docs/GLOSSARY.md) for terms and [architecture record](docs/adr/0001-headless-rust.md) for boundaries. [Reference research](docs/research/strategy-games.md) is background, not a feature checklist or source of assets, data, text or code.
-- Keep rule changes, observable examples and affected tasks together. Record why a delegated rule changed and what evidence supports it. Use the task ID in the implementation commit and update Pickup in that commit. Do not create scaffolding for later tasks.
+- For implementation read [Pickup](docs/TASKS.md#pickup) first. Take the next unblocked task and read its linked rules, not the whole backlog.
+- The [campaign contract](docs/SPEC.md#campaign-contract) separates owner decisions from delegated design. Only changes to owner decisions need approval.
+- Before designing a system, read its row in [parity](docs/PARITY.md) and the Vox Populi source it links. Write our rule in the spec, then implement from the spec. Never copy the mod's or the base game's code, number tables, text, names or art; the [licence boundary](docs/research/strategy-games.md#licence-boundary) says why.
+- Use the [glossary](docs/GLOSSARY.md) for terms and the decision records for [architecture](docs/adr/0001-headless-rust.md) and [content effects](docs/adr/0002-content-effects.md).
+- Keep rule changes, observable examples and affected tasks together. Record why a delegated rule changed and what evidence supports it. Do not create scaffolding for later tasks.
 
 ## Protect the campaign
 
-- Put legality and outcomes in the simulation. The desktop and lab drive the same session. Rival code receives only its own observation and memory. Do not leak hidden facts via previews, refusals, path costs or timing-dependent decisions.
-- Preserve a minimal failing seed, rules identity and order sequence for simulation defects. Compare the first divergent decision, not just the final score. A player-visible failure needs a player-visible check.
-- Run the narrowest relevant package or scenario check. For presentation, also exercise a real Linux window and measure the capture. Separate small regression cases from hardware sign-off. The [pass fixture](docs/rules/passage.md) is not a playable release.
+- Put legality and outcomes in the simulation. The desktop and lab drive the same session. Rival code receives only its own observation and memory. Do not leak hidden facts through previews, refusals, path costs or timing.
+- Express content as effects data. If logic for one building, policy or civilization starts appearing in code, extend the effects vocabulary or register a named rule, because rivals, ledgers and the handbook all read that data.
+- Preserve a minimal failing seed, content identity and order sequence for simulation defects. Compare the first divergent decision, not just the final score. A player-visible failure needs a player-visible check.
+- Run the narrowest relevant package or scenario check. For presentation, also exercise a real Linux window and measure the capture. Keep small regression cases separate from hardware sign-off.
 - Use the workspace manifests as the authority for tools. Add verified launch and check commands here as their targets land; planned commands in the queue are not evidence of a working build.

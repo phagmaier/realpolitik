@@ -1,115 +1,281 @@
-# Realpolitik — a historical game of connected empires
+# Realpolitik — a historical empire game in the tradition of Vox Populi
 
-You can dominate the valley and still depend on someone else's bridge. Lead a historical society from first settlement into modern industry and communications on a generated world. Build cities that can stand on their own, decide which discoveries to share and choose when a neighbor is worth more as a partner than as conquered territory.
+Lead a civilization from its first city to the space age on a generated hex map, against seven computer empires that play every system you do. The model is Civilization V with the Vox Populi mod: many interlocking systems, meaningful trade-offs in each, and rivals that compete to win. Its own twist is the network. Roads, ports and passage rights tie an empire together, and a rival who closes a pass can cut a city off from everything the empire shares.
 
 ## Campaign contract
 
-**Owner decisions.** One human against seven computer empires. Offline, Linux desktop, ordinary integrated graphics. No multiplayer, hotseat, online services, external game installation or dedicated graphics card. The first playable release is the **full campaign**, not a demo, short scenario or early-era game. Agents can use smaller fixtures and headless games as internal checks; none substitutes for that release.
+**Owner decisions.** Changing any of these needs the owner's approval.
 
-- Standard world: roughly 4,000 hexes, historical societies with original capabilities, generated geography, independent powers. Aim for 300–400 rounds in a contested game, from early settlement through modern technology. A win takes effect as soon as earned, even in an earlier age.
-- Include exploration, expansion, city management, strategic resources, trade, science, government, culture, religion, diplomacy, espionage, warfare, independent powers, international politics and distinct victory paths **in that first campaign**. Rivals must play every system, not just move armies.
-- The defining choice is **reliance on a network versus local resilience**. Build links and negotiate rights, not individual shipment itineraries. Losing access matters without automatically destroying a city. Normal rivals have no hidden advantages. Harder settings may grant declared economic bonuses, never privileged information.
-- Original rules, research graph, faction abilities, visual design, text, maps, art and audio. Use historical facts and familiar strategy concepts, not a reproduction of another game, its UI, progression tables or mod. Record provenance for contributed assets and historical claims. [Research](research/strategy-games.md) explains the lessons behind the plan.
+- **Direction (2026-12-25).** Match Vox Populi's systems, depth and pacing, with original content. Route dependence is a signature feature, not the core. This replaces the earlier contract, in which route dependence was the defining choice and reproducing another game's rules was excluded. [Vox Populi parity](PARITY.md) lists every system and whether we match, adapt or skip it.
+- One human against seven computer empires. Offline, Linux desktop, ordinary integrated graphics. No multiplayer, hotseat, online services, external game installation or dedicated graphics card.
+- The first playable *release* is the full campaign, not a demo, short scenario or early-era game. The owner plays internal builds at every milestone; none of them counts as that release.
+- Standard world of roughly 4,000 hexes. Aim for 300–400 rounds in a contested game. A win takes effect as soon as it is earned, even in an earlier age.
+- Rivals play every system, not just armies. Normal rivals have no hidden advantages. Harder settings may grant declared economic bonuses, never privileged information.
+- Original code, names, text, maps, art, audio, technology graph, civilization abilities and number tables. Matching how a mechanic works is intended; copying its expression or data is not. [Research](research/strategy-games.md#licence-boundary) explains the boundary. Record provenance for contributed assets and historical claims.
 
-**Delegated decisions.** The concrete design below, tuning targets and [technical direction](adr/0001-headless-rust.md) are agent choices within those constraints. Agents can revise them on evidence, recording the reason, updated acceptance examples and affected [tasks](TASKS.md). Bring changes to the owner decisions back for approval. [Terms](GLOSSARY.md) distinguish a round from a turn, an empire from its historical society and access from ownership.
+**Delegated decisions.** Everything below, including all numbers, is an agent choice within those constraints. Revise it on evidence, recording the reason, the updated acceptance example and the affected [tasks](TASKS.md). Architecture lives in the [decision records](adr/0001-headless-rust.md) and terms in the [glossary](GLOSSARY.md).
+
+## Content targets
+
+The release needs this much original content. The Vox Populi column gives scale where the mod's files show it.
+
+| Content | First release | Vox Populi 5.5.1 |
+| --- | --- | --- |
+| Technologies | 80 across 8 eras | 82 |
+| Playable civilizations | 8, each with one ability and three unique units, buildings or improvements | 43, four unique components each |
+| City-states | 16 in play, drawn from at least 24 identities of five types | Five types |
+| Policy trees | 9 trees of an opener, five policies and a completion bonus | 9 |
+| Ideologies | 3, with 16 tenets each in three tiers | 3 |
+| Beliefs | 50: 14 pantheon, 10 founder, 14 follower, 6 enhancer, 6 reformation | Same five kinds |
+| Units | 75 standard types, plus uniques; 60 promotions | About 120 unit classes named in data |
+| Buildings | 75 buildings, 12 national wonders, 36 world wonders | About 180 building classes named in data |
+| Resources | 6 strategic, 24 luxury, 10 bonus; 12 natural wonders | About 55 |
+| Later systems | 8 corporations, 18 congress resolutions, 14 city-state request kinds, 10 spy missions | 8 corporations |
+
+Vox Populi counts taken from names in its data include internal entries, so read them as scale, not as a quota. Add civilizations after the systems work; they are data once [effects](adr/0002-content-effects.md) exist.
 
 ## How a campaign runs
 
-Choose a society, difficulty and optional seed. Show the society's strengths and limitations, disclosed modifiers and victory conditions before starting. Generate an 80 × 50 world with varied land, coast, water, passes, productive basins and resources. Start eight distinct empires and eight independent powers. Each empire chooses its first settlement from viable local sites. Provide a scout and a founding party. No elimination before founding for lack of a city. A founding party cannot be attacked before its first settlement; require a legal founding choice on its first turn.
+Choose a civilization, difficulty and optional seed. Setup shows the civilization's strengths and limits, every difficulty bonus and the victory conditions. Generate an 80 × 52 world with varied land, coast, rivers, mountains, features and resources. Place eight empires, 16 city-states and the first barbarian camps. Each empire starts with a settler, a warrior and a scout.
 
-Validate every start: more than one legal founding site, local food and production, a way out, no overlap with another starting area, and a route to contact others using attainable movement technology. Reject unsolvable layouts within a bounded generation budget; report the seed and failure without losing the previous campaign. Do not require an imported resource to develop the only means of reaching it.
+Validate every start: at least three legal city sites nearby, local food and production, two different luxuries within reach, a land or coastal way out, and no overlap with another start. Reject unsolvable layouts within a bounded generation budget; report the seed and failure without losing the previous campaign. Settlers cannot be attacked until their owner's first city exists or round 10 begins, so nobody is eliminated before playing.
 
-1. **Open the round.** Expire dated rights and effects together. Refresh movement, observations, alerts and proposals. The human acts first, then other empires and independent powers in stable seat order fixed at setup. Skip eliminated actors. Each gets one turn per round.
-2. **Act.** Inspect local conditions and known foreign activity. Give orders for cities, research, movement, deals and government in any legal sequence. Show costs, prerequisites, expected consequences and uncertainty. Validate and apply each accepted order once, update affected routes and visibility, then check victory. Invalid orders give a useful reason without spending resources or advancing time.
-3. **End turn.** Show unresolved decisions and allow explicit idle or hold orders. Explain mandatory choices that prevent ending. Once confirmed, block further player orders, including keyboard shortcuts and repeated confirmations, until control returns. The map and public log remain inspectable. Rival offers wait for the recipient's next turn; do not block processing on modal dialogs.
-4. **Settle once.** After the last actor, compute output and exchanges from the same pre-settlement state. Apply expenses, growth, production, learning, influence and replenishment together. New completions affect the resulting map and next production period, never a second payout in this one. Resolve scheduled votes, check victory, then apply the final-round rule if needed. Otherwise show a concise account of changes before the next human turn.
+### Round order
 
-A stable seat order here means actor slots, not the current locations of capitals. Disabling animations changes neither execution nor decision quality.
+Actors take turns in a fixed seat order: the human, the seven rivals, the city-states, then barbarians. Each turn runs the same four steps.
 
-## Connections
+1. **Settle.** The actor's own accounts resolve first: treasury, food and growth, production, research, culture, faith, tourism, great people, golden age progress, border growth, healing and movement refresh. New buildings and units appear now, ready to use. [City settlement](rules/settlement.md) owns the order and a worked example.
+2. **Check victory.** See [endings](#endings).
+3. **Act.** Give orders in any legal sequence. Each accepted order applies once, updates connections and visibility, then checks victory again. Refused orders give a useful reason without spending anything or advancing time.
+4. **End.** Show unresolved decisions, such as an empty production queue or an idle unit, and accept explicit skip, sleep and fortify orders. Once confirmed, block further orders from every input until control returns. The map and log stay readable meanwhile.
 
-[Passage and isolation](rules/passage.md) owns path selection, interruptions, automatic recovery and the worked `closed-pass` example. A route can combine roads, rail and port links. Control, construction, war, blockade, sabotage and treaties all affect the same service check. Offer a before/after overlay for a proposed change. Selecting an isolated city must answer **what stopped, what still works, who can reopen the route and what could bypass it**.
+After the last actor, the **world step** runs once: dated treaties and effects expire together, religious pressure spreads from one shared snapshot, city-state influence decays, barbarian camps act on their timers, and the congress meets if due. Then check victory and the round limit.
 
-An empire's first city is its seat. If lost, move the seat immediately to its most populous surviving city, breaking ties by stable city ID. Recompute service before the next order. Loss of the last founded city eliminates the empire, cancels its outstanding deals and orders, and removes its forces. Founding sites persist. No manual capital hopping to reset service during a turn.
+**Ties.** Settlement is per empire, so two empires never finish something contested at the same instant. Whoever settles first takes a world wonder, a religion slot or a first-discovery bonus. Every other empire building that wonder stops at once and receives gold for part of its lost production. The earlier seat gains less than one round from this. Balance runs rotate seats to measure it.
 
-## Economy and development
+## Cities
 
-- **Cities.** Work nearby land or assign residents to workshops, schools and civic institutions. Food feeds and grows the city; work completes a local queue; research advances a local project; taxes and contracts fund a common treasury. Show the marginal change when moving a resident. Use sensible automatic assignments with player locks and reusable priorities. Reserve tiles to one city at a time. A normal round should not require reopening unchanged cities.
-- **Expansion.** Train new founding parties, improve land and build infrastructure at a real production cost. Distant settlements cost administration and protection. Unmet local needs reduce cooperation and output; show causes and remedies, not a single unexplained penalty. Distinguish a local food shortage from loss of passage. Specialization should pay more while connected, but leave a reason to train a remote workshop locally.
-- **Scarcity and trade.** Local materials support equipment and construction; a working network and actual contract can supply imports. The same limited stock cannot be promised twice. Show destination, duration, price, dependencies and cost of interruption. Losing a required input pauses further work, not completed units. Pay upkeep before discretionary spending. If funds run short, suspend unaffordable optional expenses in displayed priority order; no negative purchases, invisible borrowing or dead end that prevents ending the turn.
-- **Government and culture.** Public institutions produce civic support. Spend it to enact or replace standing laws, with an enactment cost and visible winners and losers. A transport subsidy and local autonomy should favor different city patterns. Patrons fund schools, works and exchanges; foreign audiences can adopt another society's cultural practices without changing ownership or religion.
-- **Historical identity.** At least eight researched, selectable societies. Each has a distinct economic or institutional opportunity and a trade-off, an original visual identity and a viable route to peaceful and military success. Do not assign fixed national behavior. Pair every capability with an example of when it is *not* the best move.
+- **Yields.** Food, production, gold, science, culture, faith and tourism come from worked tiles, specialists, buildings, trade and effects. Every total opens into a ledger that names each source. All rules content changes yields through one [effects system](adr/0002-content-effects.md).
+- **Citizens.** Each citizen works a tile within three hexes or fills a specialist slot, and eats two food. The governor assigns citizens by a chosen focus; the player can lock tiles and slots. Show the marginal change before moving a citizen. A normal round should not require reopening unchanged cities.
+- **Production.** One queue per city for units, buildings, wonders, projects and conversion processes. Preserve progress when switching. Gold *invests* in a building to cut its remaining cost, once per building, rather than finishing it instantly. Gold can buy units, which arrive with no movement. Faith buys religious units and, later, great people.
+- **Expansion.** Settlers cost production and one citizen, and need a city of at least four. Cities stand at least four hexes apart. Each city raises technology and policy costs and adds pressure on happiness, so both a small tall empire and a wide one must be viable. Later eras unlock settlers that found better-developed cities.
+- **Borders.** Stored culture claims the most valuable nearby tile. Gold can buy one immediately. Tiles belong to one city at a time.
+- **Improvements.** Workers build farms, mines, plantations, camps, forts, roads and later railways over several rounds, and can be automated. Great people can build unique improvements. Improvements can be pillaged and repaired.
+- **Wonders.** World wonders exist once per world, need a technology and often a site condition, and cost more for each one already owned from the same era. National wonders exist once per empire and need a building in several cities.
 
-## Discoveries
+### Happiness
 
-Invention and adoption are separate. Choose an empire-wide research priority with optional city overrides. Cities contribute work locally to eligible research. The first city to complete a discovery learns it permanently; connected cities may borrow it immediately. A second city can finish local adoption at reduced work while connected. If cut off, it retains invested progress but must meet the full independent cost without borrowed support. Never revoke a completed local practice. An isolated city can continue its own research without permission from the seat.
+Happiness is one empire-wide percentage. Count happy citizens from buildings, luxuries, policies, religion and wonders, and unhappy citizens from unmet needs. The score is `min(200, happy × 100 ÷ unhappy) ÷ 2`, using whole numbers, and 100 when nobody is unhappy. Balance is 50.
 
-- Use an original directed acyclic graph. Each entry names prerequisite groups (all groups required, any member within a group), local effort, effects, and unlocked orders or projects. No cost derived from drawing position. Show unmet prerequisites, alternative routes, remaining effort and estimates at current output. At zero output show a stall and the reason, not a bogus completion date.
-- A city must have access to prerequisites to start or continue a project. Preserve progress by project on a switch or interruption. Apply completion once; multiple cities finishing independently keep their local practices without multiplying global first-discovery rewards. No automatic sharing across a border without an explicit exchange agreement. Borrowed work cannot be re-exported. End an agreement without erasing locally learned skills.
-- Cover early agriculture and craft, regional transport and record keeping, ocean exchange and experimental science, mechanization, then electrical networks and modern communications. These are historical ranges, not synchronized era gates. At each range include competing civilian, military and institutional opportunities, at least one later convergence and more than cosmetic improvements to existing actions. Modern rail, power and communications must change routes, production and intelligence respectively.
-- **Original example:** develop measured flow for irrigation or standard gauges for workshops. Either opens surveying; surveying together with kiln firing enables lined canals. Gauges plus a second line of work in precision boring can instead open tunnel construction. Test the choice with a thirsty basin and a blocked industrial pass. No starting location should permanently lock a society out of the modern economy.
+| Happy : unhappy | Score | Effect |
+| --- | ---: | --- |
+| 25 : 10 | 100 | Surplus fills the golden age meter |
+| 12 : 10 | 60 | Surplus fills the golden age meter |
+| 10 : 10 | 50 | None |
+| 7 : 10 | 35 | Below 50: growth and settler training slow. At 35 or less: also lower yields and combat strength |
+| 3 : 10 | 15 | At 20 or less: also rebels, and distant cities may defect |
+
+Unhappy citizens come from:
+
+- **Needs.** Each city compares its output per citizen with a published world median. A shortfall in food and production causes distress, in gold poverty, in science illiteracy and in culture boredom. The medians are public statistics for every empire, so showing them reveals no hidden information.
+- **Local causes.** Religious division, starvation, pillaged tiles, occupation and [isolation](rules/passage.md#what-isolation-changes).
+
+Show the cause and at least one remedy for each unhappy citizen. A city whose requested luxury arrives celebrates for a time and grows faster.
+
+### Golden ages and great people
+
+- Surplus happiness and some effects fill the golden age meter. A golden age raises yields for ten rounds; each one makes the next cost more.
+- Specialists, wonders and buildings earn points toward ten kinds of great people: writer, artist, musician, scientist, engineer, merchant, general, admiral, prophet and diplomat. Each kind keeps its own meter and rising cost. Each great person offers at least two uses, such as a lasting improvement or an immediate gain.
+
+## Knowledge and government
+
+### Technology
+
+Research is empire-wide. Every city's science feeds one current technology; the queue accepts a distant goal and fills in its prerequisites.
+
+- Use an original directed acyclic graph of about 80 technologies in eight eras: ancient, classical, medieval, renaissance, industrial, modern, atomic and information. A technology needs *all* of its prerequisites. Most later entries have at least two, so branches keep converging. Entering an era is an event with effects of its own.
+- Cost comes from content, never from drawing position. It rises with the number of owned cities and falls as more known empires hold the technology.
+- Keep progress when switching. Carry overflow into the next technology. At zero science show a stall and its reason, not a completion date.
+- Other sources are research agreements, spies, trade with more advanced partners, conquest and great scientists.
+- Every technology unlocks something a player can use. Reject content with missing references, cycles, orphaned unlocks or a technology that unlocks nothing.
+
+### Policies and ideology
+
+Culture buys policies at a rising cost. Policies are permanent.
+
+- Three trees are open from the start, favouring a compact capital, broad expansion or conquest. Three more open at six policies or the medieval era: faith, city-states or the arts. Three open at twelve policies or the industrial era: commerce, empire or science. Finishing a tree gives a bonus.
+- An empire adopts an ideology at the modern era, or earlier after 18 policies or three finished trees. Tenets come in three tiers, and higher tiers need a base of lower ones. Ideologies differ on how to win, not only on yields.
+- Foreign tourism from a rival ideology turns public opinion. Discontent reduces happiness, and an empire in revolt may switch at the cost of tenets and a period of disorder.
+
+### Religion
+
+Faith first buys a pantheon belief, then a great prophet can found one of at most five religions, later enhance it and finally reform it. Beliefs are unique to one religion. Religions spread by passive pressure between nearby cities and along trade routes, and actively through missionaries, inquisitors and prophets. A city follows its majority. Founders gain from followers anywhere; follower beliefs help every city that follows, whoever owns it. An empire without a religion must have a worthwhile use for faith.
+
+### Culture and tourism
+
+Great works fill slots in buildings and wonders, with bonuses for themed sets. They can be traded. Archaeologists recover artifacts at sites created by real events earlier in that campaign. Works, wonders and later improvements produce tourism.
+
+An empire's *influence* over another is its accumulated tourism toward them as a percentage of their lifetime culture. Levels at 10, 30, 60 and 100% grant growing benefits in trade, science and conquest. Open borders, trade routes and a shared religion speed tourism; differing ideologies slow it.
+
+## Resources and trade
+
+- **Resources.** Bonus resources improve a tile. Luxuries add happiness; duplicates are worth trading. Strategic resources are a stock that units and some buildings occupy while they exist. The same unit of a resource cannot be promised twice. An empire over its limit keeps its units, but those using the missing resource cannot heal or upgrade.
+- **Shared pool.** Connected cities share resources; an isolated city uses only its own. This is the game's main departure from Vox Populi. [Passage and isolation](rules/passage.md) owns the rule.
+- **Trade routes.** A limited number of land and sea routes run for a set term. Foreign routes pay gold and exchange science and culture. Internal routes carry food or production. Routes are visible, can be plundered and expose both ends to religion and tourism.
+- **Monopolies and corporations.** Controlling more than half the world's supply of a luxury grants a bonus; strategic resources have a lower first threshold. From the modern era, one corporation of each kind can be founded worldwide by an empire with a matching monopoly. It opens franchises abroad through trade routes and pays more as it spreads.
+- **Treasury.** Units, buildings and routes cost upkeep. At zero gold, suspend optional spending in the displayed order, then disband one unit per round until solvent. No debt and no state that prevents ending the turn.
 
 ## Foreign affairs
 
-- **Contact and memory.** Exploring reveals terrain and visible actors. Outside current sight show dated knowledge, not live troop movements. Diplomatic contact enables bounded offers for passage, goods, research exchange, peace and joint defense. Show commitments and known grievances. A rival can value a trading partner yet refuse transit that would expose its seat. Remember honored and broken promises.
-- **Deals.** Both parties must still be eligible and able to pay when accepted. Revalidate the complete proposal; stale offers expire with an explanation and no partial transfer. Renouncing rights affects users immediately and damages trust as disclosed. War suspends peaceful transit between belligerents and terminates incompatible agreements. Peace does not resurrect old concessions.
-- **Independent powers.** Each controls a settlement, can protect its territory, grant passage, solicit competing infrastructure or defense commitments and vote on its interests. A fulfilled pledge can secure access; a broken one can lose it. Neither a permanent vote sale nor a passive bonus tile. Capture removes its vote and changes passage; liberation restores independent decision-making.
-- **Religion.** Communities support traditions with social effects chosen at founding or adoption. Patrons can sponsor outreach or support pluralism. Exchanges spread belief along active connections; local adherence persists when a route closes. Show which communities changed, why, and how tolerance or competing institutions respond. Religious affiliation alone never transfers a city.
-- **Espionage.** Assign limited personnel to collect dated intelligence, disrupt a surveyed link temporarily or guard a city. Show time, exposure risk and possible diplomatic consequences. Counterintelligence can prevent disruption. An exposed operation creates evidence, not knowledge of every enemy order. Expiry repairs only that disruption, not missing infrastructure or withdrawn rights.
-- **Assembly.** Once a majority of the original empires have mutual diplomatic contact, hold regular sessions. Eligible empires and independent powers propose, negotiate and vote on time-limited measures such as a protected corridor, embargo or joint public works. Announce the electorate, threshold, beneficiaries, duration and resulting restrictions. A tie fails. Expiry removes only the measure's effects. A route still needs a physical link and cannot cross an active blockade.
+### Empires
 
-## Campaigns and combat
+- **Contact.** Meeting enables talks; embassies, open borders and further agreements follow with technology. Outside current sight, show dated knowledge, never live movements.
+- **Relations.** Each rival holds an opinion made of named, decaying reasons: border friction, broken promises, competing wonders, shared enemies, ideology, past trades and conquest. Show the reasons a well-informed diplomat could know. A friendly rival can still refuse a deal that would hurt it.
+- **Agreements.** Trade in gold, resources, great works, maps, open borders, passage rights, votes and cities. Declarations of friendship, denunciations, defensive pacts, research agreements and requests to join or stop a war. Revalidate the whole deal on acceptance; a stale offer expires with an explanation and no partial transfer.
+- **War and peace.** War cancels trade, open borders and passage between the two sides. Conquest earns a warmonger reputation scaled by what was taken and why. Peace is negotiated from the state of the war and does not restore old agreements.
+- **Vassals.** From the medieval era, a losing or threatened empire can become a vassal. The master takes a tax and directs wars and must protect it. A vassal can break free after a minimum term if its position recovers. Vassals still pursue their own victory.
 
-Use a shared hex map, terrain costs, limited movement, lines of sight, land and naval formations, ranged support, defended settlements and sieges. A formation is a field force with attached support, not a pile of independently ordered units. One field formation ends a move on a hex. Preview reachable cells, known threats, expected losses and supply. A surprise obstruction stops movement at the last legal cell; pay only for movement actually made and report what was encountered, not hidden details beyond sight.
+### City-states
 
-An army draws stores from a designated serviced city within its logistical reach. Marching and combat consume stores. Exhaustion reduces offensive reach; it never prevents retreat or destroys a force solely for losing a route. An exhausted army can be relieved or withdraw. Fleet blockades can sever a shipping lane. Occupying a junction is different from owning a city. A siege must break defenses and commit an occupying force to transfer control. Occupation costs administration and invites diplomatic consequences; withdrawal, negotiated peace and liberation are real alternatives. Show changed ownership, supply, commitments and victory progress together.
+Sixteen city-states, each cultured, maritime, mercantile, militaristic or religious, with its own temperament. Influence comes from completing requests, diplomatic units, trade routes, protection pledges and clearing barbarians, not from handing over gold. It decays toward a resting point. Enough influence makes a friend; the highest above a threshold is the only ally, who receives resources, votes and military support. City-states can be bullied for tribute, conquered or liberated, each with lasting consequences.
+
+### Espionage
+
+Agents are few. Placed in a foreign city, an agent builds a network over several rounds, then spends it on missions: steal science or gold, sabotage production, incite unrest or cut a link. In a city-state, an agent sways influence. At home, one guards a city. As a diplomat in a rival capital, one gives insight and congress votes. Show duration, odds and the consequences of exposure before committing.
+
+### World congress
+
+The congress forms when one empire has met every other living empire and any empire has reached the renaissance. It meets every 25 rounds, then every 15 from the atomic era. The host and two others each propose a measure from about 18 kinds, including embargoes, world projects, resource bans, army taxes, a world religion and a world ideology. Contributors to world projects earn tiered rewards.
+
+Votes come from membership, hosting, allied city-states, wonders, policies, religion and diplomats. A tie fails. Announce the effect, duration and voters for every measure. Expiry removes only that measure's effects.
+
+## War
+
+- **Stacking.** One combat unit and one civilian per hex. Ships and embarked units follow the same limit; aircraft sit in cities and carriers.
+- **Movement.** Terrain costs, rivers, roads, zones of control, embarkation and lines of sight. Preview reachable hexes, known threats and expected losses. A surprise obstruction stops movement at the last legal hex, charges only for movement made and reveals nothing beyond sight.
+- **Roles.** Recon, melee, ranged, skirmisher, mounted, siege, armour, naval melee, naval ranged, submarine, carrier, fighter, bomber, missile and nuclear, each with a counter. Units earn experience, choose promotions and upgrade for gold inside friendly borders.
+- **Supply.** Cities and population support a number of units. Each one over the limit slows growth and production everywhere. War weariness lowers the limit in long wars.
+- **Barbarians.** Camps appear in unseen land, raid improvements, steal gold and capture civilians. Clearing one pays gold and pleases nearby city-states.
+
+### Damage
+
+Units have 100 health. Apply all strength modifiers first, then compare strengths. The stronger side deals the damage below, interpolating between rows and rounding down. The weaker side deals 900 divided by that figure, rounded down. Melee attacks damage both sides; ranged attacks damage only the target. A seeded roll then changes each figure by up to 15%; the preview shows the range.
+
+| Strength ratio | Stronger deals | Weaker deals |
+| --- | ---: | ---: |
+| 1.00 | 30 | 30 |
+| 1.25 | 40 | 22 |
+| 1.50 | 52 | 17 |
+| 2.00 | 75 | 12 |
+| 3.00 or more | 100 | 9 |
+
+Units heal if they did not move or fight: 5 health in enemy land, 10 in neutral, 15 in friendly and 20 in a city.
+
+### Cities under attack
+
+Cities have health, strength and a ranged strike that grow with population, buildings, garrison and terrain. Blockading every adjacent approach stops healing and isolates the city. Only a melee unit can capture. The conqueror chooses to annex, keep as a puppet, raze over several rounds or liberate to a former owner. Puppets run themselves at reduced output but do not raise technology or policy costs. An original capital can never be razed. If an empire loses its capital, its largest remaining city takes over, breaking ties by stable city ID.
 
 ## Computer rivals
 
-One local planner plays each rival from its own observation and dated memory. The normal game uses identical legality, costs, visibility, movement, settlement and victory tests for people and rivals. Leaders have different priorities, not secret map access. If a harder preset adds income, disclose the exact amounts, triggers and recipients before starting and in the ledger. No adaptive hidden bonuses. No cloud inference or GPU required.
+One local planner plays each rival from its own observation and dated memory. People and rivals share the same rules, costs, visibility and victory tests. Leaders have different priorities, not secret map access. No cloud inference or GPU.
 
-- Choose an achievable long-term goal and reconsider it when evidence changes. Prefer continuity over oscillating on small differences. Translate it into research, city roles, access negotiations and operations. Price an alternative by the work, resources, time and exposure it costs. Include the value of downstream unlocks when considering a prerequisite.
-- Replan locally when a route fails, a siege starts or a rival nears victory. Compare bargaining, building, self-sufficiency and force. Reserve commitments before dispatching troops; abandon a failed campaign, retreat and avoid endlessly blocking friendly formations. React to the same threat from another AI as from a human.
-- A developer trace identifies the actor, observation, goal, alternatives considered, decisive factors, chosen legal order, bounded work used and reason for changing plans. Normal play shows only observable reasons and events. A trace must never alter a result or disclose another empire's intent through the player UI.
+| Layer | Decides | Reconsiders when |
+| --- | --- | --- |
+| Grand strategy | Which victory to pursue and whom to stop | A path closes, a rival nears victory or ten rounds pass |
+| Economy | Research, policies, city roles, production, workers, settling | Shortages, a siege or a new strategy |
+| Diplomacy | Opinions, deals, wars, city-states, congress votes, spies | Offers, betrayals or changed power |
+| Operations | Objectives, muster, reinforcement and withdrawal | Losses, or half an army's strength gone |
+| Tactics | Unit moves, focus fire, screening, siege and retreat | Every turn |
+
+- Prefer continuity over swinging between close options. Reserve gold, units and resources before committing them. Give up failed campaigns.
+- Value content by applying its [effects](adr/0002-content-effects.md) to the rival's own situation, so new content needs no hand-written preference.
+- React to a threat from another rival as to one from the human. Try to block a visible win: compete for allies, sabotage, vote against it or go to war.
+- A developer trace names the observation, goal, alternatives, deciding factors, chosen orders and work used. It never changes a result or reaches another player.
+- Eight difficulty levels. The fourth uses equal rules. Lower levels help the human and higher ones help rivals, with exact amounts, triggers and recipients shown at setup and in the ledger. Bonuses never adapt secretly.
+
+## Pacing
+
+Tune costs so that the leading empire enters each era near these rounds in a contested game on equal rules.
+
+| Classical | Medieval | Renaissance | Industrial | Modern | Atomic | Information | Round limit |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 55 | 105 | 155 | 205 | 250 | 295 | 335 | 500 |
+
+These are our targets, not measurements of Vox Populi; [the evidence on its pacing is thin](research/strategy-games.md#pacing-evidence). Early wins stay possible. If they dominate, tune effort and counterplay rather than adding an era lock.
 
 ## Endings
 
-Every empire may win immediately once a condition holds. No modern-era gate, mandatory victory declaration or extra countdown. Initial thresholds below are delegated tuning values. Display the live requirements from the same rules that award victory. Public standings disclose accomplishments, not hidden positions or secret projects.
+Check after every accepted order, each settlement and the world step. The first empire to meet a condition wins at once. Show live progress for every known empire, computed by the same rules that award victory.
 
-| Path | Initial condition | Counterplay |
+| Path | Condition | Counterplay |
 | --- | --- | --- |
-| Knowledge | Complete three different research programs, each demonstrated by a working application in two distinct environments and independently verified by a foreign institution. | Compete for verification partnerships or interrupt access before the proof. |
-| Cultural | Become the leading adopted cultural tradition, with an absolute majority of local support, at five other empires' founding sites. | Invest in local institutions or competing exchanges. |
-| Diplomatic | Secure a charter by at least two thirds of the living electorate, including a majority of living independent powers if any remain. One vote per polity, abstentions count in the denominator. | Offer a competing compact or make the terms unacceptable. |
-| Strategic control | Hold and service six distinct empire founding sites, including one's own, or be the only surviving empire. | Break the occupier's links, liberate a site or take its home city. |
+| Domination | You or your vassals hold every original capital, or no other empire survives. | Defend or liberate a capital; build a coalition. |
+| Science | Complete a launch programme, then build six ship components, deliver them to the capital and launch. Losing the capital loses delivered components. | Out-research, sabotage or take the capital. |
+| Culture | Reach 100% influence over every other living empire, with an ideology, contented public opinion and a completed world-culture project. | Raise lifetime culture, change ideology, embargo or attack. |
+| Diplomatic | Win a world-leader vote with at least the required votes. | Win over allied city-states, or vote for someone else. |
+| Score | Lead at the end of round 500, by the published score formula. | Any |
 
-Apply after each atomic order and settled batch. If several empires qualify in the same batch, use the final standings among those empires only. Award all achieved paths to the winner. At the end of round 400, if no path succeeded, rank surviving empires by summed placement in living standards, locally mastered discoveries, foreign cultural support and serviced founding sites. Use ordinal ranks (first is 1; equal values share rank), lowest sum wins. Exact ties share the result. Elimination of the human ends play with a defeat report even if the surviving rivals have no winner yet. Freeze the result, show the decisive change, standings and campaign history, and reject further play orders.
+If several empires qualify in the same world step, the higher score wins; an exact tie is shared. Losing your last city ends the game with a defeat report. After a result, show the decisive change, standings and campaign history, and reject further orders.
 
-## Interface and saves
+### Winning the diplomatic vote
 
-Native desktop, readable 2D atlas rather than a 3D terrain flyover. Pan, zoom, select hexes by pointer or keyboard, switch supply, commerce, political and knowledge overlays, inspect a city, trace a route and jump from alerts to causes without losing context. Distinguish ownership and route state by symbols or patterns as well as color. Label actionable controls. Show actionable decisions first; do not require dismissing one dialog per event. No selected prototype; the pass scenario is the interaction reference.
+World-leader votes start in the atomic era, at every second session. Each empire backs one candidate. The highest total wins if it reaches the requirement:
 
-Save locally at human decision boundaries, including after an order. Autosave at the start of each human turn. Preserve the prior good save on interrupted writes. Guard all world mutations during save, load and rival processing. A failed or incompatible load identifies the problem, keeps current play intact and never silently regenerates a world. A resumed campaign must produce the same events, rival decisions and result for the same remaining player orders. A completed game reopens on its report. No account or network access required.
+`living empires + 1.5 × living city-states, rounded up + city-states captured or destroyed`
+
+A full world of eight empires and 16 city-states needs 32. An empire has two votes for membership, one for hosting and two per allied city-state. Extra votes come from wonders, policies, religion and diplomats, up to about 16.
+
+| Allied city-states | Extra votes | Total | Result |
+| ---: | ---: | ---: | --- |
+| 14 | 1 | 32 | Wins without any rival's vote |
+| 10 | 9 | 32 | Wins without any rival's vote |
+| 8 | 8 | 27 | Needs help or another ally |
+
+If eight city-states have been conquered, the requirement is 28 but allies and hosting supply at most 19, so conquest cannot shortcut this path. The leading candidate gains three permanent votes after a failed vote.
+
+## Interface
+
+A native 2D atlas, not a 3D flyover. It must stay readable with this much information on screen.
+
+- **Map.** Pan, zoom, and select by pointer or keyboard. Overlays for yields, resources, borders, religion, tourism, trade, threats and connections. Show ownership and state by symbol or pattern as well as colour.
+- **Screens.** City, technology tree, policies, religion, culture and great works, diplomacy and deals, city-states, trade routes, espionage, congress, military, resources, happiness, victory progress and event log.
+- **Flow.** One button leads to the next unresolved decision, then ends the turn. Alerts jump to their cause. Never require dismissing one dialog per event.
+- **Explanations.** Every number opens its ledger. Every refused action says why. Selecting an isolated city answers what stopped, what still works, who can reopen the route and what could bypass it.
+- **Handbook.** A searchable in-game reference with an entry for every unit, building, technology, policy and concept. Its rules text is generated from the content data, so it cannot disagree with the game. First-time hints can be switched off.
+- **Sound.** Short cues for turn start, combat, discoveries and warnings, plus quiet background music, with separate volume controls. Nothing is conveyed by sound alone.
+
+## Saves
+
+Save locally at human decision boundaries, including after any order. Autosave at the start of each human turn. Keep the previous good save when a write is interrupted. Block every change to the world during save, load and rival turns. A failed or incompatible load names the problem, leaves current play intact and never regenerates a world. A resumed campaign must produce the same events, rival decisions and result for the same remaining orders. A finished game reopens on its report.
 
 ## Hardware and performance
 
 Targets to demonstrate, **not measured results**. Reference class: x86-64 Linux, four modern laptop CPU cores, 8 GB system RAM, integrated Intel or AMD graphics, no discrete GPU. Test a release build offline at 1366 × 768 and check layout at 1920 × 1080. Record CPU, graphics adapter, driver, display backend, resolution, build, scenario and seed. A high-end desktop or software renderer alone cannot certify the target.
 
-- Collect at least 20 late-game waits from representative saved positions after round 250 with all eight empires active, populated trade routes and contested fronts. Time from End Turn confirmation to usable human input, including settlement, AI, autosave and mandatory presentation. Exclude deliberate player reading and optional animation delays. Nearest-rank p95 under 5 seconds. Report median, p95, slowest and per-system costs.
-- While panning a dense region with a route overlay, target p95 frame time at most 33 ms over 10 seconds. Confirm labels, focus and hit targets fit the smaller screen. Bound peak process resident memory below 2 GiB during the same campaign. The command-line simulation needs no display server, graphics device or network.
+- Collect at least 20 late-game waits from saved positions after round 250 with all eight empires active, 16 city-states, populated trade routes and contested fronts. Time from End Turn to usable human input, including every actor, autosave and mandatory presentation. Exclude optional animation. Nearest-rank p95 under 5 seconds. Report median, p95, slowest and per-system costs.
+- While panning a dense region with an overlay, p95 frame time at most 33 ms over 10 seconds. Labels, focus and hit targets fit the smaller screen. Peak resident memory below 2 GiB in the same campaign. The command-line simulation needs no display, graphics device or network.
 
 ## Acceptance
 
 | Check | Required observation |
 | --- | --- |
-| A1 · One pass | [All passage cases](rules/passage.md#fixture-closed-pass) agree in the lab and on the map. Preview and invalid orders never advance time or leak hidden information. |
-| A2 · Durable history | Resume before a closure, a vote and a victory. The same remaining inputs give the same event sequence, rival choices and ending. A damaged save and an interrupted write preserve the last good game. |
-| A3 · Whole campaign | Start any society on a valid generated world. Demonstrate a legal campaign from founding through powered industry and modern communications without skipping ages, debug grants or a forced early ending. Changing geography alters a sensible research and settlement choice. |
-| A4 · Fair opposition | Two worlds with identical observations and memory but different concealed armies produce identical decisions. A known cheap bypass, a worthwhile treaty and an untenable siege produce different, explained responses. A rival can pursue and complete each win path and counter a visible impending win. |
-| A5 · Interacting systems | An independent port, sponsored tradition, covert operation, law change and assembly decision each affect a real choice. Trace effects and expiry through a contested route. Resolve a blockade, retreat, conquest, seat transfer, peace and liberation without double payment or stranded control. |
-| A6 · Finality | Exercise each path, an early win, last-city defeat, overlapping qualifiers, tied vote, exact score tie and the round limit. Stop at the decisive boundary without another AI move. |
-| A7 · Player readiness | Play the loop from setup to results through the Linux interface, including save/resume, with all systems accessible. Meet the hardware gate and retain reproducible evidence. No short fixture, automated match or benchmark alone constitutes release. |
+| A1 · Connections | [Every passage case](rules/passage.md#fixture-closed-pass) agrees in the lab and on the map. Previews and refused orders never advance time or leak hidden information. |
+| A2 · Durable history | Resume before a closure, a congress vote and a victory. The same remaining inputs give the same events, rival choices and ending. A damaged save and an interrupted write preserve the last good game. |
+| A3 · Whole campaign | Start any civilization on a valid world and reach the information era by legal play, without debug grants. Geography changes a sensible research, policy and settling choice. |
+| A4 · Fair opposition | Two worlds with identical observations and memory but different concealed armies produce identical rival decisions. Rivals can complete each victory path and act against a visible impending win. |
+| A5 · Interacting systems | Trace one religion, trade route, corporation, spy mission, policy, wonder and congress measure from source to effect to expiry. Every ledger adds up, and nothing pays twice. |
+| A6 · Finality | Exercise each path, an early win, last-city defeat, simultaneous qualifiers, a failed world-leader vote, an exact score tie and the round limit. Stop at the decisive moment. |
+| A7 · Player readiness | Play from setup to results through the Linux interface, including save and resume, with every system reachable. Meet the hardware targets with reproducible evidence. |
+| A8 · Parity | Every system marked match or adapt in [parity](PARITY.md) works in the full campaign for people and rivals, and the content targets are met. |
+| A9 · Worth playing | The owner has played each milestone build, and their findings are resolved or explicitly deferred by them. |
 
-## Open evidence and exclusions
+## Open questions
 
-No unresolved owner choice blocks the first task. Agents must still select and source the historical roster, design the full original discovery graph, set costs and document a reference laptop. Determine balance from seeded campaigns and human play: how often do games end before modern developments, how much late micromanagement remains, and does closing a corridor offer several credible responses? If early wins dominate, tune effort and counterplay, not a hidden era lock. Keep performance unverified until measured on appropriate hardware. Other platforms, additional map sizes, a public mod SDK and 3D presentation are outside this release; multiplayer is outside the project.
+Nothing here blocks the first task.
+
+- **Owner, before any public release:** choose a licence for the project.
+- **Owner, before hardware sign-off:** name the reference laptop.
+- **Agents:** select and source the eight civilizations; design the technology graph; settle costs against the pacing targets.
+- **Evidence needed from play:** how often games end before the industrial era, how much late-game management remains, and whether closing a pass offers several credible responses.
+
+Outside this release: other platforms, other map sizes and game speeds, a public mod kit, scenario and advanced starts, random events and 3D presentation. Multiplayer is outside the project.

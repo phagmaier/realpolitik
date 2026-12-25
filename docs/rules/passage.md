@@ -1,28 +1,46 @@
 # Passage and isolation
 
-This is the first executable contract for [the connected empire design](../SPEC.md#connections). It specifies player outcomes, not a second game mode. The small numbers and names below belong to the test scenario, not the campaign balance tables.
+The signature twist on Vox Populi's city connections. Vox Populi already routes connections through foreign land only with open borders, and makes unconnected cities unhappy. This game raises the stakes in two ways: passage can be granted link by link, and a city that is cut off loses access to the empire's shared resources. The fixture's small numbers are test data, not campaign balance.
+
+## Links
+
+Roads and railways are built hex by hex. A **link** is an unbroken run of road or rail between two *places*: a city, a port, a junction, or a point where the owner of the land changes. Its cost is the number of hexes entered, halved and rounded up for a run that is entirely rail, and at least 1. Two working ports can also share a sea link. An active internal trade route between two cities counts as a link between them until it ends or is plundered.
+
+A link's controller is the owner of the land under it. Links on unowned land have no controller.
+
+An empire can use a link if it is complete, undamaged, not blockaded and permitted:
+
+- its own links and uncontrolled links: always;
+- a city-state's links: while at peace with it;
+- another empire's links: with open borders, or with a **passage right** for that link. A passage right is cheaper and narrower than open borders. It covers connections only, not units, and both sides can sell, refuse or let it expire separately.
+
+War between two empires ends open borders and passage rights between them.
 
 ## Finding a route
 
-1. A link joins two distinct places in both directions. Its travel cost is a positive integer. A link can be open ground infrastructure or a shipping lane between working ports. It must be complete, intact, unblocked and usable by the empire. Its controller always has passage on its own link; another empire needs that controller's grant. Uncontrolled links need no grant. A grant covers transit, not an invitation to attack or automatic commercial exchange.
-2. Pick the least total cost usable path to the current seat. Break ties by fewer links, then lexicographically by the sequence of stable link IDs **from the seat**. Each city has at most one selected route, even when multiple paths work. The seat has service at zero cost. Cycles create no income. No path means isolated, not zero-cost travel.
-3. A closure, grant, expiry, repair, completed bypass, blockade or change of control affects the next query and order, not just the next round. Simultaneous scheduled changes take effect together before recalculating. A grant ending at the start of round N is valid through round N−1. No retroactive reversal of output already settled.
-4. Preview a change on the requesting actor's known links and rights without committing anything. Show affected cities, changed travel cost, lost or regained benefits and the known obstruction. Do not invent certainty about an unobserved road or reveal an unseen army. Operating a route provides notice of its interruption to its users, not sight of the surrounding area. A newly identified alternative is considered automatically.
+1. Pick the least total cost usable path from the capital to the city. Break ties by fewer links, then lexicographically by the sequence of stable link IDs **from the capital**. The capital is always connected at zero cost. No path means isolated.
+2. A closure, grant, expiry, repair, completed bypass, blockade or change of owner affects the next query and order, not just the next round. Simultaneous scheduled changes take effect together before recalculating. A grant ending at the start of round N is valid through round N − 1. Output already settled is never reversed.
+3. Preview a change using only the links and rights the asking empire knows about, without committing anything. Show affected cities, changed cost, lost or regained benefits and the known obstruction. Do not invent certainty about an unobserved road or reveal an unseen army. Using a link gives notice of its interruption, not sight of the surrounding area.
 
-## What service changes
+## What isolation changes
 
 | Outcome | Connected | Isolated |
 | --- | --- | --- |
-| Local food, production, research and locally learned practices | Continue | Continue |
-| City's network trade income | Earn once at settlement if the exchange is operational | Zero, deal suspended rather than erased |
-| Shared practices | Can use eligible practices from the seat's network | Only local practice remains usable |
-| Field force drawing from this city | Can replenish at its supply step | Cannot replenish here; existing strength remains |
+| City's own food, production, science, culture and faith | Continue | Continue |
+| Connection gold | Paid at each settlement | None |
+| Strategic and luxury resources | Uses the empire's shared pool | Uses only resources from its own tiles |
+| Resources from its own tiles | Added to the pool | Withheld from the pool |
+| Unhappy citizens | None from this cause | One per three citizens, rounded down |
+| Existing units and buildings | Unaffected | Kept |
 
-An order that needs a borrowed practice cannot start while it is unavailable. A started project that requires it pauses with progress intact. The player can choose an eligible project, resume on reconnection or learn it locally. No isolation-only population loss, revolt, destruction, unit deletion or forced cancellation. Existing completed improvements remain. Ended deals do not return upon reconnection. No path discovery, preview, save or load pays income or refills a unit.
+- An order that needs a missing resource cannot start. One already started pauses with its progress and its reserved resource kept. The city can work on something else meanwhile.
+- Withholding resources can put the rest of the empire over its limit. The [shortage rule](../SPEC.md#resources-and-trade) then applies: nothing is disbanded, but affected units cannot heal or upgrade.
+- Isolation alone never removes citizens, units, buildings or ownership. Its unhappiness counts like any other, so a badly run empire can still suffer unrest.
+- Previews, saves, loads and repeated queries never pay income.
 
 ## Fixture: `closed-pass`
 
-All links here are surveyed. A is the seat, B a workshop city, P a pass and Q a second crossing. One rival controls `p2`; the empire controls the other links. The rival initially grants passage. Costs are travel costs, not upkeep.
+A is the capital, B a workshop city of six citizens, P a pass and Q a second crossing. A rival controls `p2` and initially grants a passage right. The empire controls every other link.
 
 | ID | Endpoints | Cost | Initial state |
 | --- | --- | ---: | --- |
@@ -31,19 +49,20 @@ All links here are surveyed. A is the seat, B a workshop city, P a pass and Q a 
 | `q1` | A–Q | 2 | Complete |
 | `q2` | Q–B | 2 | Unbuilt |
 
-B produces 3 work and 2 research locally each settlement. It knows kiln firing locally, borrows precision boring from A and has a trade contract worth 4 coins per serviced settlement. A field force supplied by B starts with 1 of 4 stores and can recover 1 at settlement. No spending, consumption, unrelated income or project completions in this fixture. Begin with zero accumulated work, research and coins. The scripted order to complete `q2` represents the end of paid construction, not a generally available instant build.
+B adds 3 production and 2 science at each settlement. Its connection is worth 4 gold. Two iron from A's mines are in the shared pool; B has none of its own. No spending, growth or other income. Totals start at zero. The scripted order that completes `q2` stands for the end of paid construction, not an instant build.
 
-| Step, then settle once | Route from A | Available practices at B | Cumulative work / research / coins | Stores |
-| --- | --- | --- | --- | ---: |
-| 1. Leave passage open | `p1,p2`, cost 2 | Both | 3 / 2 / 4 | 2 |
-| 2. Rival closes passage | None | Kiln firing | 6 / 4 / 4 | 2 |
-| 3. Finish `q2` while closed | `q1,q2`, cost 4 | Both | 9 / 6 / 8 | 3 |
-| 4. Rival restores passage | `p1,p2`, cost 2 | Both | 12 / 8 / 12 | 4 |
+| Step, then settle once | Route from A | Iron B can use | Total production / science / gold | Isolation unhappiness |
+| --- | --- | ---: | --- | ---: |
+| 1. Leave the pass open | `p1,p2`, cost 2 | 2 | 3 / 2 / 4 | 0 |
+| 2. Rival withdraws passage | None | 0 | 6 / 4 / 4 | 2 |
+| 3. Finish `q2` while closed | `q1,q2`, cost 4 | 2 | 9 / 6 / 8 | 0 |
+| 4. Rival restores passage | `p1,p2`, cost 2 | 2 | 12 / 8 / 12 | 0 |
 
 Also exercise these variants:
 
-- Preview step 2 twice. Totals, rights, clock, random state and observations stay unchanged. A non-controller attempting the closure is refused with the same guarantees.
-- Finish the bypass **before** closure. B reroutes without a missed settlement, duplicated payout or temporary project pause. If both paths cost 2 with two links, `p1,p2` wins regardless of input order. Block either remaining link while the pass is closed and B loses service; repair restores it.
-- Start a project at B using precision boring. Close the pass after partial progress. A local project can use subsequent work, but the paused project cannot consume it. Restore service and finish from the preserved amount exactly once.
-- Save after step 2 and resume to step 4. The same events, stores, route, practice access and balances must result. Expiry in place of the closure gives the same loss of service without another order.
-- Malformed content, including duplicate IDs, missing endpoints and nonpositive costs, is rejected with the offending field before replacing a playable world. A valid disconnected map is not malformed.
+- Preview step 2 twice. Totals, rights, clock, random state and observations stay unchanged. Anyone but the controller attempting the closure is refused with the same guarantees.
+- Finish the bypass **before** the closure. B reroutes without a missed payment, a double payment or a paused order. If both paths cost 2 with two links, `p1,p2` wins regardless of input order. Block either remaining link while the pass is closed and B is isolated; repair reconnects it.
+- Start a unit that needs iron at B, then close the pass after partial progress. The unit pauses with its iron reserved, and later production goes to another item. Reopen the pass and finish from the preserved amount exactly once.
+- Give B an iron mine of its own. While isolated, B can use that iron and A cannot.
+- Save after step 2 and resume to step 4. Events, route, iron, unhappiness and totals match uninterrupted play. Letting the grant expire gives the same isolation without another order.
+- Reject malformed content, including duplicate IDs, missing endpoints and nonpositive costs, naming the offending field before replacing a playable world. A valid map with no route is not malformed.
