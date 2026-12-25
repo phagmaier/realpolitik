@@ -4,13 +4,15 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::city::{City, CityId, CityReport, CityView, WORK_RADIUS};
-use crate::definition::{InvalidDefinition, Rules, Settler, UnitId, WorldDefinition};
+use crate::definition::{InvalidDefinition, Rules, UnitId, WorldDefinition};
+use crate::exploration::{Exploration, MapView, Observation, UnitKind};
 use crate::hex::Hex;
 use crate::{Content, Effects, Ledger, Quantity};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Order {
+    Move { unit: UnitId, path: Vec<Hex> },
     FoundCity { settler: UnitId },
     SetProduction { city: CityId, queue: Vec<String> },
     LockCitizen { city: CityId, tile: Hex },
@@ -20,6 +22,13 @@ pub enum Order {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Event {
+    Moved {
+        unit: UnitId,
+        at: Hex,
+        spent: u8,
+        remaining: u8,
+        stopped_before: Option<Hex>,
+    },
     CityFounded {
         city: CityId,
         at: Hex,
@@ -42,6 +51,7 @@ pub enum Event {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Unresolved {
+    IdleUnit { unit: UnitId },
     IdleSettler { settler: UnitId },
     EmptyQueue { city: CityId },
 }
@@ -57,6 +67,12 @@ pub struct Settlement {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
+    NoSuchUnit(UnitId),
+    EmptyPath,
+    NotAdjacent { from: Hex, to: Hex },
+    Impassable(Hex),
+    Occupied(Hex),
+    InsufficientMovement(Hex),
     NoSuchSettler(UnitId),
     NoSuchCity(CityId),
     NoSuchBuilding(String),
@@ -71,6 +87,16 @@ pub enum Refusal {
 impl fmt::Display for Refusal {
     fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
         match self {
+            Refusal::NoSuchUnit(UnitId(id)) => write!(formatter, "you have no unit {id}"),
+            Refusal::EmptyPath => write!(formatter, "a move needs at least one step"),
+            Refusal::NotAdjacent { from, to } => {
+                write!(formatter, "{to} is not adjacent to {from}")
+            }
+            Refusal::Impassable(tile) => write!(formatter, "{tile} is impassable"),
+            Refusal::Occupied(tile) => write!(formatter, "{tile} is occupied"),
+            Refusal::InsufficientMovement(tile) => {
+                write!(formatter, "not enough movement to enter {tile}")
+            }
             Refusal::NoSuchSettler(UnitId(id)) => write!(formatter, "there is no settler {id}"),
             Refusal::NoSuchCity(CityId(id)) => write!(formatter, "there is no city {id}"),
             Refusal::NoSuchBuilding(id) => write!(formatter, "there is no building {id:?}"),
@@ -94,37 +120,66 @@ pub struct World {
     rules: Rules,
     round: u32,
     empire: Empire,
+    exploration: Exploration,
 }
 
 #[derive(Clone, Debug)]
 struct Empire {
     gold: Quantity,
     effects: Effects,
-    settler: Option<Settler>,
     cities: Vec<City>,
 }
 
 impl World {
     pub fn new(definition: WorldDefinition, content: Content) -> Result<Self, InvalidDefinition> {
-        let (rules, settler, effects) = definition.validate(content)?;
+        let (rules, exploration, effects) = definition.validate(content)?;
         Ok(World {
             rules,
             round: 1,
             empire: Empire {
                 gold: Quantity::ZERO,
                 effects,
-                settler: Some(settler),
                 cities: Vec::new(),
             },
+            exploration,
         })
     }
 
     pub fn apply(&mut self, order: &Order) -> Result<Vec<Event>, Refusal> {
         match order {
+            Order::Move { unit, path } => {
+                let moved = self.exploration.move_unit(
+                    *unit,
+                    path,
+                    &self.rules,
+                    &self.empire.cities,
+                    self.round,
+                )?;
+                Ok(vec![moved])
+            }
             Order::FoundCity { settler } => self.found_city(*settler),
             Order::SetProduction { city, queue } => self.set_production(*city, queue),
             Order::LockCitizen { city, tile } => self.lock_citizen(*city, *tile),
             Order::EndTurn => Ok(self.end_turn()),
+        }
+    }
+
+    pub fn map(&self) -> &MapView {
+        &self.exploration.view
+    }
+
+    pub fn observe(&self) -> Observation {
+        Observation {
+            round: self.round,
+            gold: self.empire.gold,
+            workers: self.empire.effects.workers(),
+            cities: self
+                .empire
+                .cities
+                .iter()
+                .map(|city| city.view(&self.rules, &self.empire.effects, self.round))
+                .collect(),
+            map: self.map().clone(),
         }
     }
 
@@ -158,30 +213,40 @@ impl World {
     }
 
     pub fn unresolved_decisions(&self) -> Vec<Unresolved> {
-        let idle_settler = self.empire.settler.map(|settler| Unresolved::IdleSettler {
-            settler: settler.id,
-        });
+        let idle_units = self
+            .map()
+            .units
+            .iter()
+            .filter(|unit| unit.movement > 0)
+            .map(|unit| match unit.kind {
+                UnitKind::Settler => Unresolved::IdleSettler { settler: unit.id },
+                _ => Unresolved::IdleUnit { unit: unit.id },
+            });
         let empty_queues = self
             .empire
             .cities
             .iter()
             .filter(|city| city.queue.is_empty())
             .map(|city| Unresolved::EmptyQueue { city: city.id });
-        idle_settler.into_iter().chain(empty_queues).collect()
+        idle_units.chain(empty_queues).collect()
     }
 
     fn found_city(&mut self, id: UnitId) -> Result<Vec<Event>, Refusal> {
-        let settler = self
-            .empire
-            .settler
-            .take_if(|settler| settler.id == id)
+        let units = &mut self.exploration.view.units;
+        let index = units
+            .iter()
+            .position(|unit| unit.id == id && unit.kind == UnitKind::Settler)
             .ok_or(Refusal::NoSuchSettler(id))?;
+        let at = units[index].at;
+        if self.empire.cities.iter().any(|city| city.at == at) {
+            return Err(Refusal::Occupied(at));
+        }
+        units.remove(index);
         let city = CityId(self.empire.cities.len() as u32 + 1);
-        self.empire.cities.push(City::new(city, settler.at));
-        Ok(vec![Event::CityFounded {
-            city,
-            at: settler.at,
-        }])
+        self.empire.cities.push(City::new(city, at));
+        self.exploration
+            .reveal(&self.rules, &self.empire.cities, self.round);
+        Ok(vec![Event::CityFounded { city, at }])
     }
 
     fn set_production(&mut self, id: CityId, queue: &[String]) -> Result<Vec<Event>, Refusal> {
@@ -208,7 +273,7 @@ impl World {
     fn lock_citizen(&mut self, id: CityId, tile: Hex) -> Result<Vec<Event>, Refusal> {
         let city = city_mut(&mut self.empire.cities, id)?;
         let distance = tile.distance(city.at);
-        if !self.rules.contains(tile) {
+        if !self.rules.size.contains(tile) {
             return Err(Refusal::OffTheMap(tile));
         }
         if tile == city.at {
@@ -231,6 +296,7 @@ impl World {
         };
         self.round += 1;
         let settlement = self.empire.settle(&self.rules, self.round);
+        self.exploration.refresh(self.round);
         vec![ended, Event::Settled(settlement)]
     }
 }

@@ -140,6 +140,7 @@ impl City {
 
     fn worked_tiles(&self, rules: &Rules) -> Vec<Hex> {
         let mut unlocked: Vec<Hex> = rules
+            .size
             .hexes_within(self.at, WORK_RADIUS)
             .filter(|tile| *tile != self.at && !self.has_locked(*tile))
             .collect();

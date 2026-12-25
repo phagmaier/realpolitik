@@ -1,7 +1,10 @@
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Command;
 
+use common::{assert_rejected, parse_results, refusal, results, run_lab, run_text};
 use serde_json::{Value, json};
 
 const RIVER: (u16, u16) = (2, 1);
@@ -23,35 +26,6 @@ fn fixture_with_steps(steps: Vec<Value>) -> Value {
     scenario
 }
 
-fn run_lab(scenario: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_lab"))
-        .arg("run")
-        .arg(scenario)
-        .env_remove("DISPLAY")
-        .env_remove("WAYLAND_DISPLAY")
-        .output()
-        .unwrap()
-}
-
-fn run_text(name: &str, text: &str) -> Output {
-    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.json"));
-    fs::write(&path, text).unwrap();
-    run_lab(&path)
-}
-
-fn parse_results(output: Output) -> Vec<Value> {
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&output.stdout).unwrap()
-}
-
-fn results(name: &str, scenario: &Value) -> Vec<Value> {
-    parse_results(run_text(name, &scenario.to_string()))
-}
-
 fn settlements(results: &[Value]) -> Vec<Value> {
     results
         .iter()
@@ -59,12 +33,6 @@ fn settlements(results: &[Value]) -> Vec<Value> {
         .flatten()
         .filter_map(|event| event.get("settled").cloned())
         .collect()
-}
-
-fn refusal(result: &Value) -> &str {
-    result["outcome"]["refused"]
-        .as_str()
-        .unwrap_or_else(|| panic!("expected a refusal, got {result}"))
 }
 
 fn found() -> Value {
@@ -443,14 +411,4 @@ fn malformed_scenarios_fail_before_any_result() {
 fn trailing_text_is_malformed() {
     let output = run_text("trailing", &format!("{} []", fixture()));
     assert_rejected("trailing", output);
-}
-
-fn assert_rejected(field: &str, output: Output) {
-    let error = String::from_utf8(output.stderr).unwrap();
-    assert!(!output.status.success(), "accepted a bad {field}");
-    assert!(
-        output.stdout.is_empty(),
-        "printed results for a bad {field}"
-    );
-    assert!(error.contains(field), "{error:?} does not name {field}");
 }

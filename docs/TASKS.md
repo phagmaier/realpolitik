@@ -4,8 +4,8 @@
 
 ## Pickup
 
-- **Next: RP-011.**
-- **Last done: RP-010** on 2026-12-25. `cargo test -p sim --test effects` passes 10 tests, including 19.50 production in all 120 acquisition orders, 15.60 without the workshop, expiry and one-time grants across reload. `cargo test -p lab --test first_city` passes 13 tests through settlement 7. `lab explain` shows 8 food (6 worked + 2 storehouse), 4 production and 1 gold. Changes to `content/`, `crates/sim`, `crates/lab` or `scenarios/first-city.json` invalidate this evidence.
+- **Next: RP-012.**
+- **Last done: RP-011** on 2026-12-25. `cargo test -p lab --test explore` passes 11 tests. In [explore](../scenarios/explore.json) the scout previews 4 movement in both worlds. It stops at column 2 with 2 left against the hidden warrior and reaches 4 without it. Observations, previews and refusals match until the move. `first_city` (13) and `effects` (10) still pass. Changes to `content/`, `crates/sim`, `crates/lab` or either scenario invalidate this evidence.
 - **Retired unstarted:** RP-001 to RP-008 on 2026-12-25, when the owner redirected the game toward Vox Populi. Their route fixture is now the first outcome of M2. Do not reuse those IDs.
 - **Review boundary:** M1 starts after `3e9a9ef2171097ed062260821563fcbbcfef582f`. RP-017 reviews from there to a fixed end revision, never a moving branch.
 - **Checks:** commands below are targets that each task creates; [Commands](../AGENTS.md#commands) lists the ones that exist. Run them from the workspace root and keep the reproduced outcome or failing input.
@@ -33,16 +33,12 @@ Each system lands complete in its milestone. That means rivals use it, ledgers e
 
 Prove the whole path once, small: content data → rules → rival → save → window. A fresh session should finish each task.
 
-- [ ] **RP-011 — Explore without seeing everything.** No open dependency. [War](SPEC.md#war), [observation](GLOSSARY.md#observation-and-order).
-  - Add terrain, rivers, movement costs, sight, stacking limits, remembered terrain and the actor observation type.
-  - Check `cargo test -p lab --test explore`: a scout pays terrain costs and stops legally at a surprise unit. Two worlds that differ only in unseen units give identical observations, previews and refusals.
-
-- [ ] **RP-012 — Grow into three cities.** Depends on RP-011. [Cities](SPEC.md#cities), [technology](SPEC.md#technology), [effects](adr/0002-content-effects.md#first-content-file).
+- [ ] **RP-012 — Grow into three cities.** Depends on RP-011. [Cities](SPEC.md#cities), [technology](SPEC.md#technology), [effects](adr/0002-content-effects.md#first-content-file), [exploration](SPEC.md#exploration).
   - Add settlers that use up a citizen, city spacing, border growth, workers with two improvements, a research queue and about eight ancient technologies in the final content format. Give the workshop's free worker the same actions as a trained worker. Keep grant history separate from living units.
   - Check `cargo test -p lab --test expand`: a scripted 60-round opening reaches three cities. Overflow, switching and zero science behave as specified. Content validation rejects a cycle, a missing reference and a technology that unlocks nothing.
 
 - [ ] **RP-013 — Resume exactly.** Depends on RP-012. [Saves](SPEC.md#saves).
-  - Add `crates/session`: actor order, world step, order history and versioned saves. Move orchestration there from the lab. Add `resume` and `replay` to the lab.
+  - Add `crates/session`: actor order, world step, order history and versioned saves. Move orchestration there from the lab. Replace the single acting empire and stationary foreign units with turns for each actor, keeping each actor's [map memory](SPEC.md#exploration) separate across turns and reloads. Add `resume` and `replay` to the lab.
   - Check `cargo test -p lab --test resume`: save at round 30, resume, and match every later event. A changed order reports the first difference. A damaged file, incompatible version or interrupted write preserves both the session and the previous save.
 
 - [ ] **RP-014 — Play against one rival.** Depends on RP-013. [Rivals](SPEC.md#computer-rivals).

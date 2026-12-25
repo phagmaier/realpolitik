@@ -17,6 +17,7 @@ Run from the workspace root. `mise install` provides the pinned Rust toolchain; 
 - `cargo run -p lab -- run scenarios/first-city.json` prints each step and its outcome as JSON. A malformed scenario prints nothing, names the field on standard error and exits with 1. A refused order is an outcome, not a failure.
 - `cargo run -p lab -- explain scenarios/first-city.json --city 1` prints the city's yield ledger after the last step. Both lab commands read `content/rules.json`.
 - `cargo test -p lab --test first_city` checks founding, growth, citizens, production and the ledger command.
+- `cargo test -p lab --test explore` checks movement, sight, memory and hidden-unit privacy. `scenarios/explore.json` shows the `observe`, `reachable` and `preview_move` steps and a surprise stop.
 - `cargo test -p sim --test effects` checks the effects examples, grant history, content validation and settlement 7. `cargo test -p sim --lib` checks the growth cost table.
 - `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all --check`.
 

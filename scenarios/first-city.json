@@ -5,7 +5,10 @@
       "rows": 5,
       "tiles": [
         { "at": { "column": 2, "row": 1 }, "yields": { "food": 3 } },
-        { "at": { "column": 3, "row": 2 }, "yields": { "production": 2 } }
+        { "at": { "column": 3, "row": 2 }, "terrain": "hill", "yields": { "production": 2 } }
+      ],
+      "rivers": [
+        [{ "column": 2, "row": 1 }, { "column": 2, "row": 2 }]
       ]
     },
     "city_center": { "food": 3, "production": 2, "gold": 1 },

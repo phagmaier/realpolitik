@@ -58,6 +58,7 @@ Links point to the 5.5.1 release tag. Unlinked descriptions come from the base g
 | --- | --- | --- | --- |
 | Combat math | [Strength ratio](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/CvGameCoreDLL_Expansion2/CvUnitCombat.cpp#L3117-L3160) on 100 health | Match the shape, with our own curve. [Rules](SPEC.md#damage) | M3 |
 | One unit per hex | [Limit of one](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/CvGameCoreDLL_Expansion2/CvGlobals.cpp#L1489) per kind | Match. [Rules](SPEC.md#war) | M1, M3 |
+| Movement and fog | Terrain, river crossings and unit sight | Match. [Exploration](SPEC.md#exploration), [later movement](SPEC.md#war) | M1, M2, M3 |
 | Promotions, upgrades, healing | [Healing by territory](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/%282%29%20Vox%20Populi/Database%20Changes/DefineChanges.sql#L89-L92) | Match. [Rules](SPEC.md#war) | M3 |
 | Supply limit and war weariness | [Limit from cities and population](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/CvGameCoreDLL_Expansion2/CvPlayer.cpp#L17341) | Match. [Rules](SPEC.md#war) | M3 |
 | Sieges, annexing, puppets, razing | [Puppet or annex](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/CvGameCoreDLL_Expansion2/CvCity.cpp#L19546-L19600) after capture | Match. [Rules](SPEC.md#cities-under-attack) | M3 |

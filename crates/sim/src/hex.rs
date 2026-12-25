@@ -1,4 +1,5 @@
 use std::fmt;
+use std::num::NonZeroU16;
 
 use serde::{Deserialize, Serialize};
 
@@ -22,6 +23,32 @@ impl Hex {
     fn axial(self) -> (i32, i32) {
         let (column, row) = (i32::from(self.column), i32::from(self.row));
         (column - row / 2, row)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct MapSize {
+    pub columns: NonZeroU16,
+    pub rows: NonZeroU16,
+}
+
+impl MapSize {
+    pub fn contains(self, hex: Hex) -> bool {
+        hex.column < self.columns.get() && hex.row < self.rows.get()
+    }
+
+    pub fn hexes_within(self, center: Hex, radius: u16) -> impl Iterator<Item = Hex> {
+        let span = |middle: u16, limit: NonZeroU16| {
+            middle.saturating_sub(radius)..=middle.saturating_add(radius).min(limit.get() - 1)
+        };
+        let rows = span(center.row, self.rows);
+        span(center.column, self.columns)
+            .flat_map(move |column| rows.clone().map(move |row| Hex { column, row }))
+            .filter(move |hex| hex.distance(center) <= u32::from(radius))
+    }
+
+    pub fn neighbors(self, center: Hex) -> impl Iterator<Item = Hex> {
+        self.hexes_within(center, 1).filter(move |&at| at != center)
     }
 }
 

@@ -159,6 +159,17 @@ Votes come from membership, hosting, allied city-states, wonders, policies, reli
 - **Supply.** Cities and population support a number of units. Each one over the limit slows growth and production everywhere. War weariness lowers the limit in long wars.
 - **Barbarians.** Camps appear in unseen land, raid improvements, steal gold and capture civilians. Clearing one pays gold and pleases nearby city-states.
 
+### Exploration
+
+The first land units use these rules. A scout has 4 movement and sees two hexes away. A warrior or settler has 3 movement and sees one hex away. Settlement restores the allowance. Warriors and scouts take the combat slot; settlers take the civilian slot. Only units of the same owner can share a hex. A city does not take a slot.
+
+- Entering a plain costs 1, a hill or woodland 2. Crossing a river adds 1 in either direction. Mountains and coast bar these units. Even a settler can therefore cross a river into rough land in one fresh turn. Pay the full cost or stay put.
+- Adjacent hexes are always visible. A scout sees a second-ring hex if at least one common neighbor is neither woodland nor mountain. A city sees its whole three-hex work area: its governor can already report those yields. Combine all friendly sight. Keep terrain, yields, improvements and the round last seen when sight is lost, but remove foreign units. Learn and remember a river when both banks are in sight.
+- A move names successive adjacent hexes, excluding the start. Preview its cost and the cheapest cost to each reachable hex from the actor's observation alone. Assume plain land, no crossing and no unit where the respective fact is unknown. Mark routes through fog as uncertain; prefer a fully visible route on a tie. Visible foreign units block movement, as does a friendly unit in the same slot.
+- Refuse a known illegal path as a whole. On acceptance, update sight after **each** paid step, including intermediate stops. Continue until the next step is blocked or unaffordable, without rerouting. Keep unused movement and report the first unentered hex, not anything farther along the path.
+
+**Example.** A scout at column 0 follows a straight row of plains toward column 4. A warrior at 3 is out of sight. The preview costs 4 whether or not the warrior is there. With the warrior, the scout stops at 2 with 2 movement left. The warrior is now visible; trying to enter 3 again is refused for no cost. Hex 5 remains unknown. This lets a player issue a useful order beyond sight without probing the fog by trying orders.
+
 ### Damage
 
 Units have 100 health. Apply all strength modifiers first, then compare strengths. The stronger side deals the damage below, interpolating between rows and rounding down. The weaker side deals 900 divided by that figure, rounded down. Melee attacks damage both sides; ranged attacks damage only the target. A seeded roll then changes each figure by up to 15%; the preview shows the range.

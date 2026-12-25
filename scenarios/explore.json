@@ -1,0 +1,27 @@
+{
+  "world": {
+    "map": { "columns": 8, "rows": 1, "tiles": [] },
+    "city_center": {},
+    "buildings": [],
+    "settler": { "id": 1, "at": { "column": 0, "row": 0 } },
+    "units": [
+      { "id": 2, "owner": 1, "kind": "scout", "at": { "column": 0, "row": 0 } },
+      { "id": 3, "owner": 2, "kind": "warrior", "at": { "column": 3, "row": 0 } }
+    ]
+  },
+  "steps": [
+    "observe",
+    { "reachable": { "unit": 2 } },
+    { "preview_move": { "unit": 2, "path": [
+      { "column": 1, "row": 0 }, { "column": 2, "row": 0 },
+      { "column": 3, "row": 0 }, { "column": 4, "row": 0 }
+    ] } },
+    { "order": { "move": { "unit": 2, "path": [
+      { "column": 1, "row": 0 }, { "column": 2, "row": 0 },
+      { "column": 3, "row": 0 }, { "column": 4, "row": 0 }
+    ] } } },
+    "observe",
+    { "order": { "move": { "unit": 2, "path": [{ "column": 3, "row": 0 }] } } },
+    "observe"
+  ]
+}

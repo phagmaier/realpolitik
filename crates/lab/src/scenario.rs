@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use sim::{
-    CityId, CityView, Content, Event, Ledger, Order, Refusal, Settlement, World, WorldDefinition,
+    CityId, CityView, Content, Event, Hex, Ledger, MovePreview, Observation, Order, Refusal,
+    Settlement, UnitId, World, WorldDefinition,
 };
 
 #[derive(Deserialize)]
@@ -15,6 +16,9 @@ struct ScenarioDefinition {
 enum Step {
     Order(Order),
     Inspect { city: CityId },
+    Observe,
+    PreviewMove { unit: UnitId, path: Vec<Hex> },
+    Reachable { unit: UnitId },
     PreviewSettlement,
 }
 
@@ -24,6 +28,9 @@ enum Outcome {
     Accepted(Vec<Event>),
     Refused(String),
     Inspected(Box<CityView>),
+    Observed(Box<Observation>),
+    PreviewedMove(MovePreview),
+    Reachable(Vec<MovePreview>),
     Previewed(Settlement),
 }
 
@@ -78,6 +85,12 @@ fn perform(world: &mut World, step: &Step) -> Result<Outcome, Refusal> {
     match step {
         Step::Order(order) => world.apply(order).map(Outcome::Accepted),
         Step::Inspect { city } => Ok(Outcome::Inspected(Box::new(world.inspect_city(*city)?))),
+        Step::Observe => Ok(Outcome::Observed(Box::new(world.observe()))),
+        Step::PreviewMove { unit, path } => world
+            .map()
+            .preview_move(*unit, path)
+            .map(Outcome::PreviewedMove),
+        Step::Reachable { unit } => world.map().reachable(*unit).map(Outcome::Reachable),
         Step::PreviewSettlement => Ok(Outcome::Previewed(world.preview_settlement())),
     }
 }
