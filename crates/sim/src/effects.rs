@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::content::{Amount, Condition, Content, Count, Kind, Resource, Source};
-use crate::{CityId, Improvement, Quantity, Yields};
+use crate::{CityId, Improvement, Quantity, Refusal, Yields};
 
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(transparent)]
@@ -25,6 +25,8 @@ pub struct Output {
     pub food: Quantity,
     pub production: Quantity,
     pub gold: Quantity,
+    pub science: Quantity,
+    pub culture: Quantity,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -48,7 +50,12 @@ impl Effects {
                 .entries
                 .get(id)
                 .ok_or_else(|| format!("{field}: unknown source {id:?}"))?;
-            if (entry.source == Source::Building) != building {
+            if matches!(entry.source, Source::Building { .. }) != building
+                || matches!(
+                    entry.source,
+                    Source::Training { .. } | Source::Improvement { .. }
+                )
+            {
                 return Err(format!("{field}: wrong scope for {id:?}"));
             }
             if entry.worker_grant() != 0 && !state.grants_paid.contains(id) {
@@ -87,20 +94,23 @@ impl Effects {
         id: &str,
         city: Option<CityId>,
         round: u32,
-    ) -> Result<(), String> {
+    ) -> Result<u32, String> {
         let entry = content
             .entries
             .get(id)
             .ok_or_else(|| format!("unknown source {id:?}"))?;
-        match (entry.source, city) {
-            (Source::Building, Some(city)) => {
+        match (&entry.source, city) {
+            (Source::Building { .. }, Some(city)) => {
                 self.state
                     .buildings
                     .entry(city)
                     .or_default()
                     .insert(id.to_owned());
             }
-            (Source::Building, None) => return Err(format!("building {id:?} needs a city")),
+            (Source::Building { .. }, None) => return Err(format!("building {id:?} needs a city")),
+            (Source::Training { .. } | Source::Improvement { .. }, _) => {
+                return Err(format!("{id:?} cannot be acquired"));
+            }
             (_, Some(_)) => return Err(format!("{id:?} is not a building")),
             (_, None) => {
                 self.state.acquired.insert(id.to_owned(), round);
@@ -110,6 +120,20 @@ impl Effects {
         if count != 0 && !self.state.grants_paid.contains(id) {
             self.state.workers += count;
             self.state.grants_paid.insert(id.to_owned());
+            return Ok(count);
+        }
+        Ok(0)
+    }
+
+    pub(crate) fn has(&self, id: &str) -> bool {
+        self.state.acquired.contains_key(id)
+    }
+
+    pub(crate) fn require_unlock(&self, content: &Content, id: &str) -> Result<(), Refusal> {
+        if let Some(tech) = content.unlocked_by.get(id)
+            && !self.has(tech)
+        {
+            return Err(Refusal::Locked(tech.clone()));
         }
         Ok(())
     }
@@ -124,7 +148,7 @@ impl Effects {
         }
     }
 
-    pub fn workers(&self) -> u32 {
+    pub fn workers_granted(&self) -> u32 {
         self.state.workers
     }
 
@@ -133,10 +157,11 @@ impl Effects {
         self.state.buildings.get(&city).unwrap_or(&EMPTY)
     }
 
-    fn active(&self, id: &str, source: Source, city: CityId, round: u32) -> bool {
+    fn active(&self, id: &str, source: &Source, city: CityId, round: u32) -> bool {
         match source {
-            Source::Building => self.buildings(city).contains(id),
-            Source::Technology | Source::Policy => self
+            Source::Training { .. } | Source::Improvement { .. } => false,
+            Source::Building { .. } => self.buildings(city).contains(id),
+            Source::Technology(_) | Source::Policy => self
                 .state
                 .acquired
                 .get(id)
@@ -159,11 +184,15 @@ impl Effects {
         let mut food = 0;
         let mut production = 0;
         let mut gold = 0;
+        let mut science = 0;
+        let mut culture = 0;
         let mut mines = 0;
         for (yields, improvement) in tiles {
             food += i64::from(yields.food);
             production += i64::from(yields.production);
             gold += i64::from(yields.gold);
+            science += i64::from(yields.science);
+            culture += i64::from(yields.culture);
             mines += i64::from(improvement == Some(Improvement::Mine));
         }
         let mut lines = Vec::new();
@@ -171,6 +200,8 @@ impl Effects {
             (Resource::Food, food),
             (Resource::Production, production),
             (Resource::Gold, gold),
+            (Resource::Science, science),
+            (Resource::Culture, culture),
         ] {
             if value != 0 {
                 lines.push(LedgerLine {
@@ -184,11 +215,11 @@ impl Effects {
             Condition::Building(id) => self.buildings(city).contains(id),
             Condition::GoldenAge => content.entries.iter().any(|(id, entry)| {
                 matches!(entry.source, Source::GoldenAge { .. })
-                    && self.active(id, entry.source, city, round)
+                    && self.active(id, &entry.source, city, round)
             }),
         };
         for (id, entry) in &content.entries {
-            if !self.active(id, entry.source, city, round) {
+            if !self.active(id, &entry.source, city, round) {
                 continue;
             }
             for effect in &entry.effects {
@@ -219,8 +250,8 @@ impl Effects {
 
 impl Ledger {
     fn from_lines(lines: Vec<LedgerLine>) -> Self {
-        let mut flat = [0; 3];
-        let mut percent = [100; 3];
+        let mut flat = [0; 5];
+        let mut percent = [100; 5];
         for line in &lines {
             let index = line.resource as usize;
             match line.amount {
@@ -236,6 +267,8 @@ impl Ledger {
             food: yield_of(Resource::Food),
             production: yield_of(Resource::Production),
             gold: yield_of(Resource::Gold),
+            science: yield_of(Resource::Science),
+            culture: yield_of(Resource::Culture),
         };
         Self { total, lines }
     }

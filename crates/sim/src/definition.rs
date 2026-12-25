@@ -4,6 +4,7 @@ use std::num::{NonZeroU16, NonZeroU32};
 
 use serde::{Deserialize, Serialize};
 
+use crate::content::{Amount, Kind, Resource, Source};
 use crate::exploration::{ActorId, Exploration, UnitDefinition};
 use crate::hex::{Hex, MapSize};
 use crate::{Content, Effects, Quantity};
@@ -16,6 +17,8 @@ pub struct WorldDefinition {
     pub buildings: Vec<BuildingDefinition>,
     #[serde(default)]
     pub sources: Vec<String>,
+    #[serde(default)]
+    pub known_technologies: Vec<BTreeSet<String>>,
     pub settler: Settler,
     #[serde(default)]
     pub actor: ActorId,
@@ -68,7 +71,17 @@ impl Terrain {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Improvement {
+    Farm,
     Mine,
+}
+
+impl Improvement {
+    pub(crate) fn id(self) -> &'static str {
+        match self {
+            Self::Farm => "farm",
+            Self::Mine => "mine",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,6 +90,8 @@ pub struct Yields {
     pub food: u32,
     pub production: u32,
     pub gold: u32,
+    pub science: u32,
+    pub culture: u32,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -116,6 +131,7 @@ pub(crate) struct Rules {
     tiles: BTreeMap<Hex, TileDefinition>,
     pub(crate) rivers: BTreeSet<[Hex; 2]>,
     pub(crate) content: Content,
+    pub(crate) known_technologies: Vec<BTreeSet<String>>,
     pub(crate) city_center: Yields,
     building_costs: BTreeMap<String, NonZeroU32>,
 }
@@ -135,10 +151,39 @@ impl Rules {
         (tile.yields, tile.improvement)
     }
 
-    pub(crate) fn building_cost(&self, id: &str) -> Option<Quantity> {
-        self.building_costs
-            .get(id)
-            .map(|cost| Quantity::whole(i64::from(cost.get())))
+    pub(crate) fn production_cost(&self, id: &str) -> Option<Quantity> {
+        let cost = match &self.content.entries.get(id)?.source {
+            Source::Building { cost, .. } => self.building_costs.get(id).unwrap_or(cost),
+            Source::Training { cost, .. } => cost,
+            _ => return None,
+        };
+        Some(Quantity::whole(i64::from(cost.get())))
+    }
+
+    pub(crate) fn improved_tile(
+        &self,
+        mut tile: TileDefinition,
+        improvement: Improvement,
+    ) -> Option<TileDefinition> {
+        for effect in &self.content.entries[improvement.id()].effects {
+            let (Kind::Yield(resource), Amount::Flat(n)) = (&effect.kind, effect.amount) else {
+                unreachable!("validated improvement")
+            };
+            let value = match resource {
+                Resource::Food => &mut tile.yields.food,
+                Resource::Production => &mut tile.yields.production,
+                Resource::Gold => &mut tile.yields.gold,
+                Resource::Science => &mut tile.yields.science,
+                Resource::Culture => &mut tile.yields.culture,
+            };
+            *value = value.checked_add(u32::from(n))?;
+        }
+        tile.improvement = Some(improvement);
+        Some(tile)
+    }
+
+    pub(crate) fn update_tile(&mut self, tile: TileDefinition) {
+        self.tiles.insert(tile.at, tile);
     }
 }
 
@@ -149,6 +194,7 @@ impl WorldDefinition {
     ) -> Result<(Rules, Exploration, Effects), InvalidDefinition> {
         let mut rules = Rules {
             content,
+            known_technologies: self.known_technologies,
             size: MapSize {
                 columns: self.map.columns,
                 rows: self.map.rows,
@@ -196,6 +242,17 @@ impl WorldDefinition {
                 ));
             }
             rules.building_costs.insert(building.id, building.cost);
+        }
+
+        for (index, known) in rules.known_technologies.iter().enumerate() {
+            for id in known {
+                if rules.content.technology(id).is_none() {
+                    return Err(invalid(
+                        format!("known_technologies[{index}]"),
+                        format!("unknown technology {id:?}"),
+                    ));
+                }
+            }
         }
 
         let mut effects = Effects::default();

@@ -123,7 +123,10 @@ fn explain_shows_the_final_city_ledger_or_refuses_an_unknown_city() {
     let output = explain("1");
     assert!(output.status.success());
     let ledger: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(ledger["total"], json!({"food":8,"production":4,"gold":1}));
+    assert_eq!(
+        ledger["total"],
+        json!({"food":8,"production":4,"gold":1,"science":0,"culture":0})
+    );
     assert!(
         ledger["lines"]
             .as_array()
@@ -291,28 +294,32 @@ fn switching_production_keeps_progress() {
 fn refused_orders_explain_themselves_and_change_nothing() {
     let (distance_three_on_odd_row, distance_four_on_odd_row) = ((4, 1), (5, 1));
     let (distance_three_on_even_row, distance_four_on_even_row) = ((5, 2), (6, 2));
-    let mut results = results(
-        "refusals",
-        &fixture_with_steps(vec![
-            inspect(),
-            queue(&["storehouse"]),
-            json!({ "order": { "found_city": { "settler": 9 } } }),
-            found(),
-            inspect(),
-            found(),
-            queue(&["palace"]),
-            queue(&["storehouse", "storehouse"]),
-            lock((2, 2)),
-            lock((7, 2)),
-            lock(distance_four_on_odd_row),
-            lock(distance_four_on_even_row),
-            inspect(),
-            lock(distance_three_on_odd_row),
-            lock(distance_three_on_even_row),
-            lock(distance_three_on_even_row),
-        ]),
-    )
-    .into_iter();
+    let buy =
+        |column, row| json!({"order":{"buy_tile":{"city":1,"tile":{"column":column,"row":row}}}});
+    let mut scenario = fixture_with_steps(vec![
+        inspect(),
+        queue(&["storehouse"]),
+        json!({ "order": { "found_city": { "settler": 9 } } }),
+        found(),
+        inspect(),
+        found(),
+        queue(&["palace"]),
+        queue(&["storehouse", "storehouse"]),
+        lock((2, 2)),
+        lock((7, 2)),
+        lock(distance_four_on_odd_row),
+        lock(distance_four_on_even_row),
+        inspect(),
+        end_turn(),
+        buy(4, 2),
+        buy(4, 1),
+        buy(5, 2),
+        lock(distance_three_on_odd_row),
+        lock(distance_three_on_even_row),
+        lock(distance_three_on_even_row),
+    ]);
+    scenario["world"]["city_center"]["gold"] = json!(60);
+    let mut results = results("refusals", &scenario).into_iter();
     let mut next = || results.next().unwrap();
 
     assert_eq!(refusal(&next()), "there is no city 1");
@@ -329,8 +336,9 @@ fn refused_orders_explain_themselves_and_change_nothing() {
     assert_eq!(refusal(&next()), format!("column 5, row 1 {too_far}"));
     assert_eq!(refusal(&next()), format!("column 6, row 2 {too_far}"));
     assert_eq!(next()["outcome"], before["outcome"]);
-    assert!(next()["outcome"]["accepted"].is_array());
-    assert!(next()["outcome"]["accepted"].is_array());
+    for _ in 0..6 {
+        assert!(next()["outcome"]["accepted"].is_array());
+    }
     assert_eq!(refusal(&next()), "column 5, row 2 is already locked");
 }
 

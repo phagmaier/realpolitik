@@ -31,13 +31,17 @@ which is 12, 21, 32, 45 and 60 for the first five sizes, 165 at size 10 and 525 
 
 ## Citizens
 
-A new city has one citizen. Each citizen works one tile within three hexes, and the city center is always worked as well. Hexes are addressed by column and row from zero, and odd rows sit half a hex to the right.
+A new city has one citizen. Each citizen works one available tile in the city's [territory](../SPEC.md#first-expansion) within three hexes, and the city center is always worked as well. Hexes are addressed by column and row from zero, and odd rows sit half a hex to the right.
 
 By default the governor fills the tiles with the highest total yield first. Ties go to more food, then more production, then the lowest column, then the lowest row. Locking a tile puts a citizen there ahead of the governor's choice. A city never holds more locks than citizens and releases the oldest first, so locking a second tile moves an only citizen.
 
 ## Production
 
 A settlement's production goes to the first item in the queue. Each item keeps its own progress when the queue changes. A settlement completes at most one item; the remainder waits as overflow and joins the first item at the next settlement. With an empty queue, that settlement's production is lost, but existing progress and overflow stay. This stops a city from banking production without choosing what to build.
+
+## Fixture: `expand`
+
+Start with one settler and no discoveries. At three science per settlement the first farm unlocks in round 5. Build a workshop and train a worker. Use both civilians to improve the capital's land. Send two settlers east along the same row, founding at columns 5 and 9, exactly four hexes apart. By round 60 the empire should have three cities, two workers and all eight ancient technologies. A second workshop must not create another worker.
 
 ## Fixture: `first-city`
 

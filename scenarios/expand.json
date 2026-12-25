@@ -1,0 +1,62 @@
+{
+  "world": {
+    "map": {
+      "columns": 12,
+      "rows": 4,
+      "tiles": [
+        { "at": { "column": 1, "row": 0 }, "yields": { "food": 4 } },
+        { "at": { "column": 0, "row": 1 }, "yields": { "food": 3 } },
+        { "at": { "column": 1, "row": 2 }, "yields": { "food": 3 } },
+        { "at": { "column": 2, "row": 1 }, "terrain": "hill", "yields": { "production": 2 } },
+        { "at": { "column": 3, "row": 1 }, "yields": { "gold": 2 } },
+        { "at": { "column": 5, "row": 2 }, "yields": { "food": 3 } },
+        { "at": { "column": 9, "row": 0 }, "yields": { "food": 3 } }
+      ]
+    },
+    "city_center": { "food": 4, "production": 3, "science": 3, "culture": 2, "gold": 2 },
+    "buildings": [{ "id": "workshop", "cost": 12 }],
+    "settler": { "id": 1, "at": { "column": 1, "row": 1 } }
+  },
+  "steps": [
+    { "order": { "found_city": { "settler": 1 } } },
+    { "order": { "set_research": { "queue": ["furrows", "stone_cutting", "surveying"] } } },
+    { "order": { "set_production": { "city": 1, "queue": ["workshop", "worker"] } } },
+    { "order": "end_turn" }, { "order": "end_turn" }, { "order": "end_turn" },
+    "preview_settlement",
+    { "order": "end_turn" },
+    { "order": { "move": { "unit": 2, "path": [{ "column": 1, "row": 0 }] } } },
+    { "order": { "improve": { "worker": 2, "improvement": "farm" } } },
+    { "order": "end_turn" }, { "order": "end_turn" }, { "order": "end_turn" },
+    { "order": "end_turn" }, { "order": "end_turn" },
+    { "order": { "move": { "unit": 3, "path": [{ "column": 2, "row": 1 }] } } },
+    { "order": { "improve": { "worker": 3, "improvement": "mine" } } },
+    { "order": "end_turn" }, { "order": "end_turn" }, { "order": "end_turn" },
+    { "order": { "move": { "unit": 3, "path": [{ "column": 2, "row": 0 }] } } },
+    { "order": "end_turn" }, { "order": "end_turn" }, { "order": "end_turn" },
+    { "order": { "set_production": { "city": 1, "queue": ["settler"] } } },
+    { "order": "end_turn" }, { "order": "end_turn" }, { "order": "end_turn" },
+    { "order": "end_turn" }, { "order": "end_turn" }, { "order": "end_turn" },
+    { "order": { "move": { "unit": 4, "path": [{ "column": 2, "row": 1 }, { "column": 3, "row": 1 }] } } },
+    { "order": "end_turn" },
+    { "order": { "move": { "unit": 4, "path": [{ "column": 4, "row": 1 }, { "column": 5, "row": 1 }] } } },
+    { "order": { "found_city": { "settler": 4 } } },
+    { "order": { "set_production": { "city": 2, "queue": ["workshop"] } } },
+    { "order": "end_turn" }, { "order": "end_turn" }, { "order": "end_turn" },
+    { "order": "end_turn" }, { "order": "end_turn" },
+    { "order": { "set_production": { "city": 1, "queue": ["settler"] } } },
+    { "order": "end_turn" }, { "order": "end_turn" }, { "order": "end_turn" },
+    { "order": "end_turn" }, { "order": "end_turn" }, { "order": "end_turn" }, { "order": "end_turn" },
+    { "order": { "move": { "unit": 5, "path": [{ "column": 2, "row": 1 }, { "column": 3, "row": 1 }] } } },
+    { "order": "end_turn" },
+    { "order": { "move": { "unit": 5, "path": [{ "column": 4, "row": 1 }, { "column": 5, "row": 1 }, { "column": 6, "row": 1 }] } } },
+    { "order": "end_turn" },
+    { "order": { "move": { "unit": 5, "path": [{ "column": 7, "row": 1 }, { "column": 8, "row": 1 }, { "column": 9, "row": 1 }] } } },
+    { "order": { "found_city": { "settler": 5 } } },
+    { "order": "end_turn" }, { "order": "end_turn" }, { "order": "end_turn" }, { "order": "end_turn" }, { "order": "end_turn" },
+    { "order": "end_turn" }, { "order": "end_turn" }, { "order": "end_turn" }, { "order": "end_turn" }, { "order": "end_turn" },
+    { "order": "end_turn" }, { "order": "end_turn" }, { "order": "end_turn" }, { "order": "end_turn" }, { "order": "end_turn" },
+    { "order": "end_turn" }, { "order": "end_turn" }, { "order": "end_turn" }, { "order": "end_turn" }, { "order": "end_turn" },
+    { "order": "end_turn" }, { "order": "end_turn" }, { "order": "end_turn" },
+    "observe"
+  ]
+}

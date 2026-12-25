@@ -1,11 +1,12 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde::{Deserialize, Serialize, Serializer};
 
 use crate::city::{City, WORK_RADIUS};
 use crate::definition::{Rules, invalid, require_on_map};
 use crate::{
-    CityView, Hex, InvalidDefinition, MapSize, Quantity, Settler, Terrain, TileDefinition, UnitId,
+    CityView, Delivery, Hex, InvalidDefinition, MapSize, Project, Quantity, ResearchView, Settler,
+    Terrain, TileDefinition, UnitId,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,18 +24,20 @@ pub enum UnitKind {
     Scout,
     Warrior,
     Settler,
+    Worker,
 }
 
 impl UnitKind {
-    fn allowance(self) -> u8 {
+    pub(crate) fn allowance(self) -> u8 {
         match self {
             Self::Scout => 4,
-            Self::Warrior | Self::Settler => 3,
+            Self::Warrior | Self::Settler | Self::Worker => 3,
         }
     }
 
     pub(crate) fn same_slot(self, other: Self) -> bool {
-        (self == Self::Settler) == (other == Self::Settler)
+        let civilian = |kind| matches!(kind, Self::Settler | Self::Worker);
+        civilian(self) == civilian(other)
     }
 }
 
@@ -73,6 +76,15 @@ pub struct MapView {
     pub rivers: BTreeSet<[Hex; 2]>,
 }
 
+impl MapView {
+    pub(crate) fn workers(&self) -> u32 {
+        self.units
+            .iter()
+            .filter(|unit| unit.kind == UnitKind::Worker)
+            .count() as u32
+    }
+}
+
 fn serialize_tiles<S: Serializer>(
     tiles: &BTreeMap<Hex, SeenTile>,
     serializer: S,
@@ -85,6 +97,9 @@ pub struct Observation {
     pub round: u32,
     pub gold: Quantity,
     pub workers: u32,
+    pub research: ResearchView,
+    pub projects: Vec<Project>,
+    pub pending: VecDeque<Delivery>,
     pub cities: Vec<CityView>,
     pub map: MapView,
 }
@@ -165,9 +180,11 @@ impl Exploration {
         Ok(exploration)
     }
 
-    pub(crate) fn refresh(&mut self, round: u32) {
+    pub(crate) fn refresh(&mut self, round: u32, projects: &BTreeMap<UnitId, Project>) {
         for unit in &mut self.view.units {
-            unit.movement = unit.kind.allowance();
+            if !projects.contains_key(&unit.id) {
+                unit.movement = unit.kind.allowance();
+            }
         }
         for at in &self.view.visible {
             self.view.tiles.get_mut(at).unwrap().last_seen = round;

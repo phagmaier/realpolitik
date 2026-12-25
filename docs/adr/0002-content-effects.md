@@ -50,7 +50,11 @@ The result is (10 + 3 + 2) × 130% = **19.50**. Multiplying percentages in seque
 
 ## First content file
 
-[Rules](../../content/rules.json) uses stable entry IDs. A scenario lists the buildings it offers with fixture costs, the empire's starting `sources` and any tile `improvement`. Building yields target their city; other yields target all owned cities. The source supplies the duration, so a timed source cannot leave one of its bonuses running. Grants target the empire once per source ID, independent of where that source was acquired. These defaults cover the example without needing a separate selector for each effect.
+[Rules](../../content/rules.json) uses stable entry IDs. Production costs live with buildings and civilian training; a scenario's `buildings` override costs for worked examples. `sources` gives the empire starting effects. Building yields target their city; technologies, policies and golden ages target all owned cities. The source supplies the duration, so a timed source cannot leave one of its bonuses running.
+
+A technology names its era, science cost and ordered prerequisites. Each `unlock` is an unconditional flat one, targeting an improvement or a building marked `requires_unlock`. Each such target needs exactly one unlocking technology. For the [opening](../SPEC.md#first-expansion), improvement entries specify terrain, work time and flat yields. Apply those yields to the tile once on completion. A fixture tile's yields already include any listed `improvement`; the city counts the tile once, then applies bonuses such as production per worked mine.
+
+Grants pay once per source ID across the empire. Keep the record of payments even if the source or a worker goes away. It is not a unit roster: a paid worker may await space, while a trained worker was never a grant.
 
 `lab explain <scenario> --city <id>` shows current yields after the last step. Settlement reports keep the ledger from collection, before growth and completion. Lines start with worked tiles, then contributions in entry ID order, with percentages shown as percentage points. The [settlement rules](../rules/settlement.md#yield-ledger) define the timing.
 

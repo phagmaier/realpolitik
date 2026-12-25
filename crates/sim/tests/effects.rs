@@ -155,20 +155,20 @@ fn a_worker_grant_survives_previews_reload_and_reacquisition() {
     let mut world = mining_city();
     assert_eq!(world.preview_settlement().workers, 1);
     assert_eq!(world.preview_settlement().workers, 1);
-    assert_eq!(world.effects().workers(), 0);
+    assert_eq!(world.effects().workers_granted(), 0);
     world.apply(&Order::EndTurn).unwrap();
-    assert_eq!(world.effects().workers(), 1);
+    assert_eq!(world.effects().workers_granted(), 1);
     let saved = serde_json::to_string(world.effects()).unwrap();
     let content = Content::load(CONTENT).unwrap();
     let mut restored = Effects::load(&content, &saved).unwrap();
-    assert_eq!(restored.workers(), 1);
+    assert_eq!(restored.workers_granted(), 1);
     restored.lose("workshop", Some(CITY));
     let saved = serde_json::to_string(&restored).unwrap();
     let mut restored = Effects::load(&content, &saved).unwrap();
     restored
         .acquire(&content, "workshop", Some(CITY), 3)
         .unwrap();
-    assert_eq!(restored.workers(), 1);
+    assert_eq!(restored.workers_granted(), 1);
 }
 
 #[test]

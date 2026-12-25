@@ -65,6 +65,14 @@ After the last actor, the **world step** runs once: dated treaties and effects e
 - **Improvements.** Workers build farms, mines, plantations, camps, forts, roads and later railways over several rounds, and can be automated. Great people can build unique improvements. Improvements can be pillaged and repaired.
 - **Wonders.** World wonders exist once per world, need a technology and often a site condition, and cost more for each one already owned from the same era. National wonders exist once per empire and need a building in several cities.
 
+### First expansion
+
+The [expansion and border references](PARITY.md#empire-and-cities) charge population on completion and let culture overflow. Use those timings so that changing a queue never costs a citizen and a rich city doesn't waste its last culture payment.
+
+- A settler costs 36 production. Require four citizens to queue one; if growth or starvation leaves fewer than four at production time, pause training without losing progress or overflow. On completion release surplus locks just as after starvation. A worker costs 18. Both use the civilian slot. Place new civilians on the nearest visible, passable, free hex to the city, breaking ties by column then row. If none exists, hold delivery until the next settlement rather than probing fog. Unit orders identify a unit of the acting empire.
+- Founding takes the center and unclaimed neighbors. Work and lock only owned tiles. After production, spend `8 + 4n` local culture for at most one unclaimed neighbor of the territory within three hexes of the center. Use the governor's ranking, counting science and culture too. Keep unspent culture. `n` counts previous claims after founding, including purchases. Buying a specific eligible tile costs `16 + 4n` gold, without spending culture. Resolve competing claims in city order.
+- A worker moves and sees like a settler. On an owned, unimproved non-center tile, spend remaining movement to start a project. A farm on a plain takes two settlements and adds two food; a mine on a hill takes three and adds two production. The worker stays busy until the last refresh, then can move again. The tile changes after collection; the new yield first pays next settlement. A granted worker is an ordinary unit, not the record of payment.
+
 ### Happiness
 
 Happiness is one empire-wide percentage. Count happy citizens from buildings, luxuries, policies, religion and wonders, and unhappy citizens from unmet needs. The score is `min(200, happy × 100 ÷ unhappy) ÷ 2`, using whole numbers, and 100 when nobody is unhappy. Balance is 50.
@@ -100,6 +108,10 @@ Research is empire-wide. Every city's science feeds one current technology; the 
 - Keep progress when switching. Carry overflow into the next technology. At zero science show a stall and its reason, not a completion date.
 - Other sources are research agreements, spies, trade with more advanced partners, conquest and great scientists.
 - Every technology unlocks something a player can use. Reject content with missing references, cycles, orphaned unlocks or a technology that unlocks nothing.
+
+**Ancient opening.** The [graph and catch-up references](PARITY.md#knowledge-belief-and-culture) favor converging paths and a discount for knowledge already encountered. For the first eight entries, replace the research queue with the requested goals, inserting missing prerequisites depth first in listed order, skipping discoveries and duplicates. Each additional city adds 10% of base cost; each known rival with the discovery subtracts 4% of base, up to seven. Only public knowledge counts. At base cost 12, two cities and one known holder pay 12.72.
+
+Spend the collected science and previous overflow in queue order, completing as many entries as paid for. Keep unused overflow even across an empty queue, but discard science earned while idle. Progress on removed goals stays with them. At five science per settlement, three payments finish a cost-12 goal and leave three toward the next. With no science and insufficient overflow, report a stall instead of a turn estimate. These starting costs target the [first era boundary](#pacing) with several cities contributing; the opening is not a campaign balance measurement.
 
 ### Policies and ideology
 
@@ -161,7 +173,7 @@ Votes come from membership, hosting, allied city-states, wonders, policies, reli
 
 ### Exploration
 
-The first land units use these rules. A scout has 4 movement and sees two hexes away. A warrior or settler has 3 movement and sees one hex away. Settlement restores the allowance. Warriors and scouts take the combat slot; settlers take the civilian slot. Only units of the same owner can share a hex. A city does not take a slot.
+The first land units use these rules. A scout has 4 movement and sees two hexes away. A warrior, settler or worker has 3 movement and sees one hex away. Settlement restores the allowance unless a [worker is busy](#first-expansion). Warriors and scouts take the combat slot; settlers and workers take the civilian slot. Only units of the same owner can share a hex. A city does not take a slot.
 
 - Entering a plain costs 1, a hill or woodland 2. Crossing a river adds 1 in either direction. Mountains and coast bar these units. Even a settler can therefore cross a river into rough land in one fresh turn. Pay the full cost or stay put.
 - Adjacent hexes are always visible. A scout sees a second-ring hex if at least one common neighbor is neither woodland nor mountain. A city sees its whole three-hex work area: its governor can already report those yields. Combine all friendly sight. Keep terrain, yields, improvements and the round last seen when sight is lost, but remove foreign units. Learn and remember a river when both banks are in sight.

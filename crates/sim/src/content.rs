@@ -1,13 +1,16 @@
 use std::collections::BTreeMap;
 use std::fmt;
-use std::num::NonZeroU16;
+use std::num::{NonZeroU16, NonZeroU32};
 
 use serde::de::{Error, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::{Improvement, Terrain, UnitKind};
+
 #[derive(Clone, Debug)]
 pub struct Content {
     pub(crate) entries: BTreeMap<String, Entry>,
+    pub(crate) unlocked_by: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -17,13 +20,54 @@ pub(crate) struct Entry {
     pub effects: Vec<Effect>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Source {
-    Building,
-    Technology,
+    Building {
+        cost: NonZeroU32,
+        #[serde(default)]
+        requires_unlock: bool,
+    },
+    Training {
+        unit: UnitKind,
+        cost: NonZeroU32,
+    },
+    Improvement {
+        terrain: Terrain,
+        rounds: NonZeroU16,
+    },
+    Technology(Technology),
     Policy,
-    GoldenAge { rounds: NonZeroU16 },
+    GoldenAge {
+        rounds: NonZeroU16,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Technology {
+    pub era: Era,
+    pub cost: NonZeroU32,
+    pub prerequisites: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Era {
+    Ancient,
+}
+
+impl Source {
+    fn needs_unlock(&self) -> bool {
+        matches!(
+            self,
+            Self::Improvement { .. }
+                | Self::Building {
+                    requires_unlock: true,
+                    ..
+                }
+        )
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -36,11 +80,12 @@ pub(crate) struct Effect {
     pub conditions: Vec<Condition>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Kind {
     Yield(Resource),
     Grant(Unit),
+    Unlock(String),
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -49,6 +94,8 @@ pub enum Resource {
     Food,
     Production,
     Gold,
+    Science,
+    Culture,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -81,7 +128,7 @@ impl Entry {
     pub(crate) fn worker_grant(&self) -> u32 {
         self.effects
             .iter()
-            .filter_map(|effect| match (effect.kind, effect.amount) {
+            .filter_map(|effect| match (&effect.kind, effect.amount) {
                 (Kind::Grant(Unit::Worker), Amount::Flat(n)) => Some(u32::from(n)),
                 _ => None,
             })
@@ -108,8 +155,9 @@ impl Content {
                 file.version
             ));
         }
-        let content = Self {
+        let mut content = Self {
             entries: file.entries,
+            unlocked_by: BTreeMap::new(),
         };
         let mut effect_count = 0;
         for (id, entry) in &content.entries {
@@ -124,10 +172,37 @@ impl Content {
             }
             for (index, effect) in entry.effects.iter().enumerate() {
                 let path = || format!("entries.{id}.effects[{index}]");
+                let unconditional = effect.per.is_none() && effect.conditions.is_empty();
+                if let Kind::Unlock(target) = &effect.kind {
+                    if !matches!(entry.source, Source::Technology(_))
+                        || !unconditional
+                        || effect.amount != Amount::Flat(1)
+                        || !content
+                            .entries
+                            .get(target)
+                            .is_some_and(|e| e.source.needs_unlock())
+                    {
+                        return Err(format!("{}.kind.unlock: invalid unlock {target:?}", path()));
+                    }
+                    if let Some(previous) = content.unlocked_by.insert(target.clone(), id.clone()) {
+                        return Err(format!(
+                            "{}.kind.unlock: {target:?} already unlocked by {previous:?}",
+                            path()
+                        ));
+                    }
+                }
+                if matches!(entry.source, Source::Improvement { .. })
+                    && (!matches!(effect.kind, Kind::Yield(_))
+                        || !unconditional
+                        || !matches!(effect.amount, Amount::Flat(1..)))
+                {
+                    return Err(format!(
+                        "{}: improvements need unconditional flat yields",
+                        path()
+                    ));
+                }
                 if matches!(effect.kind, Kind::Grant(_))
-                    && (!matches!(effect.amount, Amount::Flat(1..))
-                        || effect.per.is_some()
-                        || !effect.conditions.is_empty())
+                    && (!matches!(effect.amount, Amount::Flat(1..)) || !unconditional)
                 {
                     return Err(format!(
                         "{}: grants need an unconditional positive flat amount",
@@ -146,13 +221,85 @@ impl Content {
                 }
             }
         }
+        content.validate_graph()?;
         Ok(content)
     }
 
     pub(crate) fn is_building(&self, id: &str) -> bool {
         self.entries
             .get(id)
-            .is_some_and(|entry| entry.source == Source::Building)
+            .is_some_and(|entry| matches!(entry.source, Source::Building { .. }))
+    }
+
+    pub(crate) fn technology(&self, id: &str) -> Option<&Technology> {
+        match &self.entries.get(id)?.source {
+            Source::Technology(tech) => Some(tech),
+            _ => None,
+        }
+    }
+
+    fn validate_graph(&self) -> Result<(), String> {
+        for (id, entry) in &self.entries {
+            match &entry.source {
+                Source::Technology(tech) => {
+                    for (index, parent) in tech.prerequisites.iter().enumerate() {
+                        if self.technology(parent).is_none() {
+                            return Err(format!(
+                                "entries.{id}.source.technology.prerequisites[{index}]: no technology {parent:?}"
+                            ));
+                        }
+                    }
+                    if !entry
+                        .effects
+                        .iter()
+                        .any(|e| matches!(e.kind, Kind::Unlock(_)))
+                    {
+                        return Err(format!("entries.{id}.effects: technology has no unlock"));
+                    }
+                }
+                Source::Improvement { terrain, .. } => {
+                    if ![Improvement::Farm, Improvement::Mine]
+                        .iter()
+                        .any(|kind| kind.id() == id)
+                        || terrain.land_cost().is_none()
+                        || entry.effects.is_empty()
+                    {
+                        return Err(format!("entries.{id}: unusable improvement"));
+                    }
+                }
+                Source::Building {
+                    requires_unlock: true,
+                    ..
+                } if !entry.effects.iter().any(|effect| {
+                    matches!(effect.amount, Amount::Flat(1..) | Amount::Percent(1..))
+                }) =>
+                {
+                    return Err(format!(
+                        "entries.{id}.effects: an unlocked building needs a usable effect"
+                    ));
+                }
+                Source::Training { unit, .. }
+                    if !unit.same_slot(UnitKind::Settler) || !entry.effects.is_empty() =>
+                {
+                    return Err(format!(
+                        "entries.{id}: training must produce a civilian without effects"
+                    ));
+                }
+                _ => {}
+            }
+        }
+        for (id, entry) in &self.entries {
+            if entry.source.needs_unlock() && !self.unlocked_by.contains_key(id) {
+                return Err(format!("entries.{id}: missing technology unlock"));
+            }
+        }
+        self.research_order(
+            self.entries
+                .keys()
+                .filter(|id| self.technology(id).is_some()),
+            |_| false,
+        )?;
+        Ok(())
     }
 }
 

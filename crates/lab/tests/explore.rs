@@ -204,7 +204,7 @@ fn sight_includes_intermediate_steps_but_memory_does_not_track_units() {
     }
     assert_eq!(map(&run[3])["contacts"], json!([]));
     assert!(map(&run[3])["tiles"].as_array().unwrap().contains(&json!({
-        "tile":{"at":hex(2,0),"terrain":"hill","yields":{"food":0,"production":2,"gold":0},"improvement":"mine"},
+        "tile":{"at":hex(2,0),"terrain":"hill","yields":{"food":0,"production":2,"gold":0,"science":0,"culture":0},"improvement":"mine"},
         "last_seen":1
     })));
     assert_eq!(run[3]["outcome"]["observed"]["round"], 2);
