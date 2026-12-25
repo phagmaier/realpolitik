@@ -4,10 +4,11 @@
 
 ## Pickup
 
-- **Next: RP-009.** No implementation exists yet.
-- **Last done:** none. RP-001 to RP-008 were retired unstarted on 2026-12-25, when the owner redirected the game toward Vox Populi. Their route fixture is now the first outcome of M2. Do not reuse those IDs.
-- **Review boundary:** before RP-009, record the exact starting revision here. RP-017 reviews from there to a fixed end revision, never a moving branch.
-- **Checks:** commands below are targets that each task creates, not existing commands. Run them from the workspace root and keep the reproduced outcome or failing input.
+- **Next: RP-010.**
+- **Last done: RP-009** on 2026-12-25. `cargo test -p lab --test first_city` passes 12 tests: settlements 1 to 6 of `first-city`, all four variants, refusals and malformed scenarios. A change to `crates/sim`, `crates/lab` or `scenarios/first-city.json` invalidates this.
+- **Retired unstarted:** RP-001 to RP-008 on 2026-12-25, when the owner redirected the game toward Vox Populi. Their route fixture is now the first outcome of M2. Do not reuse those IDs.
+- **Review boundary:** M1 starts after `3e9a9ef2171097ed062260821563fcbbcfef582f`. RP-017 reviews from there to a fixed end revision, never a moving branch.
+- **Checks:** commands below are targets that each task creates; [Commands](../AGENTS.md#commands) lists the ones that exist. Run them from the workspace root and keep the reproduced outcome or failing input.
 - **After a task:** remove its entry, then record last done, evidence, what would invalidate it and the next runnable ID here, in the same commit. Put the ID in the commit subject. Git history keeps completed entries.
 - **Expanding a milestone:** its first task turns the outline into runnable tasks, using what the previous milestone taught. Continue the ID sequence.
 
@@ -32,16 +33,11 @@ Each system lands complete in its milestone. That means rivals use it, ledgers e
 
 Prove the whole path once, small: content data → rules → rival → save → window. A fresh session should finish each task.
 
-- [ ] **RP-009 — Found a city and watch it grow.** No dependency. [Settlement](rules/settlement.md).
-  - Create the Cargo workspace (`license = "MIT"`) and lockfile, mise pin, `crates/sim`, `crates/lab` and `scenarios/first-city.json`: a small fixed hex map, one empire, one settler. Orders: found, set production, lock a citizen, end turn.
-  - Deliver `cargo run -p lab -- run scenarios/first-city.json`, printing ordered results as JSON, with no display needed. Add the verified commands to `AGENTS.md`.
-  - Check `cargo test -p lab --test first_city`: every row of the `first-city` table through settlement 6, then its variants. Leave settlement 7 to RP-010, because the storehouse has no effect yet. Malformed scenarios fail before any result, naming the field.
-
-- [ ] **RP-010 — Let content change the rules.** Depends on RP-009. [Effects](adr/0002-content-effects.md#worked-example).
+- [ ] **RP-010 — Let content change the rules.** No open dependency. [Effects](adr/0002-content-effects.md#worked-example).
   - Write the worked example's cases as failing tests first, then the effects evaluator, `content/` loading and the ledger. Include one technology, building, policy and timed golden age, enough for the example only.
-  - Check `cargo test -p sim --test effects`: every worked-example case, plus settlement 7 of `first-city`. `cargo run -p lab -- explain <scenario> --city <id>` prints the ledger. This interface is the costliest to change later, so stop and revise the decision record if a case does not fit.
+  - Check `cargo test -p sim --test effects`: every worked-example case, plus settlement 7 of `first-city`, which needs a second item queued after settlement 6. `cargo run -p lab -- explain <scenario> --city <id>` prints the ledger. This interface is the costliest to change later, so stop and revise the decision record if a case does not fit.
 
-- [ ] **RP-011 — Explore without seeing everything.** Depends on RP-009. [War](SPEC.md#war), [observation](GLOSSARY.md#observation-and-order).
+- [ ] **RP-011 — Explore without seeing everything.** No open dependency. [War](SPEC.md#war), [observation](GLOSSARY.md#observation-and-order).
   - Add terrain, rivers, movement costs, sight, stacking limits, remembered terrain and the actor observation type.
   - Check `cargo test -p lab --test explore`: a scout pays terrain costs and stops legally at a surprise unit. Two worlds that differ only in unseen units give identical observations, previews and refusals.
 

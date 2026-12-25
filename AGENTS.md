@@ -10,6 +10,15 @@ Original offline historical empire game for Linux, modeled on Civilization V wit
 - Use the [glossary](docs/GLOSSARY.md) for terms and the decision records for [architecture](docs/adr/0001-headless-rust.md) and [content effects](docs/adr/0002-content-effects.md).
 - Keep rule changes, observable examples and affected tasks together. Record why a delegated rule changed and what evidence supports it. Do not create scaffolding for later tasks.
 
+## Commands
+
+Run from the workspace root. `mise install` provides the pinned Rust toolchain; the lab needs no display.
+
+- `cargo run -p lab -- run scenarios/first-city.json` prints each step and its outcome as JSON. A malformed scenario prints nothing, names the field on standard error and exits with 1. A refused order is an outcome, not a failure.
+- `cargo test -p lab --test first_city` checks founding, growth, citizens and production.
+- `cargo test -p sim` checks the growth cost table.
+- `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all --check`.
+
 ## Commit and push
 
 - Commit and push to `main` without asking, whenever a change is finished and its checks pass. The owner approved this on 2026-12-25. Use a branch when work is risky or will stay unfinished, and delete it once merged.

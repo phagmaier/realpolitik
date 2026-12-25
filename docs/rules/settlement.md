@@ -21,7 +21,17 @@ Each citizen eats two food. The surplus fills a store. A city of population `p` 
 
 `12 + 8 × (p − 1) + (p − 1)²`
 
-which is 12, 21, 32, 45 and 60 for the first five sizes, 165 at size 10 and 525 at size 20. Subtract the cost and keep the remainder. A shortage drains the store; at an empty store the city loses one citizen, never the last one.
+which is 12, 21, 32, 45 and 60 for the first five sizes, 165 at size 10 and 525 at size 20. Subtract the cost and keep the remainder. A shortage drains the store. When the store cannot cover the whole shortage, it empties and the city loses one citizen, never the last one.
+
+## Citizens
+
+A new city has one citizen. Each citizen works one tile within three hexes, and the city center is always worked as well. Hexes are addressed by column and row from zero, and odd rows sit half a hex to the right.
+
+By default the governor fills the tiles with the highest total yield first. Ties go to more food, then more production, then the lowest column, then the lowest row. Locking a tile puts a citizen there ahead of the governor's choice. A city never holds more locks than citizens and releases the oldest first, so locking a second tile moves an only citizen.
+
+## Production
+
+A settlement's production goes to the first item in the queue. Each item keeps its own progress when the queue changes. A settlement completes at most one item; the remainder waits as overflow and joins the first item at the next settlement. With an empty queue, that settlement's production is lost, but existing progress and overflow stay. This stops a city from banking production without choosing what to build.
 
 ## Fixture: `first-city`
 
@@ -37,7 +47,7 @@ One empire, one city, no upkeep, no other yields. The city center gives 3 food, 
 | 6 | 2 | 6 | 2 | 4 | 2 | 6 |
 | 7 | 4 | 10 | 2 | 4 | 6 | 7 |
 
-The city grows at settlement 3 and finishes the storehouse at settlement 6, keeping 2 production. The extra food first arrives at settlement 7.
+The city grows at settlement 3 and finishes the storehouse at settlement 6, keeping 2 production. The extra food first arrives at settlement 7. Between those two settlements the player queues a second item too costly to finish at once, because an empty queue would lose settlement 7's production.
 
 Also exercise these variants:
 

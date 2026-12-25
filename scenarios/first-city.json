@@ -1,0 +1,25 @@
+{
+  "world": {
+    "map": {
+      "columns": 7,
+      "rows": 5,
+      "tiles": [
+        { "at": { "column": 2, "row": 1 }, "yields": { "food": 3 } },
+        { "at": { "column": 3, "row": 2 }, "yields": { "production": 2 } }
+      ]
+    },
+    "city_center": { "food": 3, "production": 2, "gold": 1 },
+    "buildings": [{ "id": "storehouse", "cost": 16 }],
+    "settler": { "id": 1, "at": { "column": 2, "row": 2 } }
+  },
+  "steps": [
+    { "order": { "found_city": { "settler": 1 } } },
+    { "order": { "set_production": { "city": 1, "queue": ["storehouse"] } } },
+    { "order": "end_turn" },
+    { "order": "end_turn" },
+    { "order": "end_turn" },
+    { "order": "end_turn" },
+    { "order": "end_turn" },
+    { "order": "end_turn" }
+  ]
+}
