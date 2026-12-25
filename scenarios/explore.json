@@ -4,6 +4,7 @@
     "city_center": {},
     "buildings": [],
     "settler": { "id": 1, "at": { "column": 0, "row": 0 } },
+    "rivals": [{ "actor": 2 }],
     "units": [
       { "id": 2, "owner": 1, "kind": "scout", "at": { "column": 0, "row": 0 } },
       { "id": 3, "owner": 2, "kind": "warrior", "at": { "column": 3, "row": 0 } }

@@ -12,6 +12,7 @@ fn fixture() -> Value {
 fn open_row(steps: Vec<Value>) -> Value {
     let mut scenario = fixture();
     scenario["world"]["units"].as_array_mut().unwrap().pop();
+    scenario["world"]["rivals"] = json!([]);
     scenario["steps"] = Value::Array(steps);
     scenario
 }
@@ -190,11 +191,11 @@ fn sight_includes_intermediate_steps_but_memory_does_not_track_units() {
     ]);
     scenario["steps"] = json!([
         "observe", {"order":{"move":{"unit":2,"path":[hex(1,2),hex(2,2),hex(3,2),hex(4,2)]}}},
-        {"order":"end_turn"}, "observe"
+        {"order":"end_turn"}, {"order":"end_turn"}, "observe"
     ]);
     let run = results("memory", &scenario);
     assert_eq!(map(&run[0])["contacts"][0]["id"], 3);
-    for i in [0, 3] {
+    for i in [0, 4] {
         assert!(
             !map(&run[i])["visible"]
                 .as_array()
@@ -202,12 +203,12 @@ fn sight_includes_intermediate_steps_but_memory_does_not_track_units() {
                 .contains(&hex(2, 0))
         );
     }
-    assert_eq!(map(&run[3])["contacts"], json!([]));
-    assert!(map(&run[3])["tiles"].as_array().unwrap().contains(&json!({
+    assert_eq!(map(&run[4])["contacts"], json!([]));
+    assert!(map(&run[4])["tiles"].as_array().unwrap().contains(&json!({
         "tile":{"at":hex(2,0),"terrain":"hill","yields":{"food":0,"production":2,"gold":0,"science":0,"culture":0},"improvement":"mine"},
         "last_seen":1
     })));
-    assert_eq!(run[3]["outcome"]["observed"]["round"], 2);
+    assert_eq!(run[4]["outcome"]["observed"]["round"], 2);
 }
 
 #[test]
@@ -218,19 +219,19 @@ fn returning_through_fog_prices_the_remembered_hill_not_the_departed_contact() {
     scenario["world"]["units"][1]["at"] = hex(0, 0);
     scenario["world"]["map"]["tiles"] = json!([{"at":hex(0,0),"terrain":"hill"}]);
     scenario["steps"] = json!([
-        "observe", march(2, &[2,3]), {"order":"end_turn"}, "observe",
+        "observe", march(2, &[2,3]), {"order":"end_turn"}, {"order":"end_turn"}, "observe",
         {"preview_move":{"unit":2,"path":[hex(2,0),hex(1,0),hex(0,0)]}},
         march(2, &[2,1,0])
     ]);
     let run = results("return", &scenario);
     assert_eq!(map(&run[0])["contacts"][0]["id"], 3);
-    assert_eq!(map(&run[3])["contacts"], json!([]));
+    assert_eq!(map(&run[4])["contacts"], json!([]));
     assert_eq!(
-        run[4]["outcome"]["previewed_move"],
+        run[5]["outcome"]["previewed_move"],
         json!({"at":hex(0,0),"cost":4,"uncertain":true})
     );
-    assert_eq!(moved(&run[5])["at"], hex(1, 0));
-    assert_eq!(moved(&run[5])["remaining"], 2);
+    assert_eq!(moved(&run[6])["at"], hex(1, 0));
+    assert_eq!(moved(&run[6])["remaining"], 2);
 }
 
 #[test]
@@ -287,6 +288,7 @@ fn a_visible_route_wins_a_cost_tie_with_a_route_through_fog() {
 fn a_friendly_escort_can_share_a_hex_but_not_a_combat_slot() {
     let mut scenario = fixture();
     scenario["world"]["actor"] = json!(2);
+    scenario["world"]["rivals"] = json!([]);
     scenario["world"]["units"][0]["owner"] = json!(2);
     scenario["world"]["units"][1]["at"] = hex(2, 0);
     scenario["steps"] = json!([
@@ -313,7 +315,8 @@ fn illegal_starts_and_rivers_name_the_bad_field_before_play() {
         ("units[1].at", 0, 1, 3),
         ("units[1].at", 0, 2, 3),
         ("units[1].at", 8, 2, 3),
-        ("units[1].id", 3, 2, 1),
+        ("units[1].id", 3, 1, 1),
+        ("units[1].owner", 3, 9, 1),
     ]
     .into_iter()
     .enumerate()

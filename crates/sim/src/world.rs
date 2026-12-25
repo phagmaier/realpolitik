@@ -1,3 +1,8 @@
+mod checkpoint;
+
+pub use checkpoint::{Checkpoint, fingerprint};
+
+use std::borrow::Cow;
 use std::collections::{BTreeSet, VecDeque};
 use std::fmt;
 
@@ -9,12 +14,13 @@ use crate::content::Source;
 use crate::definition::{InvalidDefinition, Rules, UnitId, WorldDefinition};
 use crate::exploration::{Exploration, MapView, Observation, UnitKind};
 use crate::hex::Hex;
-use crate::research::Research;
+use crate::research::{Discoveries, Research};
 use crate::{
-    Content, Effects, Improvement, Ledger, Project, Quantity, ResearchReport, TileDefinition, Unit,
+    ActorId, Content, Effects, Improvement, Ledger, Project, Quantity, ResearchReport,
+    TileDefinition, Unit, UnitDefinition,
 };
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Order {
     Move {
@@ -78,6 +84,7 @@ pub enum Event {
         queue: VecDeque<String>,
     },
     TurnEnded {
+        actor: ActorId,
         round: u32,
         unresolved: Vec<Unresolved>,
     },
@@ -94,6 +101,7 @@ pub enum Unresolved {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Settlement {
+    pub actor: ActorId,
     pub round: u32,
     pub gold_added: Quantity,
     pub gold: Quantity,
@@ -106,6 +114,7 @@ pub struct Settlement {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
+    NotYourTurn,
     NoSuchUnit(UnitId),
     EmptyPath,
     NotAdjacent { from: Hex, to: Hex },
@@ -138,6 +147,7 @@ pub enum Refusal {
 impl fmt::Display for Refusal {
     fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
         match self {
+            Refusal::NotYourTurn => formatter.write_str("not your turn"),
             Refusal::NoSuchUnit(UnitId(id)) => write!(formatter, "you have no unit {id}"),
             Refusal::EmptyPath => write!(formatter, "a move needs at least one step"),
             Refusal::NotAdjacent { from, to } => {
@@ -188,11 +198,28 @@ impl std::error::Error for Refusal {}
 pub struct World {
     rules: Rules,
     round: u32,
+    seat: usize,
+    actors: Vec<Actor>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Position<'a> {
+    round: u32,
+    seat: usize,
+    actors: Cow<'a, [Actor]>,
+    improvements: Vec<TileDefinition>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Actor {
     empire: Empire,
     exploration: Exploration,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Empire {
     gold: Quantity,
     effects: Effects,
@@ -202,63 +229,256 @@ struct Empire {
 }
 
 impl World {
-    pub fn new(definition: WorldDefinition, content: Content) -> Result<Self, InvalidDefinition> {
-        let start = definition.settler.at;
-        let (rules, mut exploration, effects) = definition.validate(content)?;
-        let mut civilians = Civilians::new(&exploration.view);
-        if effects.workers_granted() > 0 {
-            civilians.enqueue(start, UnitKind::Worker, effects.workers_granted());
-            let spawned = civilians.deliver(&exploration.view);
-            exploration.view.units.extend(spawned);
-            exploration.reveal(&rules, &[], 1);
+    pub fn new(definition: &WorldDefinition, content: Content) -> Result<Self, InvalidDefinition> {
+        let rules = definition.rules(content)?;
+        let mut actors = Vec::new();
+        for (exploration, effects) in definition.starts(&rules)? {
+            let mut civilians = Civilians::new(&exploration.view);
+            if effects.workers_granted() > 0 {
+                let start = if exploration.view.actor == definition.actor {
+                    definition.settler.at
+                } else {
+                    exploration
+                        .view
+                        .units
+                        .iter()
+                        .find(|u| u.kind == UnitKind::Settler)
+                        .or_else(|| exploration.view.units.first())
+                        .ok_or_else(|| InvalidDefinition {
+                            field: format!("rivals[{}].sources", actors.len() - 1),
+                            problem: "a worker grant needs a starting unit".into(),
+                        })?
+                        .at
+                };
+                civilians.enqueue(start, UnitKind::Worker, effects.workers_granted());
+            }
+            actors.push(Actor {
+                empire: Empire {
+                    gold: Quantity::ZERO,
+                    effects,
+                    cities: Vec::new(),
+                    research: Research::default(),
+                    civilians,
+                },
+                exploration,
+            });
         }
-        Ok(World {
+        let mut world = World {
             rules,
             round: 1,
-            empire: Empire {
-                gold: Quantity::ZERO,
-                effects,
-                cities: Vec::new(),
-                research: Research::default(),
-                civilians,
-            },
-            exploration,
-        })
+            seat: 0,
+            actors,
+        };
+        for seat in 0..world.actors.len() {
+            world.seat = seat;
+            world.reveal();
+            let actor = &mut world.actors[seat];
+            let spawned = actor.empire.civilians.deliver(&actor.exploration.view);
+            if !spawned.is_empty() {
+                actor.exploration.view.units.extend(spawned);
+                world.reveal();
+            }
+        }
+        world.seat = 0;
+        world.reveal();
+        Ok(world)
+    }
+
+    pub fn position(&self) -> Position<'_> {
+        Position {
+            round: self.round,
+            seat: self.seat,
+            actors: Cow::Borrowed(&self.actors),
+            improvements: self
+                .rules
+                .tiles
+                .values()
+                .filter(|t| t.improvement.is_some())
+                .copied()
+                .collect(),
+        }
+    }
+
+    pub fn restore(
+        definition: &WorldDefinition,
+        content: Content,
+        position: Position<'_>,
+    ) -> Result<Self, String> {
+        let mut rules = definition.rules(content).map_err(|e| e.to_string())?;
+        let mut actors = position.actors.into_owned();
+        let seats =
+            std::iter::once(definition.actor).chain(definition.rivals.iter().map(|r| r.actor));
+        if position.round == 0
+            || position.seat >= actors.len()
+            || !seats.eq(actors.iter().map(|a| a.exploration.view.actor))
+        {
+            return Err("invalid saved round or seats".into());
+        }
+        for tile in position.improvements {
+            if !rules.size.contains(tile.at) || tile.improvement.is_none() {
+                return Err(format!("invalid saved improvement at {}", tile.at));
+            }
+            rules.update_tile(tile);
+        }
+        let mut owned = BTreeSet::new();
+        for actor in &mut actors {
+            let empire = &actor.empire;
+            let map = &actor.exploration.view;
+            empire.effects.validate(&rules.content)?;
+            empire.research.validate(&rules.content, &empire.effects)?;
+            empire.civilians.validate(map)?;
+            if map.size != rules.size {
+                return Err("saved map size disagrees with the initial world".into());
+            }
+            for (index, city) in empire.cities.iter().enumerate() {
+                if city.id.0 as usize != index + 1 || !city.territory.contains(&city.at) {
+                    return Err(format!("invalid saved city at {}", city.at));
+                }
+                for &at in &city.territory {
+                    if !rules.size.contains(at)
+                        || city.at.distance(at) > u32::from(WORK_RADIUS)
+                        || !owned.insert(at)
+                    {
+                        return Err(format!("invalid saved territory at {at}"));
+                    }
+                }
+                for item in &city.queue {
+                    if rules.production_cost(item).is_none() {
+                        return Err(format!("unknown production item {item:?}"));
+                    }
+                    empire
+                        .effects
+                        .require_unlock(&rules.content, item)
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+            actor.exploration.update_sight(&rules, &empire.cities);
+        }
+        let mut world = Self {
+            rules,
+            round: position.round,
+            seat: position.seat,
+            actors,
+        };
+        world.reveal();
+        Ok(world)
+    }
+
+    pub fn round(&self) -> u32 {
+        self.round
+    }
+
+    pub fn seat(&self) -> usize {
+        self.seat
+    }
+
+    pub(crate) fn move_and_reveal(&mut self, index: usize, unit: Unit) {
+        self.actors[self.seat].exploration.view.units[index] = unit;
+        self.reveal();
+    }
+
+    fn reveal(&mut self) {
+        let (earlier, rest) = self.actors.split_at_mut(self.seat);
+        let (active, later) = rest.split_first_mut().unwrap();
+        let exploration = &mut active.exploration;
+        exploration.update_sight(&self.rules, &active.empire.cities);
+        exploration.reveal(&self.rules, self.round);
+        let map = &mut exploration.view;
+        for unit in map.units.iter().filter(|u| u.kind == UnitKind::Settler) {
+            let mut centers = active.empire.cities.iter().chain(
+                earlier
+                    .iter()
+                    .chain(later.iter())
+                    .flat_map(|a| &a.empire.cities),
+            );
+            if centers.any(|city| unit.at.distance(city.at) < 4) {
+                map.blocked_sites.insert(unit.at);
+            }
+        }
+        for other in earlier.iter_mut().chain(later) {
+            let foreign = &other.exploration.view;
+            let owner = foreign.actor;
+            if map
+                .units
+                .iter()
+                .any(|unit| foreign.visible.contains(&unit.at))
+            {
+                other.exploration.met.insert(map.actor);
+            }
+            for unit in &foreign.units {
+                if map.visible.contains(&unit.at) {
+                    exploration.met.insert(owner);
+                    map.contacts.push(UnitDefinition {
+                        owner,
+                        id: unit.id,
+                        kind: unit.kind,
+                        at: unit.at,
+                    });
+                }
+            }
+            for city in &other.empire.cities {
+                for &at in city.territory.intersection(&map.visible) {
+                    exploration.met.insert(owner);
+                    map.borders.push((at, owner));
+                }
+            }
+        }
+    }
+
+    fn discoveries(&self) -> Discoveries {
+        let met = &self.actors[self.seat].exploration.met;
+        self.actors
+            .iter()
+            .filter_map(|actor| {
+                let id = actor.exploration.view.actor;
+                if !met.contains(&id) {
+                    return None;
+                }
+                let known = self
+                    .rules
+                    .content
+                    .entries
+                    .iter()
+                    .filter(|(key, entry)| {
+                        matches!(entry.source, Source::Technology(_))
+                            && actor.empire.effects.has(key)
+                    })
+                    .map(|(key, _)| key.clone())
+                    .collect();
+                Some((id, known))
+            })
+            .collect()
     }
 
     pub fn apply(&mut self, order: &Order) -> Result<Vec<Event>, Refusal> {
+        let actor = &mut self.actors[self.seat];
         match order {
-            Order::Move { unit, path } => {
-                let moved = self.exploration.move_unit(
-                    *unit,
-                    path,
-                    &self.rules,
-                    &self.empire.cities,
-                    self.round,
-                )?;
-                Ok(vec![moved])
+            Order::Move { unit, path } => Ok(vec![self.move_unit(*unit, path)?]),
+            Order::FoundCity { settler } => {
+                let events = actor.found_city(*settler)?;
+                self.reveal();
+                Ok(events)
             }
-            Order::FoundCity { settler } => self.found_city(*settler),
-            Order::SetProduction { city, queue } => self.set_production(*city, queue),
-            Order::LockCitizen { city, tile } => self.lock_citizen(*city, *tile),
-            Order::BuyTile { city, tile } => self.buy_tile(*city, *tile),
+            Order::SetProduction { city, queue } => actor.set_production(*city, queue, &self.rules),
+            Order::LockCitizen { city, tile } => actor.lock_citizen(*city, *tile),
+            Order::BuyTile { city, tile } => actor.buy_tile(*city, *tile),
             Order::Improve {
                 worker,
                 improvement,
             } => {
-                let unit = self
+                let unit = actor
                     .exploration
                     .view
                     .units
                     .iter_mut()
                     .find(|u| u.id == *worker)
                     .ok_or(Refusal::NoSuchUnit(*worker))?;
-                let project = self.empire.civilians.start(
+                let project = actor.empire.civilians.start(
                     unit,
                     *improvement,
                     &self.rules,
-                    &self.empire.cities,
-                    &self.empire.effects,
+                    &actor.empire.cities,
+                    &actor.empire.effects,
                 )?;
                 Ok(vec![Event::ImprovementStarted(project)])
             }
@@ -266,75 +486,102 @@ impl World {
                 let ordered = self
                     .rules
                     .content
-                    .research_order(queue, |id| self.empire.effects.has(id))
+                    .research_order(queue, |id| actor.empire.effects.has(id))
                     .map_err(Refusal::InvalidResearch)?;
-                self.empire.research.queue = ordered.clone();
+                actor.empire.research.queue = ordered.clone();
                 Ok(vec![Event::ResearchSet { queue: ordered }])
             }
-            Order::EndTurn => Ok(self.end_turn()),
+            Order::EndTurn => Ok(vec![Event::TurnEnded {
+                actor: self.map().actor,
+                round: self.round,
+                unresolved: self.unresolved_decisions(),
+            }]),
         }
     }
 
     pub fn map(&self) -> &MapView {
-        &self.exploration.view
+        &self.actors[self.seat].exploration.view
     }
 
     pub fn observe(&self) -> Observation {
-        let cities: Vec<_> = self
-            .empire
+        let empire = &self.actors[self.seat].empire;
+        let discoveries = self.discoveries();
+        let cities: Vec<_> = empire
             .cities
             .iter()
-            .map(|city| city.view(&self.rules, &self.empire.effects, self.round))
+            .map(|city| city.view(&self.rules, &empire.effects, self.round))
             .collect();
         let science = cities
             .iter()
             .fold(Quantity::ZERO, |sum, city| sum + city.output.science);
         Observation {
             round: self.round,
-            gold: self.empire.gold,
+            gold: empire.gold,
             workers: self.map().workers(),
-            research: self.empire.research.view(
+            research: empire.research.view(
                 &self.rules,
                 cities.len(),
-                &self.empire.effects,
+                &empire.effects,
                 science,
+                &discoveries,
             ),
-            projects: self.empire.civilians.projects.values().copied().collect(),
-            pending: self.empire.civilians.pending.clone(),
+            discoveries,
+            projects: empire.civilians.projects.values().copied().collect(),
+            pending: empire.civilians.pending.clone(),
             cities,
             map: self.map().clone(),
         }
     }
 
     pub fn effects(&self) -> &Effects {
-        &self.empire.effects
-    }
-
-    fn city(&self, id: CityId) -> Result<&City, Refusal> {
-        self.empire
-            .cities
-            .iter()
-            .find(|city| city.id == id)
-            .ok_or(Refusal::NoSuchCity(id))
+        &self.actors[self.seat].empire.effects
     }
 
     pub fn inspect_city(&self, id: CityId) -> Result<CityView, Refusal> {
-        Ok(self
+        Ok(self.actors[self.seat]
             .city(id)?
-            .view(&self.rules, &self.empire.effects, self.round))
+            .view(&self.rules, self.effects(), self.round))
     }
 
     pub fn explain_city(&self, id: CityId) -> Result<Ledger, Refusal> {
-        Ok(self
+        Ok(self.actors[self.seat]
             .city(id)?
-            .output(&self.rules, &self.empire.effects, self.round)
+            .output(&self.rules, self.effects(), self.round)
             .0)
     }
 
     pub fn preview_settlement(&self) -> Settlement {
-        self.empire
-            .clone()
-            .settle(&self.rules, self.map(), self.round + 1)
+        self.actors[self.seat].empire.clone().settle(
+            &self.rules,
+            self.map(),
+            self.round + 1,
+            &self.discoveries(),
+        )
+    }
+
+    pub fn begin_turn(&mut self, seat: usize, round: u32) -> Settlement {
+        self.seat = seat;
+        self.round = round;
+        self.reveal();
+        let discoveries = self.discoveries();
+        let actor = &mut self.actors[seat];
+        let settlement =
+            actor
+                .empire
+                .settle(&self.rules, &actor.exploration.view, round, &discoveries);
+        for &tile in &settlement.improved {
+            self.rules.update_tile(tile);
+        }
+        actor
+            .exploration
+            .view
+            .units
+            .extend_from_slice(&settlement.spawned);
+        actor.exploration.refresh(&actor.empire.civilians.projects);
+        if !settlement.spawned.is_empty() || !settlement.improved.is_empty() {
+            self.reveal();
+        }
+        settlement
     }
 
     pub fn unresolved_decisions(&self) -> Vec<Unresolved> {
@@ -347,13 +594,23 @@ impl World {
                 UnitKind::Settler => Unresolved::IdleSettler { settler: unit.id },
                 _ => Unresolved::IdleUnit { unit: unit.id },
             });
-        let empty_queues = self
+        let empty_queues = self.actors[self.seat]
             .empire
             .cities
             .iter()
             .filter(|city| city.queue.is_empty())
             .map(|city| Unresolved::EmptyQueue { city: city.id });
         idle_units.chain(empty_queues).collect()
+    }
+}
+
+impl Actor {
+    fn city(&self, id: CityId) -> Result<&City, Refusal> {
+        self.empire
+            .cities
+            .iter()
+            .find(|city| city.id == id)
+            .ok_or(Refusal::NoSuchCity(id))
     }
 
     fn found_city(&mut self, id: UnitId) -> Result<Vec<Event>, Refusal> {
@@ -363,38 +620,37 @@ impl World {
             .position(|unit| unit.id == id && unit.kind == UnitKind::Settler)
             .ok_or(Refusal::NoSuchSettler(id))?;
         let at = units[index].at;
-        if self
-            .empire
-            .cities
-            .iter()
-            .any(|city| city.at.distance(at) < 4)
-        {
+        if self.exploration.view.blocked_sites.contains(&at) {
             return Err(Refusal::TooClose);
         }
         units.remove(index);
         let city = CityId(self.empire.cities.len() as u32 + 1);
-        self.empire
-            .cities
-            .push(City::new(city, at, &self.rules, &self.empire.cities));
-        self.exploration
-            .reveal(&self.rules, &self.empire.cities, self.round);
+        self.empire.cities.push(City::new(
+            city,
+            at,
+            &self.exploration.view,
+            &self.empire.cities,
+        ));
         Ok(vec![Event::CityFounded { city, at }])
     }
 
-    fn set_production(&mut self, id: CityId, queue: &[String]) -> Result<Vec<Event>, Refusal> {
+    fn set_production(
+        &mut self,
+        id: CityId,
+        queue: &[String],
+        rules: &Rules,
+    ) -> Result<Vec<Event>, Refusal> {
         let city = city_mut(&mut self.empire.cities, id)?;
         let mut queued = BTreeSet::new();
         for item in queue {
-            if self.rules.production_cost(item).is_none() {
+            if rules.production_cost(item).is_none() {
                 return Err(Refusal::NoSuchBuilding(item.clone()));
             }
-            let source = &self.rules.content.entries[item].source;
+            let source = &rules.content.entries[item].source;
             if !city.can_train(source) {
                 return Err(Refusal::TooSmall);
             }
-            self.empire
-                .effects
-                .require_unlock(&self.rules.content, item)?;
+            self.empire.effects.require_unlock(&rules.content, item)?;
             if self.empire.effects.buildings(id).contains(item) {
                 return Err(Refusal::AlreadyBuilt(item.clone()));
             }
@@ -412,7 +668,7 @@ impl World {
     fn lock_citizen(&mut self, id: CityId, tile: Hex) -> Result<Vec<Event>, Refusal> {
         let city = city_mut(&mut self.empire.cities, id)?;
         let distance = tile.distance(city.at);
-        if !self.rules.size.contains(tile) {
+        if !self.exploration.view.size.contains(tile) {
             return Err(Refusal::OffTheMap(tile));
         }
         if tile == city.at {
@@ -433,7 +689,7 @@ impl World {
 
     fn buy_tile(&mut self, id: CityId, tile: Hex) -> Result<Vec<Event>, Refusal> {
         let city = self.city(id)?;
-        if !city.can_claim(tile, &self.rules, &self.empire.cities) {
+        if !city.can_claim(tile, &self.exploration.view, &self.empire.cities) {
             return Err(Refusal::NotOnBorder(tile));
         }
         let cost = city.purchase_cost();
@@ -448,31 +704,6 @@ impl World {
             cost,
         }])
     }
-
-    fn end_turn(&mut self) -> Vec<Event> {
-        let ended = Event::TurnEnded {
-            round: self.round,
-            unresolved: self.unresolved_decisions(),
-        };
-        self.round += 1;
-        let settlement = self
-            .empire
-            .settle(&self.rules, &self.exploration.view, self.round);
-        for &tile in &settlement.improved {
-            self.rules.update_tile(tile);
-        }
-        if !settlement.spawned.is_empty() || !settlement.improved.is_empty() {
-            self.exploration
-                .view
-                .units
-                .extend_from_slice(&settlement.spawned);
-            self.exploration
-                .reveal(&self.rules, &self.empire.cities, self.round);
-        }
-        self.exploration
-            .refresh(self.round, &self.empire.civilians.projects);
-        vec![ended, Event::Settled(settlement)]
-    }
 }
 
 fn city_mut(cities: &mut [City], id: CityId) -> Result<&mut City, Refusal> {
@@ -483,7 +714,13 @@ fn city_mut(cities: &mut [City], id: CityId) -> Result<&mut City, Refusal> {
 }
 
 impl Empire {
-    fn settle(&mut self, rules: &Rules, view: &MapView, round: u32) -> Settlement {
+    fn settle(
+        &mut self,
+        rules: &Rules,
+        view: &MapView,
+        round: u32,
+        discoveries: &Discoveries,
+    ) -> Settlement {
         let ledgers: Vec<_> = self
             .cities
             .iter()
@@ -497,7 +734,8 @@ impl Empire {
         let mut cities = Vec::with_capacity(self.cities.len());
         for (index, ledger) in ledgers.into_iter().enumerate() {
             science = science + ledger.total.science;
-            let claim = self.cities[index].next_claim(ledger.total.culture, rules, &self.cities);
+            let claim =
+                self.cities[index].next_claim(ledger.total.culture, rules, view, &self.cities);
             let city = &mut self.cities[index];
             let report = city.settle(ledger, rules, claim);
             if let Some(id) = &report.completed {
@@ -514,7 +752,9 @@ impl Empire {
             }
             cities.push(report);
         }
-        let research = self.research.settle(rules, cities.len(), science);
+        let research = self
+            .research
+            .settle(rules, cities.len(), science, discoveries);
         for id in &research.completed {
             let grants = self
                 .effects
@@ -531,6 +771,7 @@ impl Empire {
                 .filter(|unit| unit.kind == UnitKind::Worker)
                 .count() as u32;
         Settlement {
+            actor: view.actor,
             round,
             gold_added,
             gold: self.gold,

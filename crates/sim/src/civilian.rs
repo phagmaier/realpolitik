@@ -1,27 +1,28 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::city::City;
 use crate::content::Source;
 use crate::definition::Rules;
 use crate::{Effects, Hex, Improvement, MapView, Refusal, TileDefinition, Unit, UnitId, UnitKind};
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Delivery {
     pub at: Hex,
     pub kind: UnitKind,
     pub count: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Project {
     pub worker: UnitId,
     pub tile: TileDefinition,
     pub remaining: u16,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Civilians {
     pub(crate) projects: BTreeMap<UnitId, Project>,
     pub(crate) pending: VecDeque<Delivery>,
@@ -37,6 +38,41 @@ impl Civilians {
             starting_ids: view.units.iter().map(|unit| unit.id).collect(),
             next_id: 1,
         }
+    }
+
+    pub(crate) fn validate(&self, map: &MapView) -> Result<(), String> {
+        let mut ids = BTreeSet::new();
+        for unit in &map.units {
+            if !ids.insert(unit.id)
+                || !map.size.contains(unit.at)
+                || unit.movement > unit.kind.allowance()
+                || (unit.id.0 >= self.next_id && !self.starting_ids.contains(&unit.id))
+            {
+                return Err(format!("invalid saved unit {}", unit.id.0));
+            }
+        }
+        for (id, project) in &self.projects {
+            if *id != project.worker
+                || project.remaining == 0
+                || !map.units.iter().any(|u| {
+                    u.id == *id
+                        && u.kind == UnitKind::Worker
+                        && u.movement == 0
+                        && u.at == project.tile.at
+                })
+            {
+                return Err(format!("invalid saved project for worker {}", id.0));
+            }
+        }
+        for delivery in &self.pending {
+            if delivery.count == 0
+                || !map.size.contains(delivery.at)
+                || !delivery.kind.same_slot(UnitKind::Worker)
+            {
+                return Err(format!("invalid saved delivery at {}", delivery.at));
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn enqueue(&mut self, at: Hex, kind: UnitKind, count: u32) {

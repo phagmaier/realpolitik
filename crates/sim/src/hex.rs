@@ -26,7 +26,7 @@ impl Hex {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MapSize {
     pub columns: NonZeroU16,
     pub rows: NonZeroU16,

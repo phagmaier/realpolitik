@@ -3,13 +3,14 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use serde::{Deserialize, Serialize, Serializer};
 
 use crate::city::{City, WORK_RADIUS};
-use crate::definition::{Rules, invalid, require_on_map};
+use crate::definition::Rules;
+use crate::research::Discoveries;
 use crate::{
-    CityView, Delivery, Hex, InvalidDefinition, MapSize, Project, Quantity, ResearchView, Settler,
-    Terrain, TileDefinition, UnitId,
+    CityView, Delivery, Hex, MapSize, Project, Quantity, ResearchView, Terrain, TileDefinition,
+    UnitId,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ActorId(pub u32);
 
 impl Default for ActorId {
@@ -50,7 +51,7 @@ pub struct UnitDefinition {
     pub at: Hex,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unit {
     pub id: UnitId,
     pub kind: UnitKind,
@@ -58,7 +59,7 @@ pub struct Unit {
     pub movement: u8,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SeenTile {
     pub tile: TileDefinition,
     pub last_seen: u32,
@@ -70,6 +71,8 @@ pub struct MapView {
     pub size: MapSize,
     pub units: Vec<Unit>,
     pub contacts: Vec<UnitDefinition>,
+    pub borders: Vec<(Hex, ActorId)>,
+    pub blocked_sites: BTreeSet<Hex>,
     pub visible: BTreeSet<Hex>,
     #[serde(serialize_with = "serialize_tiles")]
     pub tiles: BTreeMap<Hex, SeenTile>,
@@ -98,100 +101,79 @@ pub struct Observation {
     pub gold: Quantity,
     pub workers: u32,
     pub research: ResearchView,
+    pub discoveries: Discoveries,
     pub projects: Vec<Project>,
     pub pending: VecDeque<Delivery>,
     pub cities: Vec<CityView>,
     pub map: MapView,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "MapView", deny_unknown_fields)]
+struct RememberedMap {
+    actor: ActorId,
+    size: MapSize,
+    units: Vec<Unit>,
+    #[serde(
+        serialize_with = "serialize_tiles",
+        deserialize_with = "deserialize_tiles"
+    )]
+    tiles: BTreeMap<Hex, SeenTile>,
+    rivers: BTreeSet<[Hex; 2]>,
+    #[serde(skip)]
+    contacts: Vec<UnitDefinition>,
+    #[serde(skip)]
+    borders: Vec<(Hex, ActorId)>,
+    #[serde(skip)]
+    blocked_sites: BTreeSet<Hex>,
+    #[serde(skip)]
+    visible: BTreeSet<Hex>,
+}
+
+fn deserialize_tiles<'de, D: serde::Deserializer<'de>>(
+    de: D,
+) -> Result<BTreeMap<Hex, SeenTile>, D::Error> {
+    Ok(Vec::<SeenTile>::deserialize(de)?
+        .into_iter()
+        .map(|t| (t.tile.at, t))
+        .collect())
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Exploration {
+    #[serde(with = "RememberedMap")]
     pub(crate) view: MapView,
-    foreign: BTreeMap<Hex, Vec<UnitDefinition>>,
+    pub(crate) met: BTreeSet<ActorId>,
 }
 
 impl Exploration {
-    pub(crate) fn new(
-        rules: &Rules,
-        actor: ActorId,
-        settler: Settler,
-        units: Vec<UnitDefinition>,
-    ) -> Result<Self, InvalidDefinition> {
-        let first = UnitDefinition {
-            id: settler.id,
-            owner: actor,
-            kind: UnitKind::Settler,
-            at: settler.at,
-        };
-        let mut ids = BTreeSet::new();
-        let mut stacks = BTreeMap::<Hex, Vec<UnitDefinition>>::new();
-        for (index, unit) in std::iter::once(first).chain(units).enumerate() {
-            let field = |name| match index {
-                0 => format!("settler.{name}"),
-                i => format!("units[{}].{name}", i - 1),
-            };
-            if !ids.insert(unit.id) {
-                return Err(invalid(
-                    field("id"),
-                    format!("unit {} is listed twice", unit.id.0),
-                ));
-            }
-            require_on_map(rules, unit.at, || field("at"))?;
-            if rules.tile(unit.at).terrain.land_cost().is_none() {
-                return Err(invalid(field("at"), format!("{} is impassable", unit.at)));
-            }
-            let stack = stacks.entry(unit.at).or_default();
-            if stack
-                .iter()
-                .any(|other| other.owner != unit.owner || other.kind.same_slot(unit.kind))
-            {
-                return Err(invalid(field("at"), format!("{} is occupied", unit.at)));
-            }
-            stack.push(unit);
-        }
-        let mut owned = Vec::new();
-        stacks.retain(|_, stack| {
-            if stack[0].owner != actor {
-                stack.sort_by_key(|unit| unit.id);
-                return true;
-            }
-            owned.extend(stack.iter().map(|unit| Unit {
-                id: unit.id,
-                kind: unit.kind,
-                at: unit.at,
-                movement: unit.kind.allowance(),
-            }));
-            false
-        });
-        owned.sort_by_key(|unit| unit.id);
-        let mut exploration = Self {
+    pub(crate) fn new(actor: ActorId, size: MapSize) -> Self {
+        Self {
             view: MapView {
                 actor,
-                size: rules.size,
-                units: owned,
+                size,
+                units: Vec::new(),
                 contacts: Vec::new(),
+                borders: Vec::new(),
+                blocked_sites: BTreeSet::new(),
                 visible: BTreeSet::new(),
                 tiles: BTreeMap::new(),
                 rivers: BTreeSet::new(),
             },
-            foreign: stacks,
-        };
-        exploration.reveal(rules, &[], 1);
-        Ok(exploration)
+            met: BTreeSet::new(),
+        }
     }
 
-    pub(crate) fn refresh(&mut self, round: u32, projects: &BTreeMap<UnitId, Project>) {
+    pub(crate) fn refresh(&mut self, projects: &BTreeMap<UnitId, Project>) {
         for unit in &mut self.view.units {
             if !projects.contains_key(&unit.id) {
                 unit.movement = unit.kind.allowance();
             }
         }
-        for at in &self.view.visible {
-            self.view.tiles.get_mut(at).unwrap().last_seen = round;
-        }
     }
 
-    pub(crate) fn reveal(&mut self, rules: &Rules, cities: &[City], round: u32) {
+    pub(crate) fn update_sight(&mut self, rules: &Rules, cities: &[City]) {
         let view = &mut self.view;
         view.visible.clear();
         for city in cities {
@@ -214,11 +196,14 @@ impl Exploration {
                 }
             }
         }
+    }
+
+    pub(crate) fn reveal(&mut self, rules: &Rules, round: u32) {
+        let view = &mut self.view;
         view.contacts.clear();
+        view.borders.clear();
+        view.blocked_sites.clear();
         for &at in &view.visible {
-            if let Some(stack) = self.foreign.get(&at) {
-                view.contacts.extend_from_slice(stack);
-            }
             view.tiles.insert(
                 at,
                 SeenTile {

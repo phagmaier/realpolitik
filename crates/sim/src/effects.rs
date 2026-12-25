@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::content::{Amount, Condition, Content, Count, Kind, Resource, Source};
 use crate::{CityId, Improvement, Quantity, Refusal, Yields};
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Effects {
     state: State,
@@ -44,7 +44,13 @@ pub struct LedgerLine {
 
 impl Effects {
     pub fn load(content: &Content, text: &str) -> Result<Self, String> {
-        let state: State = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        let effects: Self = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        effects.validate(content)?;
+        Ok(effects)
+    }
+
+    pub(crate) fn validate(&self, content: &Content) -> Result<(), String> {
+        let state = &self.state;
         let check = |id: &str, field: &str, building: bool| {
             let entry = content
                 .entries
@@ -85,7 +91,7 @@ impl Effects {
         if workers != state.workers {
             return Err("workers: count disagrees with grants_paid".to_owned());
         }
-        Ok(Self { state })
+        Ok(())
     }
 
     pub fn acquire(

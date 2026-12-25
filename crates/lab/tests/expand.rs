@@ -162,26 +162,30 @@ fn science_pays_across_multiple_goals_and_unlocks_real_buildings() {
 fn no_science_stalls_and_only_known_discoveries_discount_the_city_cost() {
     let mut s = fixture();
     s["world"]["city_center"]["science"] = json!(0);
-    s["world"]["known_technologies"] = json!([["furrows"]]);
-    s["world"]["units"] = json!([{"id":2,"owner":1,"kind":"settler","at":tile(5,1)}]);
+    s["world"]["rivals"] = json!([{"actor":2,"sources":["furrows"]}]);
+    s["world"]["units"] = json!([
+        {"id":2,"owner":1,"kind":"settler","at":tile(5,1)},
+        {"id":2,"owner":2,"kind":"warrior","at":tile(3,1)}
+    ]);
     s["steps"] = json!([
         found(1),
         research(&["furrows"]),
         observe(),
         found(2),
         end(),
+        end(),
         observe()
     ]);
     let run = results("no-science", &s);
     assert_eq!(view(&run[2])["research"]["cost"], 11.52);
-    let stalled = &view(&run[5])["research"];
+    let stalled = &view(&run[6])["research"];
     assert_eq!(stalled["cost"], 12.72);
     assert_eq!(stalled["stalled"], "no_science");
     assert_eq!(stalled["turns"], Value::Null);
     assert_eq!(stalled["known"], json!([]));
-    s["world"]["known_technologies"] = json!([["made_up"]]);
+    s["world"]["rivals"][0]["sources"] = json!(["made_up"]);
     assert_rejected(
-        "known_technologies",
+        "rivals[0].sources[0]",
         run_text("bad-contact", &s.to_string()),
     );
 }
@@ -307,21 +311,30 @@ fn a_grant_waits_for_a_free_slot_without_becoming_a_living_worker_twice() {
 #[test]
 fn hidden_units_do_not_reserve_ids_or_change_projected_deliveries() {
     let mut s = fixture();
+    s["world"]["rivals"] = json!([{"actor":2}]);
     s["steps"] = json!([
         found(1),
         produce("workshop"),
         end(),
         end(),
         end(),
+        end(),
+        end(),
+        end(),
         "preview_settlement",
+        end(),
         end(),
         observe()
     ]);
     let clear = results("clear-grant", &s);
     s["world"]["units"] = json!([{"owner":2,"id":2,"kind":"warrior","at":tile(9,1)}]);
     let hidden = results("hidden-grant", &s);
-    assert_eq!(settled(&clear[6])["spawned"][0]["kind"], "worker");
-    assert_eq!(clear, hidden);
+    assert_eq!(settled(&clear[10])["spawned"][0]["kind"], "worker");
+    for i in [3, 5, 7, 10] {
+        assert_eq!(settled(&clear[i]), settled(&hidden[i]));
+    }
+    assert_eq!(clear[8], hidden[8]);
+    assert_eq!(clear[11], hidden[11]);
 }
 
 #[test]

@@ -1,6 +1,7 @@
 mod scenario;
 
 use std::env;
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
@@ -8,48 +9,118 @@ use std::process::ExitCode;
 
 use scenario::Scenario;
 use serde::Serialize;
-use sim::{CityId, Content};
+use session::Session;
+use sim::CityId;
 
-const USAGE: &str = "usage: lab run <scenario.json> | lab explain <scenario.json> --city <id>";
+const USAGE: &str = "usage: lab run <scenario> [--save <file> [--at-round <n>] | --autosave <file>]
+       lab explain <scenario> --city <id>
+       lab resume <save> [scenario]
+       lab replay <save> [scenario]";
+
+enum Command<'a> {
+    Run {
+        save: Option<&'a Path>,
+        until: Option<u32>,
+        autosave: Option<&'a Path>,
+    },
+    Explain(CityId),
+    Resume(Option<&'a Path>),
+    Replay(Option<&'a Path>),
+}
+
+fn parse(args: &[OsString]) -> Option<(&Path, Command<'_>)> {
+    let [name, path, flags @ ..] = args else {
+        return None;
+    };
+    let command = match (name.to_str()?, flags) {
+        ("run", []) => Command::Run {
+            save: None,
+            until: None,
+            autosave: None,
+        },
+        ("run", [flag, file]) if flag == "--autosave" => Command::Run {
+            save: None,
+            until: None,
+            autosave: Some(Path::new(file)),
+        },
+        ("run", [flag, file, rest @ ..]) if flag == "--save" => {
+            let until = match rest {
+                [] => None,
+                [at, n] if at == "--at-round" => Some(n.to_str()?.parse().ok()?),
+                _ => return None,
+            };
+            Command::Run {
+                save: Some(Path::new(file)),
+                until,
+                autosave: None,
+            }
+        }
+        ("explain", [flag, id]) if flag == "--city" => {
+            Command::Explain(CityId(id.to_str()?.parse().ok()?))
+        }
+        ("resume", [] | [_]) => Command::Resume(flags.first().map(Path::new)),
+        ("replay", [] | [_]) => Command::Replay(flags.first().map(Path::new)),
+        _ => return None,
+    };
+    Some((Path::new(path), command))
+}
 
 fn main() -> ExitCode {
-    let arguments: Vec<_> = env::args_os().skip(1).collect();
-    let (path, city) = match arguments.as_slice() {
-        [command, path] if command == "run" => (path, None),
-        [command, path, flag, id] if command == "explain" && flag == "--city" => {
-            let Some(id) = id.to_str().and_then(|s| s.parse().ok()) else {
-                eprintln!("{USAGE}");
-                return ExitCode::from(2);
-            };
-            (path, Some(CityId(id)))
-        }
-        _ => {
-            eprintln!("{USAGE}");
-            return ExitCode::from(2);
-        }
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    let Some((path, command)) = parse(&args) else {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
     };
-
-    let path = Path::new(path);
-    match run(path, city) {
+    match run(path, command) {
         Ok(()) => ExitCode::SUCCESS,
         Err(problem) => {
-            eprintln!("{}: {problem}", path.display());
+            eprintln!("{problem}");
             ExitCode::FAILURE
         }
     }
 }
 
-fn run(path: &Path, city: Option<CityId>) -> Result<(), String> {
-    let text = fs::read_to_string(path).map_err(|error| error.to_string())?;
+fn scenario(path: &Path) -> Result<Scenario, String> {
+    fs::read_to_string(path)
+        .map_err(|e| e.to_string())
+        .and_then(|text| Scenario::parse(&text))
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn run(path: &Path, command: Command<'_>) -> Result<(), String> {
     let rules = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/rules.json");
-    let content = fs::read_to_string(rules)
-        .map_err(|error| error.to_string())
-        .and_then(|data| Content::load(&data))
-        .map_err(|error| format!("content/rules.json: {error}"))?;
-    let scenario = Scenario::parse(&text, content)?;
-    match city {
-        Some(id) => print(&scenario.explain(id).map_err(|error| error.to_string())?),
-        None => print(&scenario.run()),
+    let rules =
+        fs::read_to_string(rules).map_err(|error| format!("content/rules.json: {error}"))?;
+    let at_path = |problem| format!("{}: {problem}", path.display());
+    match command {
+        Command::Run {
+            save,
+            until,
+            autosave,
+        } => {
+            let (session, results) = scenario(path)?
+                .run(&rules, until, autosave)
+                .map_err(at_path)?;
+            if let Some(file) = save {
+                session.save(file)?;
+            }
+            print(&results)
+        }
+        Command::Explain(id) => print(&scenario(path)?.explain(id, &rules).map_err(at_path)?),
+        Command::Resume(script) => {
+            let mut session = Session::load(path, &rules).map_err(at_path)?;
+            match script {
+                Some(file) => print(&scenario(file)?.resume(&mut session)?),
+                None => print(&session.world().observe()),
+            }
+        }
+        Command::Replay(script) => {
+            let session = Session::load(path, &rules).map_err(at_path)?;
+            if let Some(file) = script {
+                scenario(file)?.check(&session)?;
+            }
+            print(&session.replay(&rules)?)
+        }
     }
     .map_err(|error| error.to_string())
 }

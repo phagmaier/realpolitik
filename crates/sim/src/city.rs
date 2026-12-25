@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::content::Source;
 use crate::definition::Rules;
 use crate::hex::Hex;
-use crate::{Effects, Ledger, LedgerLine, Output, Quantity, UnitKind};
+use crate::{Effects, Ledger, LedgerLine, MapView, Output, Quantity, UnitKind};
 
 pub(crate) const WORK_RADIUS: u16 = 3;
 const FOOD_PER_CITIZEN: i64 = 2;
@@ -51,7 +51,8 @@ pub struct CityView {
     pub purchase_cost: Quantity,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct City {
     pub(crate) id: CityId,
     pub(crate) at: Hex,
@@ -73,12 +74,17 @@ struct ProductionResult {
     completed: Option<String>,
 }
 
+fn unclaimed(tile: Hex, view: &MapView, cities: &[City]) -> bool {
+    !view.borders.iter().any(|&(at, _)| at == tile)
+        && !cities.iter().any(|city| city.territory.contains(&tile))
+}
+
 impl City {
-    pub(crate) fn new(id: CityId, at: Hex, rules: &Rules, cities: &[City]) -> Self {
-        let territory = rules
+    pub(crate) fn new(id: CityId, at: Hex, view: &MapView, cities: &[City]) -> Self {
+        let territory = view
             .size
             .hexes_within(at, 1)
-            .filter(|tile| !cities.iter().any(|city| city.territory.contains(tile)))
+            .filter(|tile| unclaimed(*tile, view, cities))
             .collect();
         City {
             id,
@@ -106,11 +112,11 @@ impl City {
             )
     }
 
-    pub(crate) fn can_claim(&self, tile: Hex, rules: &Rules, cities: &[City]) -> bool {
-        rules.size.contains(tile)
+    pub(crate) fn can_claim(&self, tile: Hex, view: &MapView, cities: &[City]) -> bool {
+        view.size.contains(tile)
             && self.at.distance(tile) <= u32::from(WORK_RADIUS)
-            && !cities.iter().any(|city| city.territory.contains(&tile))
-            && rules
+            && unclaimed(tile, view, cities)
+            && view
                 .size
                 .neighbors(tile)
                 .any(|at| self.territory.contains(&at))
@@ -133,6 +139,7 @@ impl City {
         &self,
         culture: Quantity,
         rules: &Rules,
+        view: &MapView,
         cities: &[City],
     ) -> Option<Hex> {
         if self.culture_stored + culture < self.claim_cost() {
@@ -141,7 +148,7 @@ impl City {
         rules
             .size
             .hexes_within(self.at, WORK_RADIUS)
-            .filter(|&tile| self.can_claim(tile, rules, cities))
+            .filter(|&tile| self.can_claim(tile, view, cities))
             .min_by_key(|&tile| tile_rank(rules, tile))
     }
 

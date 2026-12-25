@@ -1,6 +1,6 @@
 use std::ops::{Add, Sub};
 
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::value::RawValue;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -31,6 +31,31 @@ impl Sub for Quantity {
 
     fn sub(self, other: Self) -> Self {
         Self(self.0 - other.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for Quantity {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = <&RawValue>::deserialize(deserializer)?;
+        let value = raw.get();
+        let invalid = || serde::de::Error::custom("expected an exact quantity in hundredths");
+        let (units, fraction) = value.split_once('.').unwrap_or((value, "00"));
+        if fraction.len() != 2 || !fraction.bytes().all(|c| c.is_ascii_digit()) {
+            return Err(invalid());
+        }
+        let cents = fraction.parse::<i128>().map_err(|_| invalid())?;
+        let signed = if units.starts_with('-') {
+            -cents
+        } else {
+            cents
+        };
+        units
+            .parse::<i128>()
+            .ok()
+            .and_then(|n| n.checked_mul(100))
+            .and_then(|n| n.checked_add(signed))
+            .map(Self)
+            .ok_or_else(invalid)
     }
 }
 

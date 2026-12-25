@@ -137,7 +137,7 @@ fn mining_city() -> World {
         "settler":{"id":1,"at":{"column":1,"row":1}}
     }))
     .unwrap();
-    let mut world = World::new(definition, Content::load(CONTENT).unwrap()).unwrap();
+    let mut world = World::new(&definition, Content::load(CONTENT).unwrap()).unwrap();
     world
         .apply(&Order::FoundCity { settler: UnitId(1) })
         .unwrap();
@@ -156,7 +156,7 @@ fn a_worker_grant_survives_previews_reload_and_reacquisition() {
     assert_eq!(world.preview_settlement().workers, 1);
     assert_eq!(world.preview_settlement().workers, 1);
     assert_eq!(world.effects().workers_granted(), 0);
-    world.apply(&Order::EndTurn).unwrap();
+    world.begin_turn(0, 2);
     assert_eq!(world.effects().workers_granted(), 1);
     let saved = serde_json::to_string(world.effects()).unwrap();
     let content = Content::load(CONTENT).unwrap();
@@ -235,8 +235,7 @@ fn only_worked_mines_count_and_the_last_golden_round_pays_in_full() {
     let mut world = mining_city();
     for round in 2..=11 {
         let preview = world.preview_settlement();
-        let events = world.apply(&Order::EndTurn).unwrap();
-        assert_eq!(events.last(), Some(&Event::Settled(preview.clone())));
+        assert_eq!(world.begin_turn(0, round), preview);
         let city = &preview.cities[0];
         let expected = match round {
             2 => 780,
@@ -277,11 +276,12 @@ fn the_storehouse_first_feeds_settlement_seven() {
     }
     let scenario: Scenario =
         serde_json::from_str(include_str!("../../../scenarios/first-city.json")).unwrap();
-    let mut world = World::new(scenario.world, Content::load(CONTENT).unwrap()).unwrap();
+    let mut world = World::new(&scenario.world, Content::load(CONTENT).unwrap()).unwrap();
     let mut rows = Vec::new();
     for step in scenario.steps {
         for event in world.apply(&step.order).unwrap() {
-            if let Event::Settled(settlement) = event {
+            if let Event::TurnEnded { round, .. } = event {
+                let settlement = world.begin_turn(0, round + 1);
                 let city = &settlement.cities[0];
                 rows.push(json!([
                     city.food_surplus,

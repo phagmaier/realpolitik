@@ -9,16 +9,18 @@ use crate::exploration::{ActorId, Exploration, UnitDefinition};
 use crate::hex::{Hex, MapSize};
 use crate::{Content, Effects, Quantity};
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorldDefinition {
+    #[serde(default)]
+    pub seed: u64,
     pub map: MapDefinition,
     pub city_center: Yields,
     pub buildings: Vec<BuildingDefinition>,
     #[serde(default)]
     pub sources: Vec<String>,
     #[serde(default)]
-    pub known_technologies: Vec<BTreeSet<String>>,
+    pub rivals: Vec<RivalDefinition>,
     pub settler: Settler,
     #[serde(default)]
     pub actor: ActorId,
@@ -26,7 +28,15 @@ pub struct WorldDefinition {
     pub units: Vec<UnitDefinition>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RivalDefinition {
+    pub actor: ActorId,
+    #[serde(default)]
+    pub sources: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MapDefinition {
     pub columns: NonZeroU16,
@@ -94,7 +104,7 @@ pub struct Yields {
     pub culture: u32,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BuildingDefinition {
     pub id: String,
@@ -104,7 +114,7 @@ pub struct BuildingDefinition {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct UnitId(pub u32);
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settler {
     pub id: UnitId,
@@ -128,10 +138,9 @@ impl std::error::Error for InvalidDefinition {}
 #[derive(Clone, Debug)]
 pub(crate) struct Rules {
     pub(crate) size: MapSize,
-    tiles: BTreeMap<Hex, TileDefinition>,
+    pub(crate) tiles: BTreeMap<Hex, TileDefinition>,
     pub(crate) rivers: BTreeSet<[Hex; 2]>,
     pub(crate) content: Content,
-    pub(crate) known_technologies: Vec<BTreeSet<String>>,
     pub(crate) city_center: Yields,
     building_costs: BTreeMap<String, NonZeroU32>,
 }
@@ -188,13 +197,9 @@ impl Rules {
 }
 
 impl WorldDefinition {
-    pub(crate) fn validate(
-        self,
-        content: Content,
-    ) -> Result<(Rules, Exploration, Effects), InvalidDefinition> {
+    pub(crate) fn rules(&self, content: Content) -> Result<Rules, InvalidDefinition> {
         let mut rules = Rules {
             content,
-            known_technologies: self.known_technologies,
             size: MapSize {
                 columns: self.map.columns,
                 rows: self.map.rows,
@@ -205,7 +210,7 @@ impl WorldDefinition {
             building_costs: BTreeMap::new(),
         };
 
-        for (index, tile) in self.map.tiles.into_iter().enumerate() {
+        for (index, &tile) in self.map.tiles.iter().enumerate() {
             let field = || format!("map.tiles[{index}].at");
             require_on_map(&rules, tile.at, field)?;
             if rules.tiles.insert(tile.at, tile).is_some() {
@@ -213,7 +218,7 @@ impl WorldDefinition {
             }
         }
 
-        for (index, mut edge) in self.map.rivers.into_iter().enumerate() {
+        for (index, mut edge) in self.map.rivers.iter().copied().enumerate() {
             let field = || format!("map.rivers[{index}]");
             for bank in edge {
                 require_on_map(&rules, bank, field)?;
@@ -227,7 +232,7 @@ impl WorldDefinition {
             }
         }
 
-        for (index, building) in self.buildings.into_iter().enumerate() {
+        for (index, building) in self.buildings.iter().enumerate() {
             let field = || format!("buildings[{index}].id");
             if !rules.content.is_building(&building.id) {
                 return Err(invalid(
@@ -241,28 +246,89 @@ impl WorldDefinition {
                     format!("{:?} is listed twice", building.id),
                 ));
             }
-            rules.building_costs.insert(building.id, building.cost);
+            rules
+                .building_costs
+                .insert(building.id.clone(), building.cost);
         }
+        Ok(rules)
+    }
 
-        for (index, known) in rules.known_technologies.iter().enumerate() {
-            for id in known {
-                if rules.content.technology(id).is_none() {
-                    return Err(invalid(
-                        format!("known_technologies[{index}]"),
-                        format!("unknown technology {id:?}"),
-                    ));
-                }
+    pub(crate) fn starts(
+        &self,
+        rules: &Rules,
+    ) -> Result<Vec<(Exploration, Effects)>, InvalidDefinition> {
+        let seats = std::iter::once((self.actor, &self.sources))
+            .chain(self.rivals.iter().map(|r| (r.actor, &r.sources)));
+        let mut starts = Vec::new();
+        let mut owners = BTreeMap::new();
+        for (seat, (actor, sources)) in seats.enumerate() {
+            if owners.insert(actor, seat).is_some() {
+                return Err(invalid(
+                    format!("rivals[{}].actor", seat - 1),
+                    "duplicate actor".into(),
+                ));
             }
+            let mut effects = Effects::default();
+            for (index, id) in sources.iter().enumerate() {
+                effects
+                    .acquire(&rules.content, id, None, 1)
+                    .map_err(|problem| {
+                        let prefix = if seat == 0 {
+                            String::new()
+                        } else {
+                            format!("rivals[{}].", seat - 1)
+                        };
+                        invalid(format!("{prefix}sources[{index}]"), problem)
+                    })?;
+            }
+            starts.push((Exploration::new(actor, rules.size), effects));
         }
 
-        let mut effects = Effects::default();
-        for (index, id) in self.sources.iter().enumerate() {
-            effects
-                .acquire(&rules.content, id, None, 1)
-                .map_err(|problem| invalid(format!("sources[{index}]"), problem))?;
+        let first = UnitDefinition {
+            owner: self.actor,
+            id: self.settler.id,
+            at: self.settler.at,
+            kind: crate::UnitKind::Settler,
+        };
+        let mut ids = BTreeSet::new();
+        let mut stacks = BTreeMap::<Hex, Vec<UnitDefinition>>::new();
+        for (index, &unit) in std::iter::once(&first).chain(&self.units).enumerate() {
+            let field = |name| match index {
+                0 => format!("settler.{name}"),
+                i => format!("units[{}].{name}", i - 1),
+            };
+            let Some(&seat) = owners.get(&unit.owner) else {
+                return Err(invalid(field("owner"), "unknown actor".into()));
+            };
+            if !ids.insert((unit.owner, unit.id)) {
+                return Err(invalid(
+                    field("id"),
+                    format!("unit {} is listed twice", unit.id.0),
+                ));
+            }
+            require_on_map(rules, unit.at, || field("at"))?;
+            if rules.tile(unit.at).terrain.land_cost().is_none() {
+                return Err(invalid(field("at"), format!("{} is impassable", unit.at)));
+            }
+            let stack = stacks.entry(unit.at).or_default();
+            if stack
+                .iter()
+                .any(|other| other.owner != unit.owner || other.kind.same_slot(unit.kind))
+            {
+                return Err(invalid(field("at"), format!("{} is occupied", unit.at)));
+            }
+            stack.push(unit);
+            starts[seat].0.view.units.push(crate::Unit {
+                id: unit.id,
+                kind: unit.kind,
+                at: unit.at,
+                movement: unit.kind.allowance(),
+            });
         }
-        let exploration = Exploration::new(&rules, self.actor, self.settler, self.units)?;
-        Ok((rules, exploration, effects))
+        for (exploration, _) in &mut starts {
+            exploration.view.units.sort_by_key(|unit| unit.id);
+        }
+        Ok(starts)
     }
 }
 

@@ -1,10 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::content::Era;
 use crate::definition::Rules;
-use crate::{Content, Effects, Quantity};
+use crate::{ActorId, Content, Effects, Quantity};
+
+pub(crate) type Discoveries = BTreeMap<ActorId, BTreeSet<String>>;
 
 impl Content {
     pub(crate) fn research_order<'a>(
@@ -49,7 +51,8 @@ impl Content {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Research {
     pub(crate) queue: VecDeque<String>,
     progress: BTreeMap<String, Quantity>,
@@ -77,11 +80,10 @@ pub struct ResearchReport {
 }
 
 impl Rules {
-    fn research_cost(&self, id: &str, cities: usize) -> Quantity {
+    fn research_cost(&self, id: &str, cities: usize, discoveries: &Discoveries) -> Quantity {
         let base = self.content.technology(id).unwrap().cost.get();
-        let holders = self
-            .known_technologies
-            .iter()
+        let holders = discoveries
+            .values()
             .filter(|set| set.contains(id))
             .count()
             .min(7);
@@ -91,18 +93,32 @@ impl Rules {
 }
 
 impl Research {
+    pub(crate) fn validate(&self, content: &Content, effects: &Effects) -> Result<(), String> {
+        let queue = content.research_order(&self.queue, |id| effects.has(id))?;
+        if queue != self.queue {
+            return Err("invalid saved research queue".into());
+        }
+        for (id, progress) in &self.progress {
+            if content.technology(id).is_none() || effects.has(id) || *progress <= Quantity::ZERO {
+                return Err(format!("invalid saved research progress for {id:?}"));
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn settle(
         &mut self,
         rules: &Rules,
         cities: usize,
         science: Quantity,
+        discoveries: &Discoveries,
     ) -> ResearchReport {
         let mut completed = Vec::new();
         if !self.queue.is_empty() {
             self.overflow = self.overflow + science;
         }
         while let Some(id) = self.queue.front() {
-            let cost = rules.research_cost(id, cities);
+            let cost = rules.research_cost(id, cities, discoveries);
             let paid = self.progress.remove(id).unwrap_or_default() + self.overflow;
             if paid < cost {
                 if paid != Quantity::ZERO {
@@ -127,9 +143,10 @@ impl Research {
         cities: usize,
         effects: &Effects,
         science: Quantity,
+        discoveries: &Discoveries,
     ) -> ResearchView {
         let current = self.queue.front();
-        let cost = current.map(|id| rules.research_cost(id, cities));
+        let cost = current.map(|id| rules.research_cost(id, cities, discoveries));
         let remaining = current.zip(cost).map(|(id, cost)| {
             cost - self.progress.get(id).copied().unwrap_or_default() - self.overflow
         });

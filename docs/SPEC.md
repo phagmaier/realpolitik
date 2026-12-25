@@ -53,6 +53,8 @@ Actors take turns in a fixed seat order: the human, the seven rivals, the city-s
 
 After the last actor, the **world step** runs once: dated treaties and effects expire together, religious pressure spreads from one shared snapshot, city-state influence decays, barbarian camps act on their timers, and the congress meets if due. Then check victory and the round limit.
 
+**Scripted openings.** The first seat is `world.actor` (default 1), followed by `world.rivals` in listed order. Each rival has an `actor` and optional starting `sources`. Every unit belongs to a seat. Unit and city numbers are local to their owner: two settlers numbered 1 can found two capitals numbered 1. The lab supplies orders for the current seat. Ending a turn reports that seat's unresolved decisions and the incoming seat's settlement. With two seats, the first handoff stays in round 1; the second starts round 2. This keeps the [start-of-turn accounting](PARITY.md#empire-and-cities) and resolves competing claims in seat order.
+
 **Ties.** Settlement is per empire, so two empires never finish something contested at the same instant. Whoever settles first takes a world wonder, a religion slot or a first-discovery bonus. Every other empire building that wonder stops at once and receives gold for part of its lost production. The earlier seat gains less than one round from this. Balance runs rotate seats to measure it.
 
 ## Cities
@@ -110,6 +112,8 @@ Research is empire-wide. Every city's science feeds one current technology; the 
 - Every technology unlocks something a player can use. Reject content with missing references, cycles, orphaned unlocks or a technology that unlocks nothing.
 
 **Ancient opening.** The [graph and catch-up references](PARITY.md#knowledge-belief-and-culture) favor converging paths and a discount for knowledge already encountered. For the first eight entries, replace the research queue with the requested goals, inserting missing prerequisites depth first in listed order, skipping discoveries and duplicates. Each additional city adds 10% of base cost; each known rival with the discovery subtracts 4% of base, up to seven. Only public knowledge counts. At base cost 12, two cities and one known holder pay 12.72.
+
+Seeing another empire's unit or territory establishes contact. Each observer remembers contact even after losing sight. Completed technologies of contacted empires are public from then on; their queues and partial payments never are. A fixed list of rival discoveries would miss both first contact and later completions. A cost-12 goal still costs 12 when an unseen rival knows it, then 11.52 on contact with that holder.
 
 Spend the collected science and previous overflow in queue order, completing as many entries as paid for. Keep unused overflow even across an empty queue, but discard science earned while idle. Progress on removed goals stays with them. At five science per settlement, three payments finish a cost-12 goal and leave three toward the next. With no science and insufficient overflow, report a stall instead of a turn estimate. These starting costs target the [first era boundary](#pacing) with several cities contributing; the opening is not a campaign balance measurement.
 
@@ -177,6 +181,7 @@ The first land units use these rules. A scout has 4 movement and sees two hexes 
 
 - Entering a plain costs 1, a hill or woodland 2. Crossing a river adds 1 in either direction. Mountains and coast bar these units. Even a settler can therefore cross a river into rough land in one fresh turn. Pay the full cost or stay put.
 - Adjacent hexes are always visible. A scout sees a second-ring hex if at least one common neighbor is neither woodland nor mountain. A city sees its whole three-hex work area: its governor can already report those yields. Combine all friendly sight. Keep terrain, yields, improvements and the round last seen when sight is lost, but remove foreign units. Learn and remember a river when both banks are in sight.
+- Report foreign ownership on visible tiles. At a settler's location show whether city spacing bars founding, even when the nearby center is outside sight. This is a site fact, not a location report: trying to found cannot be used to learn more. All land a city can claim is already within its sight.
 - A move names successive adjacent hexes, excluding the start. Preview its cost and the cheapest cost to each reachable hex from the actor's observation alone. Assume plain land, no crossing and no unit where the respective fact is unknown. Mark routes through fog as uncertain; prefer a fully visible route on a tie. Visible foreign units block movement, as does a friendly unit in the same slot.
 - Refuse a known illegal path as a whole. On acceptance, update sight after **each** paid step, including intermediate stops. Continue until the next step is blocked or unaffordable, without rerouting. Keep unused movement and report the first unentered hex, not anything farther along the path.
 
@@ -272,6 +277,8 @@ A native 2D atlas, not a 3D flyover. It must stay readable with this much inform
 ## Saves
 
 Save locally at human decision boundaries, including after any order. Autosave at the start of each human turn. Keep the previous good save when a write is interrupted. Block every change to the world during save, load and rival turns. A failed or incompatible load names the problem, leaves current play intact and never regenerates a world. A resumed campaign must produce the same events, rival decisions and result for the same remaining orders. A finished game reopens on its report.
+
+**Opening check.** Save [the expansion](../scenarios/expand.json) as round 30 opens. Loading returns to that decision without paying again. Continuing with the same script must match every event through round 60. A replay instead starts with the recorded setup and follows the recorded orders, including refusals but not queries. Compare at each order, including the world step on the last handoff. Report the first difference by order number (from 1), round, actor, action and field. Changing a goal counts even if it would give the same research queue.
 
 ## Hardware and performance
 

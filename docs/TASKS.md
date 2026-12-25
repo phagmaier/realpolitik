@@ -4,8 +4,8 @@
 
 ## Pickup
 
-- **Next: RP-013.**
-- **Last done: RP-012** on 2026-12-25. `cargo test -p lab --test expand` covers the [opening](../scenarios/expand.json): at round 60 the cities stand at columns 1, 5 and 9, both workers are alive and all eight ancient technologies are known. The workshop pays once despite two completions. The tests also cover research switching, overflow, zero science and invalid graphs. `first_city` (13), `explore` (11) and `effects` (10) still pass. Changes to `content/`, `crates/sim`, `crates/lab` or the scenarios invalidate this evidence.
+- **Next: RP-014.**
+- **Last done: RP-013** on 2026-12-25. `cargo test -p lab --test resume` (13) saved the [opening](../scenarios/expand.json) at round 30 and matched every remaining step through round 60. Replay named the first changed order, including a difference visible only to a passive observer. Separate seats kept their own map memories, grants, units and discoveries. Bad saves left play intact; an interrupted write preserved the previous save. `first_city`, `explore` and `expand` (35), `effects` (10), Clippy and formatting passed. Changes to `content/`, `crates/sim`, `crates/session`, `crates/lab` or the scenarios invalidate this evidence.
 - **Retired unstarted:** RP-001 to RP-008 on 2026-12-25, when the owner redirected the game toward Vox Populi. Their route fixture is now the first outcome of M2. Do not reuse those IDs.
 - **Review boundary:** M1 starts after `3e9a9ef2171097ed062260821563fcbbcfef582f`. RP-017 reviews from there to a fixed end revision, never a moving branch.
 - **Checks:** commands below are targets that each task creates; [Commands](../AGENTS.md#commands) lists the ones that exist. Run them from the workspace root and keep the reproduced outcome or failing input.
@@ -32,11 +32,6 @@ Each system lands complete in its milestone. That means rivals use it, ledgers e
 ## M1 — First cities
 
 Prove the whole path once, small: content data → rules → rival → save → window. A fresh session should finish each task.
-
-- [ ] **RP-013 — Resume exactly.** Depends on RP-012. [Saves](SPEC.md#saves).
-  - Add `crates/session`: actor order, world step, order history and versioned saves. Move orchestration there from the lab. Replace the single acting empire and stationary foreign units with turns for each actor, keeping each actor's [map memory](SPEC.md#exploration) separate across turns and reloads. Add `resume` and `replay` to the lab.
-  - Carry forward [expansion](SPEC.md#first-expansion): keep territory exclusive across actors, preserve unfinished projects, pending deliveries, grant history and research progress separately. Unit orders use actor-local IDs. Replace the scenario's `known_technologies` lists (one per known rival) with each actor's public knowledge, not hidden research.
-  - Check `cargo test -p lab --test resume`: save at round 30, resume, and match every later event. A changed order reports the first difference. A damaged file, incompatible version or interrupted write preserves both the session and the previous save.
 
 - [ ] **RP-014 — Play against one rival.** Depends on RP-013. [Rivals](SPEC.md#computer-rivals).
   - Add `crates/rivals` with a first economy layer: scout, settle, improve, build and research by valuing effects. It receives an observation, never the world.

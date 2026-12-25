@@ -3,10 +3,7 @@ use std::collections::{BTreeMap, BinaryHeap};
 
 use serde::Serialize;
 
-use crate::city::City;
-use crate::definition::Rules;
-use crate::exploration::Exploration;
-use crate::{Event, Hex, MapView, Refusal, Unit, UnitId};
+use crate::{Event, Hex, MapView, Refusal, Unit, UnitId, World};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct MovePreview {
@@ -114,29 +111,21 @@ impl MapView {
     }
 }
 
-impl Exploration {
-    pub(crate) fn move_unit(
-        &mut self,
-        id: UnitId,
-        path: &[Hex],
-        rules: &Rules,
-        cities: &[City],
-        round: u32,
-    ) -> Result<Event, Refusal> {
-        self.view.preview_move(id, path)?;
-        let index = self.view.unit_index(id)?;
-        let mut unit = self.view.units[index];
+impl World {
+    pub(crate) fn move_unit(&mut self, id: UnitId, path: &[Hex]) -> Result<Event, Refusal> {
+        self.map().preview_move(id, path)?;
+        let index = self.map().unit_index(id)?;
+        let mut unit = self.map().units[index];
         let initial = unit.movement;
         let mut stopped_before = None;
         for &at in path {
-            let Ok(step) = self.view.step(unit, MovePreview::start(unit), at) else {
+            let Ok(step) = self.map().step(unit, MovePreview::start(unit), at) else {
                 stopped_before = Some(at);
                 break;
             };
             unit.movement -= step.cost;
             unit.at = at;
-            self.view.units[index] = unit;
-            self.reveal(rules, cities, round);
+            self.move_and_reveal(index, unit);
         }
         Ok(Event::Moved {
             unit: id,
