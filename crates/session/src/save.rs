@@ -1,15 +1,17 @@
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
 
+use rivals::Memory;
 use serde::{Deserialize, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
-use sim::{Position, World, WorldDefinition, fingerprint};
+use sim::{ActorId, Position, World, WorldDefinition, fingerprint};
 
-use crate::{Record, Session, content};
+use crate::{Record, Session, computer, content};
 
-const FORMAT_VERSION: u32 = 1;
+const FORMAT_VERSION: u32 = 2;
 const RULES_VERSION: u32 = 1;
 
 #[derive(Serialize, Deserialize)]
@@ -29,6 +31,7 @@ struct Save<'a> {
     initial: Cow<'a, WorldDefinition>,
     position: Position<'a>,
     history: Cow<'a, [Record]>,
+    memories: Cow<'a, BTreeMap<ActorId, Memory>>,
 }
 
 impl Session {
@@ -40,6 +43,7 @@ impl Session {
             initial: Cow::Borrowed(&self.initial),
             position: self.world.position(),
             history: Cow::Borrowed(&self.history),
+            memories: Cow::Borrowed(&self.memories),
         })
         .map_err(|e| e.to_string())?;
         let file = Envelope {
@@ -76,12 +80,17 @@ impl Session {
         if world.seat() != 0 {
             return Err("save is not at a human decision".into());
         }
+        if !computer::seats(&save.initial).eq(save.memories.keys().copied()) {
+            return Err("saved rival memories do not match the computer seats".into());
+        }
         Ok(Self {
             initial: save.initial.into_owned(),
             content_id: file.content_id,
             world,
             history: save.history.into_owned(),
+            memories: save.memories.into_owned(),
             autosave: None,
+            trace: None,
         })
     }
 
@@ -91,6 +100,7 @@ impl Session {
         }
         let mut next = Self::load(path, rules)?;
         next.autosave = self.autosave.take();
+        next.trace = self.trace.take().map(|_| Vec::new());
         *self = next;
         Ok(())
     }

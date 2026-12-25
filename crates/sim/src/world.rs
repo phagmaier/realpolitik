@@ -8,16 +8,15 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::city::{City, CityId, CityReport, CityView, WORK_RADIUS};
+use crate::city::{CITY_SPACING, City, CityId, CityReport, CityView, WORK_RADIUS};
 use crate::civilian::Civilians;
-use crate::content::Source;
 use crate::definition::{InvalidDefinition, Rules, UnitId, WorldDefinition};
 use crate::exploration::{Exploration, MapView, Observation, UnitKind};
 use crate::hex::Hex;
 use crate::research::{Discoveries, Research};
 use crate::{
-    ActorId, Content, Effects, Improvement, Ledger, Project, Quantity, ResearchReport,
-    TileDefinition, Unit, UnitDefinition,
+    ActorId, Content, Effects, Improvement, Ledger, ProductKind, Project, Quantity, ResearchReport,
+    Rulebook, TileDefinition, Unit, UnitDefinition,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -126,6 +125,7 @@ pub enum Refusal {
     NoSuchBuilding(String),
     AlreadyBuilt(String),
     QueuedTwice(String),
+    NeverFinishes(String),
     OffTheMap(Hex),
     CityCenter,
     TooFarToWork { tile: Hex, distance: u32 },
@@ -163,6 +163,9 @@ impl fmt::Display for Refusal {
             Refusal::NoSuchBuilding(id) => write!(formatter, "there is no building {id:?}"),
             Refusal::AlreadyBuilt(id) => write!(formatter, "the city already has {id:?}"),
             Refusal::QueuedTwice(id) => write!(formatter, "{id:?} is queued twice"),
+            Refusal::NeverFinishes(id) => {
+                write!(formatter, "{id:?} never finishes; queue it last")
+            }
             Refusal::OffTheMap(tile) => write!(formatter, "{tile} is off the map"),
             Refusal::CityCenter => write!(formatter, "the city center is always worked"),
             Refusal::TooFarToWork { tile, distance } => write!(
@@ -324,8 +327,10 @@ impl World {
         for actor in &mut actors {
             let empire = &actor.empire;
             let map = &actor.exploration.view;
-            empire.effects.validate(&rules.content)?;
-            empire.research.validate(&rules.content, &empire.effects)?;
+            empire.effects.validate(&rules.book.content)?;
+            empire
+                .research
+                .validate(&rules.book.content, &empire.effects)?;
             empire.civilians.validate(map)?;
             if map.size != rules.size {
                 return Err("saved map size disagrees with the initial world".into());
@@ -342,15 +347,15 @@ impl World {
                         return Err(format!("invalid saved territory at {at}"));
                     }
                 }
-                for item in &city.queue {
-                    if rules.production_cost(item).is_none() {
-                        return Err(format!("unknown production item {item:?}"));
-                    }
-                    empire
-                        .effects
-                        .require_unlock(&rules.content, item)
-                        .map_err(|e| e.to_string())?;
-                }
+                rules
+                    .book
+                    .check_queue(
+                        &city.queue,
+                        city.id,
+                        city.population().max(4),
+                        &empire.effects,
+                    )
+                    .map_err(|e| format!("invalid saved queue in city {}: {e}", city.id.0))?;
             }
             actor.exploration.update_sight(&rules, &empire.cities);
         }
@@ -366,6 +371,10 @@ impl World {
 
     pub fn round(&self) -> u32 {
         self.round
+    }
+
+    pub fn rulebook(&self) -> &Rulebook {
+        &self.rules.book
     }
 
     pub fn seat(&self) -> usize {
@@ -391,7 +400,7 @@ impl World {
                     .chain(later.iter())
                     .flat_map(|a| &a.empire.cities),
             );
-            if centers.any(|city| unit.at.distance(city.at) < 4) {
+            if centers.any(|city| unit.at.distance(city.at) < CITY_SPACING) {
                 map.blocked_sites.insert(unit.at);
             }
         }
@@ -420,6 +429,9 @@ impl World {
                 for &at in city.territory.intersection(&map.visible) {
                     exploration.met.insert(owner);
                     map.borders.push((at, owner));
+                    if let Some(seen) = map.tiles.get_mut(&at) {
+                        seen.foreign_owner = Some(owner);
+                    }
                 }
             }
         }
@@ -436,14 +448,10 @@ impl World {
                 }
                 let known = self
                     .rules
-                    .content
-                    .entries
-                    .iter()
-                    .filter(|(key, entry)| {
-                        matches!(entry.source, Source::Technology(_))
-                            && actor.empire.effects.has(key)
-                    })
-                    .map(|(key, _)| key.clone())
+                    .book
+                    .technologies()
+                    .filter(|tech| actor.empire.effects.has(tech))
+                    .map(str::to_owned)
                     .collect();
                 Some((id, known))
             })
@@ -459,7 +467,9 @@ impl World {
                 self.reveal();
                 Ok(events)
             }
-            Order::SetProduction { city, queue } => actor.set_production(*city, queue, &self.rules),
+            Order::SetProduction { city, queue } => {
+                actor.set_production(*city, queue, &self.rules.book)
+            }
             Order::LockCitizen { city, tile } => actor.lock_citizen(*city, *tile),
             Order::BuyTile { city, tile } => actor.buy_tile(*city, *tile),
             Order::Improve {
@@ -485,6 +495,7 @@ impl World {
             Order::SetResearch { queue } => {
                 let ordered = self
                     .rules
+                    .book
                     .content
                     .research_order(queue, |id| actor.empire.effects.has(id))
                     .map_err(Refusal::InvalidResearch)?;
@@ -518,8 +529,9 @@ impl World {
             round: self.round,
             gold: empire.gold,
             workers: self.map().workers(),
+            effects: empire.effects.clone(),
             research: empire.research.view(
-                &self.rules,
+                &self.rules.book,
                 cities.len(),
                 &empire.effects,
                 science,
@@ -638,26 +650,10 @@ impl Actor {
         &mut self,
         id: CityId,
         queue: &[String],
-        rules: &Rules,
+        book: &Rulebook,
     ) -> Result<Vec<Event>, Refusal> {
         let city = city_mut(&mut self.empire.cities, id)?;
-        let mut queued = BTreeSet::new();
-        for item in queue {
-            if rules.production_cost(item).is_none() {
-                return Err(Refusal::NoSuchBuilding(item.clone()));
-            }
-            let source = &rules.content.entries[item].source;
-            if !city.can_train(source) {
-                return Err(Refusal::TooSmall);
-            }
-            self.empire.effects.require_unlock(&rules.content, item)?;
-            if self.empire.effects.buildings(id).contains(item) {
-                return Err(Refusal::AlreadyBuilt(item.clone()));
-            }
-            if matches!(source, Source::Building { .. }) && !queued.insert(item) {
-                return Err(Refusal::QueuedTwice(item.clone()));
-            }
-        }
+        book.check_queue(queue, id, city.population(), &self.empire.effects)?;
         city.queue = queue.to_vec();
         Ok(vec![Event::ProductionSet {
             city: id,
@@ -739,12 +735,12 @@ impl Empire {
             let city = &mut self.cities[index];
             let report = city.settle(ledger, rules, claim);
             if let Some(id) = &report.completed {
-                match rules.content.entries[id].source {
-                    Source::Training { unit, .. } => self.civilians.enqueue(city.at, unit, 1),
+                match rules.book.product(id).map(|product| product.kind) {
+                    Some(ProductKind::Unit(unit)) => self.civilians.enqueue(city.at, unit, 1),
                     _ => {
                         let grants = self
                             .effects
-                            .acquire(&rules.content, id, Some(city.id), round)
+                            .acquire(&rules.book.content, id, Some(city.id), round)
                             .expect("validated building");
                         self.civilians.enqueue(city.at, UnitKind::Worker, grants);
                     }
@@ -754,11 +750,11 @@ impl Empire {
         }
         let research = self
             .research
-            .settle(rules, cities.len(), science, discoveries);
+            .settle(&rules.book, cities.len(), science, discoveries);
         for id in &research.completed {
             let grants = self
                 .effects
-                .acquire(&rules.content, id, None, round)
+                .acquire(&rules.book.content, id, None, round)
                 .expect("validated technology");
             self.civilians
                 .enqueue(self.cities[0].at, UnitKind::Worker, grants);

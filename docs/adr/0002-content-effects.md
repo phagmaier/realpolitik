@@ -50,7 +50,7 @@ The result is (10 + 3 + 2) × 130% = **19.50**. Multiplying percentages in seque
 
 ## First content file
 
-[Rules](../../content/rules.json) uses stable entry IDs. Production costs live with buildings and civilian training; a scenario's `buildings` override costs for worked examples. `sources` gives the empire starting effects. Building yields target their city; technologies, policies and golden ages target all owned cities. The source supplies the duration, so a timed source cannot leave one of its bonuses running.
+[Rules](../../content/rules.json) uses stable entry IDs. Production costs live with buildings and civilian training; a scenario's `buildings` override costs for worked examples. `sources` gives the empire starting effects. Building yields target their city; technologies, policies and golden ages target all owned cities. The source supplies the duration, so a timed source cannot leave one of its bonuses running. A [process](../rules/settlement.md#production) lists percentage yields too, but as shares of the city's production, applied after every other effect.
 
 A technology names its era, science cost and ordered prerequisites. Each `unlock` is an unconditional flat one, targeting an improvement or a building marked `requires_unlock`. Each such target needs exactly one unlocking technology. For the [opening](../SPEC.md#first-expansion), improvement entries specify terrain, work time and flat yields. Apply those yields to the tile once on completion. A fixture tile's yields already include any listed `improvement`; the city counts the tile once, then applies bonuses such as production per worked mine.
 

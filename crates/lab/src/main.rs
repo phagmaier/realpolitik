@@ -14,6 +14,7 @@ use sim::CityId;
 
 const USAGE: &str = "usage: lab run <scenario> [--save <file> [--at-round <n>] | --autosave <file>]
        lab explain <scenario> --city <id>
+       lab trace <scenario> [--round <n>]
        lab resume <save> [scenario]
        lab replay <save> [scenario]";
 
@@ -24,6 +25,7 @@ enum Command<'a> {
         autosave: Option<&'a Path>,
     },
     Explain(CityId),
+    Trace(Option<u32>),
     Resume(Option<&'a Path>),
     Replay(Option<&'a Path>),
 }
@@ -57,6 +59,10 @@ fn parse(args: &[OsString]) -> Option<(&Path, Command<'_>)> {
         }
         ("explain", [flag, id]) if flag == "--city" => {
             Command::Explain(CityId(id.to_str()?.parse().ok()?))
+        }
+        ("trace", []) => Command::Trace(None),
+        ("trace", [flag, n]) if flag == "--round" => {
+            Command::Trace(Some(n.to_str()?.parse().ok()?))
         }
         ("resume", [] | [_]) => Command::Resume(flags.first().map(Path::new)),
         ("replay", [] | [_]) => Command::Replay(flags.first().map(Path::new)),
@@ -107,6 +113,11 @@ fn run(path: &Path, command: Command<'_>) -> Result<(), String> {
             print(&results)
         }
         Command::Explain(id) => print(&scenario(path)?.explain(id, &rules).map_err(at_path)?),
+        Command::Trace(round) => {
+            let mut turns = scenario(path)?.trace(&rules).map_err(at_path)?;
+            turns.retain(|turn| round.is_none_or(|n| n == turn.round));
+            print(&turns)
+        }
         Command::Resume(script) => {
             let mut session = Session::load(path, &rules).map_err(at_path)?;
             match script {

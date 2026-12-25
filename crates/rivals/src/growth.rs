@@ -1,0 +1,248 @@
+use std::collections::BTreeMap;
+use std::fmt;
+
+use sim::{CityView, Hex, Improvement, Order, Product, ProductKind, Quantity, UnitKind, Unlocked};
+
+use crate::outlook::{FOOD, HORIZON, Outlook, PRODUCTION, SCIENCE, price, worth};
+use crate::trace::{Candidate, Decision, Goal, Points, ranked, resume_plan};
+use crate::{Memory, Turn};
+
+const OPENING_JOBS: usize = 3;
+
+impl Outlook<'_> {
+    fn technology_worth(&self, technology: &str) -> (Points, Points) {
+        let seen = self.observation;
+        let mut with = self.effects().clone();
+        if with
+            .acquire(self.book.content(), technology, None, seen.round)
+            .is_err()
+        {
+            return (0, 0);
+        }
+        let yields: Points = seen
+            .cities
+            .iter()
+            .map(|city| {
+                let land = self.land(city);
+                worth(self.next_size(city, &with, &land))
+                    - worth(self.next_size(city, self.effects(), &land))
+            })
+            .sum();
+        let unlocks: Points = self
+            .book
+            .unlocks(technology)
+            .map(|unlocked| match unlocked {
+                Unlocked::Building(id) => {
+                    let cost = self.book.product(id).and_then(|product| product.cost);
+                    let cost = cost.map_or(0, |cost| price(cost, PRODUCTION));
+                    seen.cities
+                        .iter()
+                        .map(|city| (self.building_gain(city, &with, id) * HORIZON - cost).max(0))
+                        .sum::<Points>()
+                }
+                Unlocked::Improvement(improvement) => self
+                    .jobs(&with)
+                    .iter()
+                    .filter(|job| job.improvement == improvement)
+                    .take(OPENING_JOBS * seen.cities.len())
+                    .map(|job| job.gain * HORIZON)
+                    .sum(),
+            })
+            .sum();
+        (yields * HORIZON, unlocks)
+    }
+
+    fn product_worth(
+        &self,
+        memory: &Memory,
+        city: &CityView,
+        product: Product,
+    ) -> (Points, Points) {
+        let paid = city.progress.get(product.id).copied().unwrap_or_default();
+        let left = |cost: Quantity| price(cost - paid, PRODUCTION);
+        match (product.kind, product.cost) {
+            (ProductKind::Building, Some(cost)) => {
+                let gain = self.building_gain(city, self.effects(), product.id);
+                (gain * HORIZON, left(cost))
+            }
+            (ProductKind::Unit(UnitKind::Settler), Some(cost)) => {
+                let expected = self.expected(UnitKind::Settler);
+                let gain = self.settler_gain(city.at, memory, expected);
+                let regrowth = price(city.food_to_grow, FOOD);
+                (gain.unwrap_or_default() * HORIZON, left(cost) + regrowth)
+            }
+            (ProductKind::Unit(_), Some(cost)) => {
+                (self.worker_gain(self.effects()) * HORIZON, left(cost))
+            }
+            (_, _) => {
+                let land = self.land(city);
+                let usual = self.forecast(city, city.population, self.effects(), &land);
+                let spent = price(usual.total.production, PRODUCTION);
+                let before = worth(usual.total);
+                let after = worth(self.book.convert(usual, product.id).total);
+                (after - before, spent)
+            }
+        }
+    }
+
+    fn worth_finishing(&self, memory: &Memory, city: &CityView) -> bool {
+        let Some(product) = city.queue.first().and_then(|id| self.book.product(id)) else {
+            return false;
+        };
+        match product.kind {
+            ProductKind::Building => true,
+            ProductKind::Unit(UnitKind::Settler) => {
+                let others = self.expected(UnitKind::Settler) - 1;
+                self.book
+                    .products(city, self.effects())
+                    .any(|legal| legal.id == product.id)
+                    && self.settler_gain(city.at, memory, others).is_some()
+            }
+            ProductKind::Unit(_) => true,
+            ProductKind::Process => false,
+        }
+    }
+}
+
+impl Turn<'_> {
+    pub(crate) fn research(&mut self, outlook: &Outlook) -> Option<Decision> {
+        let seen = outlook.observation;
+        if seen.cities.is_empty() || !seen.research.queue.is_empty() {
+            return None;
+        }
+        let unknown = || {
+            outlook
+                .book
+                .technologies()
+                .filter(|id| !outlook.effects().has(id))
+        };
+        let worths: BTreeMap<_, _> = unknown()
+            .map(|id| (id.to_owned(), outlook.technology_worth(id)))
+            .collect();
+        let options = ranked(unknown().filter_map(|goal| {
+            let path = outlook.book.research_path(goal, outlook.effects()).ok()?;
+            let mut yields = 0;
+            let mut unlocks = 0;
+            let mut cost = 0;
+            for id in &path {
+                let (direct, unlocked) = worths[id];
+                yields += direct;
+                unlocks += unlocked;
+                let full = outlook
+                    .book
+                    .research_cost(id, seen.cities.len(), &seen.discoveries)?;
+                let paid = seen.research.progress.get(id).copied().unwrap_or_default();
+                cost += price(full - paid, SCIENCE);
+            }
+            Some(Candidate {
+                item: goal,
+                score: (yields + unlocks + 1) * 1000 / cost,
+                factors: [("yields", yields), ("unlocks", unlocks), ("cost", cost)],
+            })
+        }));
+        let goal = options.first()?.item;
+        let queue = outlook.book.research_path(goal, outlook.effects()).ok()?;
+        Some(Decision::new(
+            Goal::Research,
+            Order::SetResearch { queue },
+            &options,
+        ))
+    }
+
+    pub(crate) fn produce(&mut self, outlook: &Outlook) -> Option<Decision> {
+        let seen = outlook.observation;
+        for city in &seen.cities {
+            if !self.finished_cities.insert(city.city) {
+                continue;
+            }
+            if outlook.worth_finishing(self.memory, city) {
+                continue;
+            }
+            let products = outlook.book.products(city, outlook.effects());
+            let options = ranked(products.map(|product| {
+                let (gain, cost) = outlook.product_worth(self.memory, city, product);
+                Candidate {
+                    item: product.id,
+                    score: gain * 100 / cost,
+                    factors: [("gain", gain), ("cost", cost)],
+                }
+            }));
+            let Some(best) = options.first().map(|option| option.item.to_owned()) else {
+                continue;
+            };
+            if city.queue.first() != Some(&best) {
+                let order = Order::SetProduction {
+                    city: city.city,
+                    queue: vec![best],
+                };
+                return Some(Decision::new(Goal::Produce, order, &options));
+            }
+        }
+        None
+    }
+
+    pub(crate) fn improve(&mut self, outlook: &Outlook) -> Option<Decision> {
+        let workers = self.waiting(outlook.observation, &[UnitKind::Worker]);
+        if workers.is_empty() {
+            return None;
+        }
+        let jobs = outlook.jobs(outlook.effects());
+        for unit in workers {
+            let journeys = outlook.observation.map.journeys(unit);
+            let taken = self
+                .memory
+                .errands(outlook.observation, UnitKind::Worker, Some(unit.id));
+            let mut options = ranked(jobs.iter().filter_map(|job| {
+                let turns = Points::from(journeys.turns(job.at)?);
+                let rounds = Points::from(job.rounds);
+                (!taken.contains(&job.at)).then(|| Candidate {
+                    item: Site {
+                        at: job.at,
+                        improvement: job.improvement,
+                    },
+                    score: job.gain * 100 / (turns + rounds),
+                    factors: [("yields", job.gain), ("turns", turns), ("rounds", rounds)],
+                })
+            }));
+            let intended = self.memory.errands.get(&unit.id);
+            let continued = resume_plan(&mut options, |site| Some(&site.at) == intended);
+            let Some(best) = options.first().map(|option| option.item) else {
+                self.memory.errands.remove(&unit.id);
+                self.finished_units.insert(unit.id);
+                continue;
+            };
+            self.memory.errands.insert(unit.id, best.at);
+            let order = if best.at == unit.at {
+                Some(Order::Improve {
+                    worker: unit.id,
+                    improvement: best.improvement,
+                })
+            } else {
+                self.march(outlook.observation, unit, &journeys, best.at)
+            };
+            match order {
+                Some(order) => {
+                    let decision = Decision::new(Goal::Improve, order, &options);
+                    return Some(Decision {
+                        continued,
+                        ..decision
+                    });
+                }
+                None => self.finished_units.insert(unit.id),
+            };
+        }
+        None
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Site {
+    at: Hex,
+    improvement: Improvement,
+}
+
+impl fmt::Display for Site {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        write!(formatter, "{} at {}", self.improvement.id(), self.at)
+    }
+}

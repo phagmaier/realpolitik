@@ -3,10 +3,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use serde::{Deserialize, Serialize};
 
 use crate::content::Era;
-use crate::definition::Rules;
-use crate::{ActorId, Content, Effects, Quantity};
+use crate::{ActorId, Content, Effects, Quantity, Rulebook};
 
-pub(crate) type Discoveries = BTreeMap<ActorId, BTreeSet<String>>;
+pub type Discoveries = BTreeMap<ActorId, BTreeSet<String>>;
 
 impl Content {
     pub(crate) fn research_order<'a>(
@@ -79,19 +78,6 @@ pub struct ResearchReport {
     pub overflow: Quantity,
 }
 
-impl Rules {
-    fn research_cost(&self, id: &str, cities: usize, discoveries: &Discoveries) -> Quantity {
-        let base = self.content.technology(id).unwrap().cost.get();
-        let holders = discoveries
-            .values()
-            .filter(|set| set.contains(id))
-            .count()
-            .min(7);
-        let percent = 100 + 10 * cities.saturating_sub(1) - 4 * holders;
-        Quantity(i128::from(base) * percent as i128)
-    }
-}
-
 impl Research {
     pub(crate) fn validate(&self, content: &Content, effects: &Effects) -> Result<(), String> {
         let queue = content.research_order(&self.queue, |id| effects.has(id))?;
@@ -108,7 +94,7 @@ impl Research {
 
     pub(crate) fn settle(
         &mut self,
-        rules: &Rules,
+        book: &Rulebook,
         cities: usize,
         science: Quantity,
         discoveries: &Discoveries,
@@ -118,7 +104,9 @@ impl Research {
             self.overflow = self.overflow + science;
         }
         while let Some(id) = self.queue.front() {
-            let cost = rules.research_cost(id, cities, discoveries);
+            let cost = book
+                .research_cost(id, cities, discoveries)
+                .expect("validated technology");
             let paid = self.progress.remove(id).unwrap_or_default() + self.overflow;
             if paid < cost {
                 if paid != Quantity::ZERO {
@@ -139,14 +127,14 @@ impl Research {
 
     pub(crate) fn view(
         &self,
-        rules: &Rules,
+        book: &Rulebook,
         cities: usize,
         effects: &Effects,
         science: Quantity,
         discoveries: &Discoveries,
     ) -> ResearchView {
         let current = self.queue.front();
-        let cost = current.map(|id| rules.research_cost(id, cities, discoveries));
+        let cost = current.and_then(|id| book.research_cost(id, cities, discoveries));
         let remaining = current.zip(cost).map(|(id, cost)| {
             cost - self.progress.get(id).copied().unwrap_or_default() - self.overflow
         });
@@ -160,18 +148,16 @@ impl Research {
             }
         });
         ResearchView {
-            known: rules
-                .content
-                .entries
-                .keys()
-                .filter(|id| rules.content.technology(id).is_some() && effects.has(id))
-                .cloned()
+            known: book
+                .technologies()
+                .filter(|id| effects.has(id))
+                .map(str::to_owned)
                 .collect(),
             queue: self.queue.clone(),
             progress: self.progress.clone(),
             overflow: self.overflow,
             science,
-            era: current.map(|id| rules.content.technology(id).unwrap().era),
+            era: current.map(|id| book.content.technology(id).unwrap().era),
             cost,
             turns,
             stalled: (current.is_some() && turns.is_none()).then_some("no_science"),

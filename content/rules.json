@@ -106,6 +106,10 @@
       "source": { "building": { "cost": 52, "requires_unlock": true } },
       "effects": [{ "kind": { "yield": "science" }, "amount": { "percent": 25 } }]
     },
+    "day_labor": {
+      "source": "process",
+      "effects": [{ "kind": { "yield": "gold" }, "amount": { "percent": 25 } }]
+    },
     "guild_charter": {
       "source": "policy",
       "effects": [

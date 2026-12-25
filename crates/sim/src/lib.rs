@@ -8,9 +8,10 @@ mod hex;
 mod movement;
 mod quantity;
 mod research;
+mod rulebook;
 mod world;
 
-pub use city::{CityId, CityReport, CityView};
+pub use city::{CITY_SPACING, CityId, CityReport, CityView, FOOD_PER_CITIZEN, WORK_RADIUS};
 pub use civilian::{Delivery, Project};
 pub use content::{Amount, Content, Era, Resource};
 pub use definition::{
@@ -20,9 +21,10 @@ pub use definition::{
 pub use effects::{Effects, Ledger, LedgerLine, Output};
 pub use exploration::{ActorId, MapView, Observation, SeenTile, Unit, UnitDefinition, UnitKind};
 pub use hex::{Hex, MapSize};
-pub use movement::MovePreview;
+pub use movement::{Journeys, MovePreview};
 pub use quantity::Quantity;
-pub use research::{ResearchReport, ResearchView};
+pub use research::{Discoveries, ResearchReport, ResearchView};
+pub use rulebook::{Product, ProductKind, Rulebook, Unlocked};
 pub use world::{
     Checkpoint, Event, Order, Position, Refusal, Settlement, Unresolved, World, fingerprint,
 };

@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use session::Session;
+use session::{RivalTurn, Session};
 use sim::{
     CityId, CityView, Event, Hex, Ledger, MovePreview, Observation, Order, Refusal, Settlement,
     UnitId, WorldDefinition,
@@ -52,15 +52,18 @@ impl Scenario {
 
     pub fn explain(self, city: CityId, rules: &str) -> Result<Ledger, String> {
         let mut session = Session::new(self.world, rules)?;
-        for step in self.steps {
-            if let Step::Order(order) = step {
-                let _ = session.play(session.world().map().actor, &order);
-            }
-        }
+        play_orders(&mut session, self.steps);
         session
             .world()
             .explain_city(city)
             .map_err(|e| e.to_string())
+    }
+
+    pub fn trace(self, rules: &str) -> Result<Vec<RivalTurn>, String> {
+        let mut session = Session::new(self.world, rules)?;
+        session.start_trace();
+        play_orders(&mut session, self.steps);
+        Ok(session.take_trace())
     }
 
     pub fn run(
@@ -86,6 +89,12 @@ impl Scenario {
         session.check_script(&self.world, steps.by_ref().filter_map(order), false)?;
         let consumed = self.steps.len() - steps.len();
         perform(session, self.steps.into_iter().skip(consumed), None)
+    }
+}
+
+fn play_orders(session: &mut Session, steps: Vec<Step>) {
+    for order in steps.iter().filter_map(order) {
+        let _ = session.play(session.world().map().actor, order);
     }
 }
 

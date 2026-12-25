@@ -2,16 +2,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::content::{Amount, Condition, Content, Count, Kind, Resource, Source};
+use crate::content::{Amount, Condition, Content, Count, Effect, Kind, Resource, Source};
 use crate::{CityId, Improvement, Quantity, Refusal, Yields};
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Effects {
     state: State,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct State {
     acquired: BTreeMap<String, u32>,
@@ -40,6 +40,8 @@ pub struct LedgerLine {
     pub source: String,
     pub resource: Resource,
     pub amount: Amount<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<Resource>,
 }
 
 impl Effects {
@@ -59,7 +61,7 @@ impl Effects {
             if matches!(entry.source, Source::Building { .. }) != building
                 || matches!(
                     entry.source,
-                    Source::Training { .. } | Source::Improvement { .. }
+                    Source::Training { .. } | Source::Improvement { .. } | Source::Process
                 )
             {
                 return Err(format!("{field}: wrong scope for {id:?}"));
@@ -114,7 +116,7 @@ impl Effects {
                     .insert(id.to_owned());
             }
             (Source::Building { .. }, None) => return Err(format!("building {id:?} needs a city")),
-            (Source::Training { .. } | Source::Improvement { .. }, _) => {
+            (Source::Training { .. } | Source::Improvement { .. } | Source::Process, _) => {
                 return Err(format!("{id:?} cannot be acquired"));
             }
             (_, Some(_)) => return Err(format!("{id:?} is not a building")),
@@ -131,7 +133,7 @@ impl Effects {
         Ok(0)
     }
 
-    pub(crate) fn has(&self, id: &str) -> bool {
+    pub fn has(&self, id: &str) -> bool {
         self.state.acquired.contains_key(id)
     }
 
@@ -165,7 +167,7 @@ impl Effects {
 
     fn active(&self, id: &str, source: &Source, city: CityId, round: u32) -> bool {
         match source {
-            Source::Training { .. } | Source::Improvement { .. } => false,
+            Source::Training { .. } | Source::Improvement { .. } | Source::Process => false,
             Source::Building { .. } => self.buildings(city).contains(id),
             Source::Technology(_) | Source::Policy => self
                 .state
@@ -214,6 +216,7 @@ impl Effects {
                     source: "worked_tiles".to_owned(),
                     resource,
                     amount: Amount::Flat(value),
+                    from: None,
                 });
             }
         }
@@ -247,6 +250,7 @@ impl Effects {
                     source: id.clone(),
                     resource,
                     amount,
+                    from: None,
                 });
             }
         }
@@ -277,5 +281,37 @@ impl Ledger {
             culture: yield_of(Resource::Culture),
         };
         Self { total, lines }
+    }
+
+    pub(crate) fn converting(mut self, process: &str, effects: &[Effect]) -> Self {
+        let production = self.total.production;
+        for effect in effects {
+            let (Kind::Yield(resource), Amount::Percent(share)) = (&effect.kind, effect.amount)
+            else {
+                unreachable!("validated process")
+            };
+            let share = i64::from(share);
+            let received = self.total.of_mut(*resource);
+            *received = *received + Quantity(production.0 * i128::from(share) / 100);
+            self.lines.push(LedgerLine {
+                source: process.to_owned(),
+                resource: *resource,
+                amount: Amount::Percent(share),
+                from: Some(Resource::Production),
+            });
+        }
+        self
+    }
+}
+
+impl Output {
+    fn of_mut(&mut self, resource: Resource) -> &mut Quantity {
+        match resource {
+            Resource::Food => &mut self.food,
+            Resource::Production => &mut self.production,
+            Resource::Gold => &mut self.gold,
+            Resource::Science => &mut self.science,
+            Resource::Culture => &mut self.culture,
+        }
     }
 }

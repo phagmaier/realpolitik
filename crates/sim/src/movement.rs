@@ -1,5 +1,5 @@
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
 use serde::Serialize;
 
@@ -22,6 +22,55 @@ impl MovePreview {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Arrival {
+    turns: u32,
+    spent: u8,
+    uncertain: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Journeys {
+    start: Hex,
+    arrivals: BTreeMap<Hex, (Arrival, Hex)>,
+}
+
+impl Journeys {
+    pub fn turns(&self, to: Hex) -> Option<u32> {
+        self.arrivals.get(&to).map(|(arrival, _)| arrival.turns)
+    }
+
+    pub fn destinations(&self) -> impl Iterator<Item = (Hex, u32)> {
+        self.arrivals
+            .iter()
+            .map(|(&at, (arrival, _))| (at, arrival.turns))
+    }
+
+    pub fn route(&self, to: Hex) -> Vec<Hex> {
+        self.trace_back(to, u32::MAX)
+    }
+
+    pub fn steps_this_turn(&self, to: Hex) -> Vec<Hex> {
+        self.trace_back(to, 0)
+    }
+
+    fn trace_back(&self, to: Hex, last_turn: u32) -> Vec<Hex> {
+        let mut steps = Vec::new();
+        let mut at = to;
+        while at != self.start {
+            let Some(&(arrival, from)) = self.arrivals.get(&at) else {
+                return Vec::new();
+            };
+            if arrival.turns <= last_turn {
+                steps.push(at);
+            }
+            at = from;
+        }
+        steps.reverse();
+        steps
+    }
+}
+
 impl MapView {
     fn unit_index(&self, id: UnitId) -> Result<usize, Refusal> {
         self.units
@@ -30,15 +79,12 @@ impl MapView {
             .ok_or(Refusal::NoSuchUnit(id))
     }
 
-    fn step(&self, unit: Unit, from: MovePreview, at: Hex) -> Result<MovePreview, Refusal> {
+    fn entry_cost(&self, from: Hex, at: Hex) -> Result<u8, Refusal> {
         if !self.size.contains(at) {
             return Err(Refusal::OffTheMap(at));
         }
-        if from.at.distance(at) != 1 {
-            return Err(Refusal::NotAdjacent {
-                from: from.at,
-                to: at,
-            });
+        if from.distance(at) != 1 {
+            return Err(Refusal::NotAdjacent { from, to: at });
         }
         let terrain = self
             .tiles
@@ -46,6 +92,12 @@ impl MapView {
             .map(|seen| seen.tile.terrain)
             .unwrap_or_default();
         let entry = terrain.land_cost().ok_or(Refusal::Impassable(at))?;
+        let edge = [from.min(at), from.max(at)];
+        Ok(entry + u8::from(self.rivers.contains(&edge)))
+    }
+
+    fn step(&self, unit: Unit, from: MovePreview, at: Hex) -> Result<MovePreview, Refusal> {
+        let cost = from.cost + self.entry_cost(from.at, at)?;
         if self.contacts.iter().any(|other| other.at == at)
             || self.units.iter().any(|other| {
                 other.id != unit.id && other.at == at && other.kind.same_slot(unit.kind)
@@ -53,8 +105,6 @@ impl MapView {
         {
             return Err(Refusal::Occupied(at));
         }
-        let edge = [from.at.min(at), from.at.max(at)];
-        let cost = from.cost + entry + u8::from(self.rivers.contains(&edge));
         if cost > unit.movement {
             return Err(Refusal::InsufficientMovement(at));
         }
@@ -77,37 +127,73 @@ impl MapView {
 
     pub fn reachable(&self, id: UnitId) -> Result<Vec<MovePreview>, Refusal> {
         let unit = self.units[self.unit_index(id)?];
-        let mut best = BTreeMap::from([(unit.at, (0, false))]);
-        let mut pending = BinaryHeap::from([Reverse((0, false, unit.at))]);
-        while let Some(Reverse((cost, uncertain, at))) = pending.pop() {
-            if cost == unit.movement || best[&at] != (cost, uncertain) {
-                continue;
-            }
-            let from = MovePreview {
-                at,
-                cost,
-                uncertain,
-            };
-            for to in self.size.neighbors(at) {
-                let Ok(next) = self.step(unit, from, to) else {
-                    continue;
-                };
-                let candidate = (next.cost, next.uncertain);
-                if best.get(&to).is_none_or(|&known| candidate < known) {
-                    best.insert(to, candidate);
-                    pending.push(Reverse((next.cost, next.uncertain, to)));
-                }
-            }
-        }
-        best.remove(&unit.at);
-        Ok(best
+        Ok(self
+            .search(unit, 0)
+            .arrivals
             .into_iter()
-            .map(|(at, (cost, uncertain))| MovePreview {
+            .filter(|&(at, _)| at != unit.at)
+            .map(|(at, (arrival, _))| MovePreview {
                 at,
-                cost,
-                uncertain,
+                cost: arrival.spent,
+                uncertain: arrival.uncertain,
             })
             .collect())
+    }
+
+    pub fn journeys(&self, unit: Unit) -> Journeys {
+        self.search(unit, u32::MAX)
+    }
+
+    fn search(&self, unit: Unit, last_turn: u32) -> Journeys {
+        let foreign: BTreeSet<_> = self.contacts.iter().map(|other| other.at).collect();
+        let crowded: BTreeSet<_> = self
+            .units
+            .iter()
+            .filter(|other| other.id != unit.id && other.kind.same_slot(unit.kind))
+            .map(|other| other.at)
+            .collect();
+        let start = Arrival {
+            turns: 0,
+            spent: 0,
+            uncertain: false,
+        };
+        let mut arrivals = BTreeMap::from([(unit.at, (start, unit.at))]);
+        let mut pending = BinaryHeap::from([Reverse((start, unit.at))]);
+        while let Some(Reverse((now, from))) = pending.pop() {
+            if arrivals[&from].0 != now {
+                continue;
+            }
+            for to in self.size.neighbors(from) {
+                let Ok(cost) = self.entry_cost(from, to) else {
+                    continue;
+                };
+                let first_turn = now.turns == 0;
+                let allowance = if first_turn {
+                    unit.movement
+                } else {
+                    unit.kind.allowance()
+                };
+                let spent = now.spent + cost;
+                let continues = spent <= allowance && !(first_turn && crowded.contains(&to));
+                let next = Arrival {
+                    turns: now.turns + u32::from(!continues),
+                    spent: if continues { spent } else { cost },
+                    uncertain: now.uncertain || !self.visible.contains(&to),
+                };
+                if next.turns > last_turn
+                    || foreign.contains(&to)
+                    || arrivals.get(&to).is_some_and(|&(known, _)| known <= next)
+                {
+                    continue;
+                }
+                arrivals.insert(to, (next, from));
+                pending.push(Reverse((next, to)));
+            }
+        }
+        Journeys {
+            start: unit.at,
+            arrivals,
+        }
     }
 }
 

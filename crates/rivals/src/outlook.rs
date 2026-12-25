@@ -1,0 +1,189 @@
+use std::collections::BTreeSet;
+
+use sim::{
+    CityId, CityView, Effects, FOOD_PER_CITIZEN, Hex, Improvement, Ledger, Observation, Output,
+    ProductKind, Quantity, Rulebook, TileDefinition, UnitKind,
+};
+
+use crate::trace::Points;
+
+pub(crate) const HORIZON: Points = 40;
+pub(crate) const FOOD: Points = 3;
+pub(crate) const PRODUCTION: Points = 3;
+pub(crate) const GOLD: Points = 1;
+pub(crate) const SCIENCE: Points = 3;
+const CULTURE: Points = 2;
+
+const JOBS_PER_WORKER: usize = 3;
+
+pub(crate) struct Outlook<'a> {
+    pub(crate) observation: &'a Observation,
+    pub(crate) book: &'a Rulebook,
+}
+
+pub(crate) struct Job {
+    pub(crate) at: Hex,
+    pub(crate) improvement: Improvement,
+    pub(crate) rounds: u16,
+    pub(crate) gain: Points,
+}
+
+pub(crate) fn worth(output: Output) -> Points {
+    output.food.hundredths() * FOOD
+        + output.production.hundredths() * PRODUCTION
+        + output.gold.hundredths() * GOLD
+        + output.science.hundredths() * SCIENCE
+        + output.culture.hundredths() * CULTURE
+}
+
+pub(crate) fn price(cost: Quantity, weight: Points) -> Points {
+    (cost.hundredths() * weight).max(1)
+}
+
+impl<'a> Outlook<'a> {
+    pub(crate) fn effects(&self) -> &'a Effects {
+        &self.observation.effects
+    }
+
+    pub(crate) fn tile(&self, at: Hex) -> Option<TileDefinition> {
+        self.observation.map.tiles.get(&at).map(|seen| seen.tile)
+    }
+
+    pub(crate) fn land(&self, city: &CityView) -> Vec<TileDefinition> {
+        city.territory
+            .iter()
+            .filter(|&&at| at != city.at)
+            .filter_map(|&at| self.tile(at))
+            .collect()
+    }
+
+    pub(crate) fn forecast(
+        &self,
+        city: &CityView,
+        population: u32,
+        effects: &Effects,
+        land: &[TileDefinition],
+    ) -> Ledger {
+        self.book.forecast(
+            effects,
+            city.city,
+            self.observation.round,
+            population,
+            &city.locked_tiles,
+            land.iter().copied(),
+        )
+    }
+
+    pub(crate) fn next_size(
+        &self,
+        city: &CityView,
+        effects: &Effects,
+        land: &[TileDefinition],
+    ) -> Output {
+        self.forecast(city, city.population + 1, effects, land)
+            .total
+    }
+
+    pub(crate) fn building_gain(&self, city: &CityView, effects: &Effects, id: &str) -> Points {
+        let land = self.land(city);
+        let mut with = effects.clone();
+        let workers = with
+            .acquire(
+                self.book.content(),
+                id,
+                Some(city.city),
+                self.observation.round,
+            )
+            .unwrap_or_default();
+        let gain =
+            worth(self.next_size(city, &with, &land)) - worth(self.next_size(city, effects, &land));
+        gain + Points::from(workers) * self.worker_gain(effects)
+    }
+
+    pub(crate) fn worker_gain(&self, effects: &Effects) -> Points {
+        let workers = self.living(UnitKind::Worker) + self.expected(UnitKind::Worker);
+        self.jobs(effects)
+            .iter()
+            .skip(workers * JOBS_PER_WORKER)
+            .take(JOBS_PER_WORKER)
+            .map(|job| job.gain)
+            .sum()
+    }
+
+    pub(crate) fn living(&self, kind: UnitKind) -> usize {
+        let units = self.observation.map.units.iter();
+        units.filter(|unit| unit.kind == kind).count()
+    }
+
+    pub(crate) fn expected(&self, kind: UnitKind) -> usize {
+        let seen = self.observation;
+        let pending = seen
+            .pending
+            .iter()
+            .filter(|delivery| delivery.kind == kind)
+            .map(|delivery| delivery.count as usize);
+        let training = seen
+            .cities
+            .iter()
+            .filter_map(|city| self.book.product(city.queue.first()?))
+            .filter(|product| product.kind == ProductKind::Unit(kind));
+        pending.sum::<usize>() + training.count()
+    }
+
+    pub(crate) fn jobs(&self, effects: &Effects) -> Vec<Job> {
+        let busy: BTreeSet<_> = self
+            .observation
+            .projects
+            .iter()
+            .map(|project| project.tile.at)
+            .collect();
+        let mut jobs = Vec::new();
+        for city in &self.observation.cities {
+            let mut land = self.land(city);
+            let before = worth(self.next_size(city, effects, &land));
+            for index in 0..land.len() {
+                let tile = land[index];
+                if busy.contains(&tile.at) {
+                    continue;
+                }
+                for improvement in Improvement::ALL {
+                    let Ok((improved, rounds)) = self.book.improve(tile, improvement, effects)
+                    else {
+                        continue;
+                    };
+                    land[index] = improved;
+                    let gain = worth(self.next_size(city, effects, &land)) - before;
+                    land[index] = tile;
+                    if gain > 0 {
+                        jobs.push(Job {
+                            at: tile.at,
+                            improvement,
+                            rounds,
+                            gain,
+                        });
+                    }
+                }
+            }
+        }
+        jobs.sort_by_key(|job| (-job.gain, job.at));
+        jobs
+    }
+
+    pub(crate) fn new_city(
+        &self,
+        population: u32,
+        land: impl IntoIterator<Item = TileDefinition>,
+    ) -> Points {
+        let id = CityId(self.observation.cities.len() as u32 + 1);
+        let ledger = self.book.forecast(
+            self.effects(),
+            id,
+            self.observation.round,
+            population,
+            &[],
+            land,
+        );
+        let eaten = Points::from(population) * Points::from(FOOD_PER_CITIZEN) * 100;
+        worth(ledger.total) - eaten * FOOD
+    }
+}

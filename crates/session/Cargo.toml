@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+rivals.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 sim.workspace = true

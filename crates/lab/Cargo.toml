@@ -13,3 +13,6 @@ serde_json.workspace = true
 serde_path_to_error.workspace = true
 session.workspace = true
 sim.workspace = true
+
+[dev-dependencies]
+rivals.workspace = true

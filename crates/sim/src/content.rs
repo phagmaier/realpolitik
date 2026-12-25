@@ -38,6 +38,7 @@ pub(crate) enum Source {
     },
     Technology(Technology),
     Policy,
+    Process,
     GoldenAge {
         rounds: NonZeroU16,
     },
@@ -201,6 +202,18 @@ impl Content {
                         path()
                     ));
                 }
+                if matches!(entry.source, Source::Process)
+                    && (matches!(
+                        effect.kind,
+                        Kind::Yield(Resource::Production) | Kind::Grant(_) | Kind::Unlock(_)
+                    ) || !unconditional
+                        || !matches!(effect.amount, Amount::Percent(1..=100)))
+                {
+                    return Err(format!(
+                        "{}: a process turns 1 to 100 percent of production into another yield",
+                        path()
+                    ));
+                }
                 if matches!(effect.kind, Kind::Grant(_))
                     && (!matches!(effect.amount, Amount::Flat(1..)) || !unconditional)
                 {
@@ -258,9 +271,7 @@ impl Content {
                     }
                 }
                 Source::Improvement { terrain, .. } => {
-                    if ![Improvement::Farm, Improvement::Mine]
-                        .iter()
-                        .any(|kind| kind.id() == id)
+                    if !Improvement::ALL.iter().any(|kind| kind.id() == id)
                         || terrain.land_cost().is_none()
                         || entry.effects.is_empty()
                     {
@@ -277,6 +288,9 @@ impl Content {
                     return Err(format!(
                         "entries.{id}.effects: an unlocked building needs a usable effect"
                     ));
+                }
+                Source::Process if entry.effects.is_empty() => {
+                    return Err(format!("entries.{id}.effects: a process needs a yield"));
                 }
                 Source::Training { unit, .. }
                     if !unit.same_slot(UnitKind::Settler) || !entry.effects.is_empty() =>

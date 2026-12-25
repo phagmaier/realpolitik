@@ -19,10 +19,12 @@ Run from the workspace root. `mise install` provides the pinned Rust toolchain; 
 - `cargo run -p lab -- run scenarios/expand.json --save target/opening.json --at-round 30` stops as round 30 opens. Omit `--at-round 30` to save after the last step, or replace the save options with `--autosave target/opening.json` to save each human turn.
 - `cargo run -p lab -- resume target/opening.json scenarios/expand.json` checks the script through the saved order and prints the remaining steps. Without a script it prints the current observation.
 - `cargo run -p lab -- replay target/opening.json` runs the recorded orders from setup and prints the final observation. Append a scenario to compare its orders with the complete recording. A difference names the first divergent order, round, actor, action and field.
+- `cargo run -p lab -- trace scenarios/rival.json --round 1` prints a computer rival's decisions: goal, best alternatives with their factors, number considered and order. `continued` marks a plan kept from an earlier decision; it comes first even if another option now scores higher. Omit `--round 1` for every round. Traces are for development and never reach another player.
 - `cargo test -p lab --test first_city` checks founding, growth, citizens, production and the ledger command.
 - `cargo test -p lab --test explore` checks movement, sight, memory and hidden-unit privacy. `scenarios/explore.json` shows the `observe`, `reachable` and `preview_move` steps and a surprise stop.
-- `cargo test -p lab --test expand` checks the [60-round opening](scenarios/expand.json), borders, civilian orders, research and unlock validation.
+- `cargo test -p lab --test expand` checks the [60-round opening](scenarios/expand.json), borders, processes, civilian orders, research and unlock validation.
 - `cargo test -p lab --test resume` checks exact continuation, replay, actor isolation and save failures.
+- `cargo test -p lab --test rival_opening` plays 20 seeds for 100 rounds and checks rival planning, hidden information, saved memory and the trace. A failing seed names a save to `replay`.
 - `cargo test -p sim --test effects` checks the effects examples, grant history, content validation and settlement 7. `cargo test -p sim --lib` checks the growth cost table.
 - `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all --check`.
 

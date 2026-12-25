@@ -1,0 +1,96 @@
+mod expansion;
+mod growth;
+mod memory;
+mod outlook;
+mod scouting;
+mod trace;
+
+use std::cmp::Reverse;
+use std::collections::BTreeSet;
+
+use sim::{CityId, Hex, Journeys, Observation, Order, Rulebook, Unit, UnitId, UnitKind};
+
+use outlook::Outlook;
+
+pub use memory::Memory;
+pub use trace::{Choice, Decision, Goal};
+
+pub struct Turn<'a> {
+    memory: &'a mut Memory,
+    finished_units: BTreeSet<UnitId>,
+    finished_cities: BTreeSet<CityId>,
+}
+
+impl<'a> Turn<'a> {
+    pub fn new(memory: &'a mut Memory) -> Self {
+        Self {
+            memory,
+            finished_units: BTreeSet::new(),
+            finished_cities: BTreeSet::new(),
+        }
+    }
+
+    pub fn next(&mut self, observation: &Observation, book: &Rulebook) -> Decision {
+        self.memory.update(observation);
+        let outlook = Outlook { observation, book };
+        self.research(&outlook)
+            .or_else(|| self.scout(&outlook))
+            .or_else(|| self.settle(&outlook))
+            .or_else(|| self.produce(&outlook))
+            .or_else(|| self.improve(&outlook))
+            .or_else(|| self.claim(&outlook))
+            .unwrap_or_else(Decision::finish)
+    }
+
+    fn waiting(&self, observation: &Observation, kinds: &[UnitKind]) -> Vec<Unit> {
+        observation
+            .map
+            .units
+            .iter()
+            .filter(|unit| {
+                (unit.movement > 0 || unit.kind == UnitKind::Settler)
+                    && kinds.contains(&unit.kind)
+                    && !self.finished_units.contains(&unit.id)
+            })
+            .copied()
+            .collect()
+    }
+
+    fn march(
+        &mut self,
+        observation: &Observation,
+        unit: Unit,
+        journeys: &Journeys,
+        to: Hex,
+    ) -> Option<Order> {
+        let path = journeys.steps_this_turn(to);
+        if !path.is_empty() {
+            return Some(Order::Move {
+                unit: unit.id,
+                path,
+            });
+        }
+        let map = &observation.map;
+        let route = journeys.route(to);
+        let next = route.first()?;
+        let blocker = *map.units.iter().find(|other| {
+            other.id != unit.id
+                && other.at == *next
+                && other.kind.same_slot(unit.kind)
+                && other.movement > 0
+        })?;
+        let exits = map.reachable(blocker.id).ok()?;
+        let exit = exits.iter().map(|exit| exit.at).min_by_key(|at| {
+            if route.contains(at) {
+                (true, Reverse(at.distance(unit.at)), *at)
+            } else {
+                (false, Reverse(u32::MAX - at.distance(blocker.at)), *at)
+            }
+        })?;
+        self.finished_units.insert(blocker.id);
+        Some(Order::Move {
+            unit: blocker.id,
+            path: map.journeys(blocker).steps_this_turn(exit),
+        })
+    }
+}

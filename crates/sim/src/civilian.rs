@@ -3,7 +3,6 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use serde::{Deserialize, Serialize};
 
 use crate::city::City;
-use crate::content::Source;
 use crate::definition::Rules;
 use crate::{Effects, Hex, Improvement, MapView, Refusal, TileDefinition, Unit, UnitId, UnitKind};
 
@@ -149,26 +148,11 @@ impl Civilians {
         {
             return Err(Refusal::NotWorkable(at));
         }
-        let tile = rules.tile(at);
-        if tile.improvement.is_some() {
-            return Err(Refusal::AlreadyImproved(at));
-        }
-        let id = improvement.id();
-        let Some(Source::Improvement { terrain, rounds }) =
-            rules.content.entries.get(id).map(|entry| &entry.source)
-        else {
-            return Err(Refusal::UnavailableImprovement);
-        };
-        effects.require_unlock(&rules.content, id)?;
-        if tile.terrain != *terrain {
-            return Err(Refusal::WrongTerrain(at));
-        }
+        let (tile, remaining) = rules.book.improve(rules.tile(at), improvement, effects)?;
         let project = Project {
             worker: unit.id,
-            tile: rules
-                .improved_tile(tile, improvement)
-                .ok_or(Refusal::YieldLimit(at))?,
-            remaining: rounds.get(),
+            tile,
+            remaining,
         };
         unit.movement = 0;
         self.projects.insert(unit.id, project);

@@ -241,6 +241,37 @@ fn contact_survives_lost_sight_but_only_finished_discoveries_change_prices() {
 }
 
 #[test]
+fn foreign_land_glimpsed_during_a_move_stays_on_the_map_after_it_leaves_sight() {
+    let mut world = opening();
+    world["units"] = json!([
+        {"owner":7,"id":2,"kind":"scout","at":at(8)},
+        {"owner":3,"id":1,"kind":"settler","at":at(4)}
+    ]);
+    let steps = json!([
+        found(),
+        end(),
+        found(),
+        end(),
+        moved(2, &[7, 8, 9, 10]),
+        "observe"
+    ]);
+    let file = script("glimpse", json!({"world":world,"steps":steps}));
+    let save = path("glimpse-save");
+    let run = output(lab("run", &file).arg("--save").arg(&save));
+    let seen = observed(&run[5]);
+    assert_eq!(seen["map"]["borders"], json!([[at(3), 3]]));
+    let tile = |column: u16| {
+        let tiles = seen["map"]["tiles"].as_array().unwrap().iter();
+        let mut tiles = tiles.filter(|seen| seen["tile"]["at"] == at(column));
+        tiles.next().unwrap()
+    };
+    assert_eq!(tile(5)["foreign_owner"], 3);
+    assert_eq!(tile(5)["last_seen"], 2);
+    assert!(tile(6).get("foreign_owner").is_none());
+    assert_eq!(&output(&mut lab("resume", &save)), seen);
+}
+
+#[test]
 fn busy_worker_pending_grant_and_research_survive_a_midturn_save() {
     let mut world = opening();
     world["map"] = json!({"columns":5,"rows":1,"tiles":[

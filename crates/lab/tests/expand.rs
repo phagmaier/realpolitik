@@ -393,3 +393,76 @@ fn broken_graphs_and_unusable_unlocks_name_the_source_before_play() {
         );
     }
 }
+
+#[test]
+fn a_process_turns_a_share_of_production_into_gold_until_real_work_replaces_it() {
+    let mut s = fixture();
+    s["world"]["city_center"] = json!({"food":2,"production":10,"gold":2});
+    s["world"]["map"]["tiles"] = json!([]);
+    let queue = |items: &[&str]| json!({"order":{"set_production":{"city":1,"queue":items}}});
+    s["steps"] = json!([
+        found(1),
+        queue(&["day_labor", "storehouse"]),
+        queue(&["storehouse", "day_labor"]),
+        end(),
+        end(),
+        "preview_settlement",
+        end(),
+        end(),
+        observe(),
+        queue(&["workshop"]),
+        end()
+    ]);
+    let run = results("process", &s);
+    assert!(refusal(&run[1]).contains("last"));
+    assert_eq!(settled(&run[4])["cities"][0]["completed"], "storehouse");
+    assert_eq!(settled(&run[4])["gold"], 4);
+    assert_eq!(run[5]["outcome"]["previewed"], *settled(&run[6]));
+    for (step, gold) in [(6, 8.5), (7, 13.0)] {
+        let accounts = settled(&run[step]);
+        assert_eq!(accounts["gold"].as_f64(), Some(gold));
+        assert_eq!(accounts["cities"][0]["production_lost"], 0);
+        assert_eq!(accounts["cities"][0]["production_stored"], 4);
+    }
+    assert_eq!(
+        run[7]["outcome"]["accepted"][0]["turn_ended"]["unresolved"],
+        json!([])
+    );
+    let city = &view(&run[8])["cities"][0];
+    assert_eq!(city["queue"], json!(["day_labor"]));
+    assert_eq!(city["output"]["production"], 10);
+    assert!(city["sources"].as_array().unwrap().contains(&json!({
+        "source":"day_labor", "resource":"gold", "amount":{"percent":25}, "from":"production"
+    })));
+    assert_eq!(settled(&run[10])["gold"], 15);
+    assert_eq!(settled(&run[10])["cities"][0]["completed"], "workshop");
+    assert_eq!(settled(&run[10])["cities"][0]["production_stored"], 2);
+}
+
+#[test]
+fn a_process_can_only_turn_production_into_another_yield() {
+    for (effects, field) in [
+        (json!([]), "effects"),
+        (
+            json!([{"kind":{"yield":"production"},"amount":{"percent":25}}]),
+            "effects[0]",
+        ),
+        (
+            json!([{"kind":{"yield":"gold"},"amount":{"flat":2}}]),
+            "effects[0]",
+        ),
+        (
+            json!([{"kind":{"grant":"worker"},"amount":{"flat":1}}]),
+            "effects[0]",
+        ),
+    ] {
+        let mut data: Value =
+            serde_json::from_str(include_str!("../../../content/rules.json")).unwrap();
+        data["entries"]["day_labor"] = json!({"source":"process","effects":effects});
+        let error = Content::load(&data.to_string()).unwrap_err();
+        assert!(
+            error.contains("day_labor") && error.contains(field) && error.contains("process"),
+            "{error}"
+        );
+    }
+}

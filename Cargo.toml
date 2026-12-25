@@ -11,8 +11,12 @@ repository = "https://github.com/phagmaier/realpolitik"
 publish = false
 
 [workspace.dependencies]
+rivals = { path = "crates/rivals" }
 session = { path = "crates/session" }
 sim = { path = "crates/sim" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 serde_path_to_error = "0.1.20"
+
+[profile.dev]
+opt-level = 1

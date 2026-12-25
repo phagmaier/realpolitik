@@ -4,8 +4,10 @@
 
 ## Pickup
 
-- **Next: RP-014.**
-- **Last done: RP-013** on 2026-12-25. `cargo test -p lab --test resume` (13) saved the [opening](../scenarios/expand.json) at round 30 and matched every remaining step through round 60. Replay named the first changed order, including a difference visible only to a passive observer. Separate seats kept their own map memories, grants, units and discoveries. Bad saves left play intact; an interrupted write preserved the previous save. `first_city`, `explore` and `expand` (35), `effects` (10), Clippy and formatting passed. Changes to `content/`, `crates/sim`, `crates/session`, `crates/lab` or the scenarios invalidate this evidence.
+- **Next: RP-015.**
+- **Last done: RP-014** on 2026-12-25. `cargo test -p lab --test rival_opening` (10) played 20 seeds for 100 rounds with the planner in both seats: no refused orders, no empty queues, no research stopped short of the last technology, and no settler waiting ten rounds while a legal site was in reach. The rival founded at least three cities wherever sites stayed open, and in at least 18 seeds. Concealed armies, treasuries and land left 100 rounds of decisions unchanged, and on open maps nothing changed before a legitimate sighting. Saves resumed with the same decisions. Leaking hidden units or losing the saved memory made these checks fail. `first_city`, `explore`, `expand` and `resume` (51), `session` (1), `sim` (11), Clippy and formatting passed. An independent review's five minor findings are fixed. Changes to `content/`, `crates/`, the scenarios or the dev profile invalidate this evidence.
+- **Known limit from RP-014:** a wider probe of seeds 200 to 299 passed the same checks except seed 206. There the other seat held 20 cities, and the rival stopped at two: its settler spent rounds 77 to 99 walking to better sites that proved taken, and never tried the one poor hill still open. Judge this with the rival's later strategy work, not by tuning to one seed.
+- **Added for RP-014:** a [conversion process](rules/settlement.md#production), because cities run out of M1 buildings well before round 100. Saves are now format 2; format 1 saves are refused.
 - **Retired unstarted:** RP-001 to RP-008 on 2026-12-25, when the owner redirected the game toward Vox Populi. Their route fixture is now the first outcome of M2. Do not reuse those IDs.
 - **Review boundary:** M1 starts after `3e9a9ef2171097ed062260821563fcbbcfef582f`. RP-017 reviews from there to a fixed end revision, never a moving branch.
 - **Checks:** commands below are targets that each task creates; [Commands](../AGENTS.md#commands) lists the ones that exist. Run them from the workspace root and keep the reproduced outcome or failing input.
@@ -33,11 +35,8 @@ Each system lands complete in its milestone. That means rivals use it, ledgers e
 
 Prove the whole path once, small: content data → rules → rival → save → window. A fresh session should finish each task.
 
-- [ ] **RP-014 — Play against one rival.** Depends on RP-013. [Rivals](SPEC.md#computer-rivals).
-  - Add `crates/rivals` with a first economy layer: scout, settle, improve, build and research by valuing effects. It receives an observation, never the world.
-  - Check `cargo test -p lab --test rival_opening`: across 20 seeds, 100 rounds finish with no refused orders, stalls or empty queues; the rival founds at least three cities where land allows. Hidden changes never change its orders. A trace explains one settling and one research choice.
-
-- [ ] **RP-015 — Play it in a window.** Depends on RP-014. [Interface](SPEC.md#interface).
+- [ ] **RP-015 — Play it in a window.** [Interface](SPEC.md#interface).
+  - Open on [the rival opening](../scenarios/rival.json); generated worlds arrive in M2. `Session::play` returns only after the rival has finished, so run it off the interface thread. City and technology screens can read legal choices, costs and forecasts from `World::rulebook`.
   - Add `crates/desktop` and the locked Nix development shell. Show the map, fog, city screen, technology tree, next-decision button, alerts, ledgers, save and load. Set the atlas style here with a few original symbols, because every later screen inherits it.
   - Check `cargo test -p desktop --test first_cities` for selection, keyboard and pointer parity, and blocked input during the rival's turn. Then play 60 rounds full screen on the [reference laptop](SPEC.md#hardware-and-performance), measure labels and hex picking at 1128 × 752 points, and keep the capture and driver details.
   - **Owner build 1.** Question: is the turn rhythm pleasant, and can you read the map at a glance?

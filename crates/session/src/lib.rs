@@ -1,9 +1,13 @@
+mod computer;
 mod replay;
 mod save;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+pub use computer::RivalTurn;
 use replay::Record;
+use rivals::Memory;
 use sim::{ActorId, Content, Event, Order, Refusal, World, WorldDefinition};
 
 pub struct Session {
@@ -11,7 +15,9 @@ pub struct Session {
     content_id: u64,
     world: World,
     history: Vec<Record>,
+    memories: BTreeMap<ActorId, Memory>,
     autosave: Option<PathBuf>,
+    trace: Option<Vec<RivalTurn>>,
 }
 
 #[derive(Debug)]
@@ -24,11 +30,15 @@ impl Session {
     pub fn new(initial: WorldDefinition, rules: &str) -> Result<Self, String> {
         let world = World::new(&initial, content(rules)?).map_err(|e| format!("world.{e}"))?;
         Ok(Self {
+            memories: computer::seats(&initial)
+                .map(|actor| (actor, Memory::default()))
+                .collect(),
             initial,
             content_id: sim::fingerprint(&rules),
             world,
             history: Vec::new(),
             autosave: None,
+            trace: None,
         })
     }
 
@@ -48,10 +58,11 @@ impl Session {
 
     pub fn play(&mut self, actor: ActorId, order: &Order) -> Result<Committed, Refusal> {
         let round = self.world.round();
-        let outcome = self.advance(actor, order);
-        self.history
-            .push(Record::new(round, actor, order, &outcome, &self.world));
-        let events = outcome?;
+        let mut events = self.record(actor, order)?;
+        while self.memories.contains_key(&self.world.map().actor) {
+            events.pop();
+            events.push(self.play_computer_turn());
+        }
         let autosave_error = if self.world.round() != round {
             self.autosave
                 .as_ref()
@@ -63,6 +74,14 @@ impl Session {
             events,
             autosave_error,
         })
+    }
+
+    fn record(&mut self, actor: ActorId, order: &Order) -> Result<Vec<Event>, Refusal> {
+        let round = self.world.round();
+        let outcome = self.advance(actor, order);
+        self.history
+            .push(Record::new(round, actor, order, &outcome, &self.world));
+        outcome
     }
 
     fn advance(&mut self, actor: ActorId, order: &Order) -> Result<Vec<Event>, Refusal> {

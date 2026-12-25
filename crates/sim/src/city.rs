@@ -3,13 +3,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::content::Source;
 use crate::definition::Rules;
 use crate::hex::Hex;
-use crate::{Effects, Ledger, LedgerLine, MapView, Output, Quantity, UnitKind};
+use crate::{
+    Effects, Ledger, LedgerLine, MapView, Observation, Output, ProductKind, Quantity, Rulebook,
+    TileDefinition, UnitKind,
+};
 
-pub(crate) const WORK_RADIUS: u16 = 3;
-const FOOD_PER_CITIZEN: i64 = 2;
+pub const WORK_RADIUS: u16 = 3;
+pub const CITY_SPACING: u32 = 4;
+pub const FOOD_PER_CITIZEN: i64 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct CityId(pub u32);
@@ -74,9 +77,38 @@ struct ProductionResult {
     completed: Option<String>,
 }
 
-fn unclaimed(tile: Hex, view: &MapView, cities: &[City]) -> bool {
+fn unclaimed<'a>(
+    tile: Hex,
+    view: &MapView,
+    mut owned: impl Iterator<Item = &'a BTreeSet<Hex>>,
+) -> bool {
     !view.borders.iter().any(|&(at, _)| at == tile)
-        && !cities.iter().any(|city| city.territory.contains(&tile))
+        && !owned.any(|territory| territory.contains(&tile))
+}
+
+fn claimable<'a>(
+    center: Hex,
+    territory: &BTreeSet<Hex>,
+    tile: Hex,
+    view: &MapView,
+    owned: impl Iterator<Item = &'a BTreeSet<Hex>>,
+) -> bool {
+    view.size.contains(tile)
+        && center.distance(tile) <= u32::from(WORK_RADIUS)
+        && unclaimed(tile, view, owned)
+        && view.size.neighbors(tile).any(|at| territory.contains(&at))
+}
+
+impl Observation {
+    pub fn claimable<'a>(&'a self, city: &'a CityView) -> impl Iterator<Item = Hex> + 'a {
+        self.map
+            .size
+            .hexes_within(city.at, WORK_RADIUS)
+            .filter(|&tile| {
+                let owned = self.cities.iter().map(|city| &city.territory);
+                claimable(city.at, &city.territory, tile, &self.map, owned)
+            })
+    }
 }
 
 impl City {
@@ -84,7 +116,7 @@ impl City {
         let territory = view
             .size
             .hexes_within(at, 1)
-            .filter(|tile| unclaimed(*tile, view, cities))
+            .filter(|tile| unclaimed(*tile, view, cities.iter().map(|city| &city.territory)))
             .collect();
         City {
             id,
@@ -101,25 +133,13 @@ impl City {
         }
     }
 
-    pub(crate) fn can_train(&self, source: &Source) -> bool {
-        self.population >= 4
-            || !matches!(
-                source,
-                Source::Training {
-                    unit: UnitKind::Settler,
-                    ..
-                }
-            )
+    pub(crate) fn population(&self) -> u32 {
+        self.population
     }
 
     pub(crate) fn can_claim(&self, tile: Hex, view: &MapView, cities: &[City]) -> bool {
-        view.size.contains(tile)
-            && self.at.distance(tile) <= u32::from(WORK_RADIUS)
-            && unclaimed(tile, view, cities)
-            && view
-                .size
-                .neighbors(tile)
-                .any(|at| self.territory.contains(&at))
+        let owned = cities.iter().map(|city| &city.territory);
+        claimable(self.at, &self.territory, tile, view, owned)
     }
 
     fn claim_cost(&self) -> Quantity {
@@ -149,7 +169,7 @@ impl City {
             .size
             .hexes_within(self.at, WORK_RADIUS)
             .filter(|&tile| self.can_claim(tile, view, cities))
-            .min_by_key(|&tile| tile_rank(rules, tile))
+            .min_by_key(|&tile| tile_rank(rules.tile(tile)))
     }
 
     pub(crate) fn has_locked(&self, tile: Hex) -> bool {
@@ -167,13 +187,17 @@ impl City {
         effects: &Effects,
         round: u32,
     ) -> (Ledger, Vec<Hex>) {
-        let worked = self.worked_tiles(rules);
-        let tiles = worked
+        let land = self
+            .territory
             .iter()
-            .map(|&tile| rules.yields_at(tile))
-            .chain([(rules.city_center, None)]);
-        let ledger = effects.ledger(&rules.content, self.id, round, tiles);
-        (ledger, worked)
+            .filter(|&&tile| tile != self.at)
+            .map(|&tile| rules.tile(tile));
+        let worked = assign_citizens(land, &self.locked_tiles, self.population);
+        let mut ledger = rules.book.ledger(effects, self.id, round, &worked);
+        if let Some(product) = self.queue.first() {
+            ledger = rules.book.convert(ledger, product);
+        }
+        (ledger, worked.iter().map(|tile| tile.at).collect())
     }
 
     pub(crate) fn settle(
@@ -184,7 +208,7 @@ impl City {
     ) -> CityReport {
         let food_surplus = self.food_surplus(ledger.total);
         self.feed(food_surplus);
-        let production = self.produce(ledger.total.production, rules);
+        let production = self.produce(ledger.total.production, &rules.book);
         self.culture_stored = self.culture_stored + ledger.total.culture;
         if let Some(tile) = claimed {
             self.culture_stored = self.culture_stored - self.claim_cost();
@@ -229,22 +253,6 @@ impl City {
         }
     }
 
-    fn worked_tiles(&self, rules: &Rules) -> Vec<Hex> {
-        let mut unlocked: Vec<Hex> = self
-            .territory
-            .iter()
-            .copied()
-            .filter(|tile| *tile != self.at && !self.has_locked(*tile))
-            .collect();
-        unlocked.sort_unstable_by_key(|&tile| tile_rank(rules, tile));
-        self.locked_tiles
-            .iter()
-            .copied()
-            .chain(unlocked)
-            .take(self.population as usize)
-            .collect()
-    }
-
     fn food_surplus(&self, output: Output) -> Quantity {
         output.food - Quantity::whole(FOOD_PER_CITIZEN * i64::from(self.population))
     }
@@ -272,12 +280,13 @@ impl City {
         self.locked_tiles.drain(..surplus);
     }
 
-    fn produce(&mut self, production: Quantity, rules: &Rules) -> ProductionResult {
+    fn produce(&mut self, production: Quantity, book: &Rulebook) -> ProductionResult {
         let current = self
             .queue
             .first()
-            .filter(|id| self.can_train(&rules.content.entries[*id].source));
-        let Some(item) = current else {
+            .and_then(|id| book.product(id))
+            .filter(|product| Rulebook::can_train(self.population, product.kind));
+        let Some(product) = current else {
             return ProductionResult {
                 added: Quantity::ZERO,
                 lost: production,
@@ -286,9 +295,17 @@ impl City {
             };
         };
 
-        let cost = rules.production_cost(item).unwrap();
+        let Some(cost) = product.cost else {
+            return ProductionResult {
+                added: Quantity::ZERO,
+                lost: Quantity::ZERO,
+                stored: self.production_overflow,
+                completed: None,
+            };
+        };
+
         let overflow = std::mem::take(&mut self.production_overflow);
-        let progress = self.progress.entry(item.clone()).or_default();
+        let progress = self.progress.entry(product.id.to_owned()).or_default();
         *progress = *progress + overflow + production;
         let progress = *progress;
         if progress < cost {
@@ -302,13 +319,7 @@ impl City {
 
         let item = self.queue.remove(0);
         self.progress.remove(&item);
-        if matches!(
-            rules.content.entries[&item].source,
-            Source::Training {
-                unit: UnitKind::Settler,
-                ..
-            }
-        ) {
+        if product.kind == ProductKind::Unit(UnitKind::Settler) {
             self.population -= 1;
             self.release_surplus_locks();
         }
@@ -322,13 +333,27 @@ impl City {
     }
 }
 
-fn tile_rank(rules: &Rules, at: Hex) -> (Reverse<(u64, u32, u32)>, Hex) {
-    let y = rules.tile(at).yields;
+pub(crate) fn assign_citizens(
+    land: impl IntoIterator<Item = TileDefinition>,
+    locked: &[Hex],
+    population: u32,
+) -> Vec<TileDefinition> {
+    let mut land: Vec<_> = land.into_iter().collect();
+    land.sort_by_cached_key(|&tile| {
+        let lock = locked.iter().position(|&at| at == tile.at);
+        (lock.is_none(), lock, tile_rank(tile))
+    });
+    land.truncate(population as usize);
+    land
+}
+
+fn tile_rank(tile: TileDefinition) -> (Reverse<(u64, u32, u32)>, Hex) {
+    let y = tile.yields;
     let total = [y.food, y.production, y.gold, y.science, y.culture]
         .into_iter()
         .map(u64::from)
         .sum();
-    (Reverse((total, y.food, y.production)), at)
+    (Reverse((total, y.food, y.production)), tile.at)
 }
 
 fn food_to_grow(population: u32) -> i64 {

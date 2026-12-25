@@ -39,6 +39,8 @@ By default the governor fills the tiles with the highest total yield first. Ties
 
 A settlement's production goes to the first item in the queue. Each item keeps its own progress when the queue changes. A settlement completes at most one item; the remainder waits as overflow and joins the first item at the next settlement. With an empty queue, that settlement's production is lost, but existing progress and overflow stay. This stops a city from banking production without choosing what to build.
 
+A **process** turns production into another yield instead of making something. It never finishes, so it can only be last in the queue. While it is first, each settlement collects a share of that settlement's production as the other yield, rounded down to a hundredth. The city ledger shows the share as its own line. Stored overflow is not converted; it waits for the next item. Day labor pays 25% in gold: a city making 10 production and 2 gold with 4 overflow collects 4.50 gold and still has 4 overflow.
+
 ## Fixture: `expand`
 
 Start with one settler and no discoveries. At three science per settlement the first farm unlocks in round 5. Build a workshop and train a worker. Use both civilians to improve the capital's land. Send two settlers east along the same row, founding at columns 5 and 9, exactly four hexes apart. By round 60 the empire should have three cities, two workers and all eight ancient technologies. A second workshop must not create another worker.

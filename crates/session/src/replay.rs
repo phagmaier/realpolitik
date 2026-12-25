@@ -54,7 +54,11 @@ impl Session {
         if initial != &self.initial {
             return Err("different initial world".into());
         }
+        let scripted = |record: &Record| !self.memories.contains_key(&record.actor);
         for (index, record) in self.history.iter().enumerate() {
+            if !scripted(record) {
+                continue;
+            }
             let Some(order) = orders.next() else {
                 return Err(record.difference(index, "missing order"));
             };

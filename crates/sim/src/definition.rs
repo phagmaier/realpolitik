@@ -4,10 +4,9 @@ use std::num::{NonZeroU16, NonZeroU32};
 
 use serde::{Deserialize, Serialize};
 
-use crate::content::{Amount, Kind, Resource, Source};
 use crate::exploration::{ActorId, Exploration, UnitDefinition};
 use crate::hex::{Hex, MapSize};
-use crate::{Content, Effects, Quantity};
+use crate::{Content, Effects, Rulebook};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -32,6 +31,8 @@ pub struct WorldDefinition {
 #[serde(deny_unknown_fields)]
 pub struct RivalDefinition {
     pub actor: ActorId,
+    #[serde(default)]
+    pub computer: bool,
     #[serde(default)]
     pub sources: Vec<String>,
 }
@@ -69,7 +70,11 @@ pub enum Terrain {
 }
 
 impl Terrain {
-    pub(crate) fn land_cost(self) -> Option<u8> {
+    pub(crate) fn blocks_sight(self) -> bool {
+        matches!(self, Self::Woodland | Self::Mountain)
+    }
+
+    pub fn land_cost(self) -> Option<u8> {
         match self {
             Self::Plain => Some(1),
             Self::Hill | Self::Woodland => Some(2),
@@ -78,7 +83,7 @@ impl Terrain {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Improvement {
     Farm,
@@ -86,7 +91,9 @@ pub enum Improvement {
 }
 
 impl Improvement {
-    pub(crate) fn id(self) -> &'static str {
+    pub const ALL: [Self; 2] = [Self::Farm, Self::Mine];
+
+    pub fn id(self) -> &'static str {
         match self {
             Self::Farm => "farm",
             Self::Mine => "mine",
@@ -140,9 +147,7 @@ pub(crate) struct Rules {
     pub(crate) size: MapSize,
     pub(crate) tiles: BTreeMap<Hex, TileDefinition>,
     pub(crate) rivers: BTreeSet<[Hex; 2]>,
-    pub(crate) content: Content,
-    pub(crate) city_center: Yields,
-    building_costs: BTreeMap<String, NonZeroU32>,
+    pub(crate) book: Rulebook,
 }
 
 impl Rules {
@@ -155,42 +160,6 @@ impl Rules {
         })
     }
 
-    pub(crate) fn yields_at(&self, hex: Hex) -> (Yields, Option<Improvement>) {
-        let tile = self.tile(hex);
-        (tile.yields, tile.improvement)
-    }
-
-    pub(crate) fn production_cost(&self, id: &str) -> Option<Quantity> {
-        let cost = match &self.content.entries.get(id)?.source {
-            Source::Building { cost, .. } => self.building_costs.get(id).unwrap_or(cost),
-            Source::Training { cost, .. } => cost,
-            _ => return None,
-        };
-        Some(Quantity::whole(i64::from(cost.get())))
-    }
-
-    pub(crate) fn improved_tile(
-        &self,
-        mut tile: TileDefinition,
-        improvement: Improvement,
-    ) -> Option<TileDefinition> {
-        for effect in &self.content.entries[improvement.id()].effects {
-            let (Kind::Yield(resource), Amount::Flat(n)) = (&effect.kind, effect.amount) else {
-                unreachable!("validated improvement")
-            };
-            let value = match resource {
-                Resource::Food => &mut tile.yields.food,
-                Resource::Production => &mut tile.yields.production,
-                Resource::Gold => &mut tile.yields.gold,
-                Resource::Science => &mut tile.yields.science,
-                Resource::Culture => &mut tile.yields.culture,
-            };
-            *value = value.checked_add(u32::from(n))?;
-        }
-        tile.improvement = Some(improvement);
-        Some(tile)
-    }
-
     pub(crate) fn update_tile(&mut self, tile: TileDefinition) {
         self.tiles.insert(tile.at, tile);
     }
@@ -199,15 +168,17 @@ impl Rules {
 impl WorldDefinition {
     pub(crate) fn rules(&self, content: Content) -> Result<Rules, InvalidDefinition> {
         let mut rules = Rules {
-            content,
+            book: Rulebook {
+                content,
+                city_center: self.city_center,
+                building_costs: BTreeMap::new(),
+            },
             size: MapSize {
                 columns: self.map.columns,
                 rows: self.map.rows,
             },
             tiles: BTreeMap::new(),
             rivers: BTreeSet::new(),
-            city_center: self.city_center,
-            building_costs: BTreeMap::new(),
         };
 
         for (index, &tile) in self.map.tiles.iter().enumerate() {
@@ -234,19 +205,20 @@ impl WorldDefinition {
 
         for (index, building) in self.buildings.iter().enumerate() {
             let field = || format!("buildings[{index}].id");
-            if !rules.content.is_building(&building.id) {
+            if !rules.book.content.is_building(&building.id) {
                 return Err(invalid(
                     field(),
                     format!("unknown building {:?}", building.id),
                 ));
             }
-            if rules.building_costs.contains_key(&building.id) {
+            if rules.book.building_costs.contains_key(&building.id) {
                 return Err(invalid(
                     field(),
                     format!("{:?} is listed twice", building.id),
                 ));
             }
             rules
+                .book
                 .building_costs
                 .insert(building.id.clone(), building.cost);
         }
@@ -271,7 +243,7 @@ impl WorldDefinition {
             let mut effects = Effects::default();
             for (index, id) in sources.iter().enumerate() {
                 effects
-                    .acquire(&rules.content, id, None, 1)
+                    .acquire(&rules.book.content, id, None, 1)
                     .map_err(|problem| {
                         let prefix = if seat == 0 {
                             String::new()

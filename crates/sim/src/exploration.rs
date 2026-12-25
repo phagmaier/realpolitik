@@ -6,7 +6,7 @@ use crate::city::{City, WORK_RADIUS};
 use crate::definition::Rules;
 use crate::research::Discoveries;
 use crate::{
-    CityView, Delivery, Hex, MapSize, Project, Quantity, ResearchView, Terrain, TileDefinition,
+    CityView, Delivery, Effects, Hex, MapSize, Project, Quantity, ResearchView, TileDefinition,
     UnitId,
 };
 
@@ -36,7 +36,14 @@ impl UnitKind {
         }
     }
 
-    pub(crate) fn same_slot(self, other: Self) -> bool {
+    fn sight(self) -> u16 {
+        match self {
+            Self::Scout => 2,
+            Self::Warrior | Self::Settler | Self::Worker => 1,
+        }
+    }
+
+    pub fn same_slot(self, other: Self) -> bool {
         let civilian = |kind| matches!(kind, Self::Settler | Self::Worker);
         civilian(self) == civilian(other)
     }
@@ -63,6 +70,8 @@ pub struct Unit {
 pub struct SeenTile {
     pub tile: TileDefinition,
     pub last_seen: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foreign_owner: Option<ActorId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -79,7 +88,29 @@ pub struct MapView {
     pub rivers: BTreeSet<[Hex; 2]>,
 }
 
+fn sight(
+    size: MapSize,
+    from: Hex,
+    kind: UnitKind,
+    opaque: impl Fn(Hex) -> bool,
+) -> impl Iterator<Item = Hex> {
+    size.hexes_within(from, kind.sight()).filter(move |at| {
+        at.distance(from) <= 1
+            || size
+                .neighbors(from)
+                .any(|via| via.distance(*at) == 1 && !opaque(via))
+    })
+}
+
 impl MapView {
+    pub fn sight_from(&self, at: Hex, kind: UnitKind) -> impl Iterator<Item = Hex> {
+        sight(self.size, at, kind, |via| {
+            self.tiles
+                .get(&via)
+                .is_some_and(|seen| seen.tile.terrain.blocks_sight())
+        })
+    }
+
     pub(crate) fn workers(&self) -> u32 {
         self.units
             .iter()
@@ -100,6 +131,7 @@ pub struct Observation {
     pub round: u32,
     pub gold: Quantity,
     pub workers: u32,
+    pub effects: Effects,
     pub research: ResearchView,
     pub discoveries: Discoveries,
     pub projects: Vec<Project>,
@@ -181,20 +213,10 @@ impl Exploration {
                 .extend(rules.size.hexes_within(city.at, WORK_RADIUS));
         }
         for unit in &view.units {
-            let radius = if unit.kind == UnitKind::Scout { 2 } else { 1 };
-            for at in rules.size.hexes_within(unit.at, radius) {
-                if at.distance(unit.at) <= 1
-                    || rules.size.neighbors(unit.at).any(|via| {
-                        via.distance(at) == 1
-                            && !matches!(
-                                rules.tile(via).terrain,
-                                Terrain::Woodland | Terrain::Mountain
-                            )
-                    })
-                {
-                    view.visible.insert(at);
-                }
-            }
+            view.visible
+                .extend(sight(rules.size, unit.at, unit.kind, |via| {
+                    rules.tile(via).terrain.blocks_sight()
+                }));
         }
     }
 
@@ -209,6 +231,7 @@ impl Exploration {
                 SeenTile {
                     tile: rules.tile(at),
                     last_seen: round,
+                    foreign_owner: None,
                 },
             );
             for other in rules.size.neighbors(at) {
