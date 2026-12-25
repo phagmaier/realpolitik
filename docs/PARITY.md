@@ -56,7 +56,7 @@ Links point to the 5.5.1 release tag. Unlinked descriptions come from the base g
 
 | System | Vox Populi | Ours | Milestone |
 | --- | --- | --- | --- |
-| Combat maths | [Strength ratio](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/CvGameCoreDLL_Expansion2/CvUnitCombat.cpp#L3117-L3160) on 100 health | Match the shape, with our own curve. [Rules](SPEC.md#damage) | M3 |
+| Combat math | [Strength ratio](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/CvGameCoreDLL_Expansion2/CvUnitCombat.cpp#L3117-L3160) on 100 health | Match the shape, with our own curve. [Rules](SPEC.md#damage) | M3 |
 | One unit per hex | [Limit of one](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/CvGameCoreDLL_Expansion2/CvGlobals.cpp#L1489) per kind | Match. [Rules](SPEC.md#war) | M1, M3 |
 | Promotions, upgrades, healing | [Healing by territory](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/%282%29%20Vox%20Populi/Database%20Changes/DefineChanges.sql#L89-L92) | Match. [Rules](SPEC.md#war) | M3 |
 | Supply limit and war weariness | [Limit from cities and population](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/CvGameCoreDLL_Expansion2/CvPlayer.cpp#L17341) | Match. [Rules](SPEC.md#war) | M3 |
@@ -75,7 +75,7 @@ Links point to the 5.5.1 release tag. Unlinked descriptions come from the base g
 | Domination win | Hold [every original capital](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/CvGameCoreDLL_Expansion2/CvGame.cpp#L12028-L12090) | Match. [Rules](SPEC.md#endings) | M7 |
 | Culture win | [Influence over everyone, ideology, content public and a final project](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/CvGameCoreDLL_Expansion2/CvGame.cpp#L9507-L9550) | Match. [Rules](SPEC.md#endings) | M7 |
 | Diplomatic win | [Required votes scale with the world](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/CvGameCoreDLL_Expansion2/CvGame.cpp#L5696-L5780) | **Adapt.** Same idea, simpler formula. [Rules](SPEC.md#winning-the-diplomatic-vote) | M7 |
-| Science win | Launch programme and ship components | Match. [Rules](SPEC.md#endings) | M7 |
+| Science win | Launch program and ship components | Match. [Rules](SPEC.md#endings) | M7 |
 | Score win | Highest score at the turn limit | Match. [Rules](SPEC.md#endings) | M7 |
 
 ## Skipped

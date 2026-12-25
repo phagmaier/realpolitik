@@ -11,7 +11,7 @@ Lead a civilization from its first city to the space age on a generated hex map,
 - The first playable *release* is the full campaign, not a demo, short scenario or early-era game. The owner plays internal builds at every milestone; none of them counts as that release.
 - Standard world of roughly 4,000 hexes. Aim for 300–400 rounds in a contested game. A win takes effect as soon as it is earned, even in an earlier age.
 - Rivals play every system, not just armies. Normal rivals have no hidden advantages. Harder settings may grant declared economic bonuses, never privileged information.
-- Original code, names, text, maps, art, audio, technology graph, civilization abilities and number tables. Matching how a mechanic works is intended; copying its expression or data is not. [Research](research/strategy-games.md#licence-boundary) explains the boundary. Record provenance for contributed assets and historical claims.
+- Original code, names, text, maps, art, audio, technology graph, civilization abilities and number tables. Matching how a mechanic works is intended; copying its expression or data is not. [Research](research/strategy-games.md#license-boundary) explains the boundary. Record provenance for contributed assets and historical claims.
 
 **Delegated decisions.** Everything below, including all numbers, is an agent choice within those constraints. Revise it on evidence, recording the reason, the updated acceptance example and the affected [tasks](TASKS.md). Architecture lives in the [decision records](adr/0001-headless-rust.md) and terms in the [glossary](GLOSSARY.md).
 
@@ -103,7 +103,7 @@ Research is empire-wide. Every city's science feeds one current technology; the 
 
 Culture buys policies at a rising cost. Policies are permanent.
 
-- Three trees are open from the start, favouring a compact capital, broad expansion or conquest. Three more open at six policies or the medieval era: faith, city-states or the arts. Three open at twelve policies or the industrial era: commerce, empire or science. Finishing a tree gives a bonus.
+- Three trees are open from the start, favoring a compact capital, broad expansion or conquest. Three more open at six policies or the medieval era: faith, city-states or the arts. Three open at twelve policies or the industrial era: commerce, empire or science. Finishing a tree gives a bonus.
 - An empire adopts an ideology at the modern era, or earlier after 18 policies or three finished trees. Tenets come in three tiers, and higher tiers need a base of lower ones. Ideologies differ on how to win, not only on yields.
 - Foreign tourism from a rival ideology turns public opinion. Discontent reduces happiness, and an empire in revolt may switch at the cost of tenets and a period of disorder.
 
@@ -153,7 +153,7 @@ Votes come from membership, hosting, allied city-states, wonders, policies, reli
 
 - **Stacking.** One combat unit and one civilian per hex. Ships and embarked units follow the same limit; aircraft sit in cities and carriers.
 - **Movement.** Terrain costs, rivers, roads, zones of control, embarkation and lines of sight. Preview reachable hexes, known threats and expected losses. A surprise obstruction stops movement at the last legal hex, charges only for movement made and reveals nothing beyond sight.
-- **Roles.** Recon, melee, ranged, skirmisher, mounted, siege, armour, naval melee, naval ranged, submarine, carrier, fighter, bomber, missile and nuclear, each with a counter. Units earn experience, choose promotions and upgrade for gold inside friendly borders.
+- **Roles.** Recon, melee, ranged, skirmisher, mounted, siege, armor, naval melee, naval ranged, submarine, carrier, fighter, bomber, missile and nuclear, each with a counter. Units earn experience, choose promotions and upgrade for gold inside friendly borders.
 - **Supply.** Cities and population support a number of units. Each one over the limit slows growth and production everywhere. War weariness lowers the limit in long wars.
 - **Barbarians.** Camps appear in unseen land, raid improvements, steal gold and capture civilians. Clearing one pays gold and pleases nearby city-states.
 
@@ -210,7 +210,7 @@ Check after every accepted order, each settlement and the world step. The first 
 | Path | Condition | Counterplay |
 | --- | --- | --- |
 | Domination | You or your vassals hold every original capital, or no other empire survives. | Defend or liberate a capital; build a coalition. |
-| Science | Complete a launch programme, then build six ship components, deliver them to the capital and launch. Losing the capital loses delivered components. | Out-research, sabotage or take the capital. |
+| Science | Complete a launch program, then build six ship components, deliver them to the capital and launch. Losing the capital loses delivered components. | Out-research, sabotage or take the capital. |
 | Culture | Reach 100% influence over every other living empire, with an ideology, contented public opinion and a completed world-culture project. | Raise lifetime culture, change ideology, embargo or attack. |
 | Diplomatic | Win a world-leader vote with at least the required votes. | Win over allied city-states, or vote for someone else. |
 | Score | Lead at the end of round 500, by the published score formula. | Any |
@@ -237,7 +237,7 @@ If eight city-states have been conquered, the requirement is 28 but allies and h
 
 A native 2D atlas, not a 3D flyover. It must stay readable with this much information on screen.
 
-- **Map.** Pan, zoom, and select by pointer or keyboard. Overlays for yields, resources, borders, religion, tourism, trade, threats and connections. Show ownership and state by symbol or pattern as well as colour.
+- **Map.** Pan, zoom, and select by pointer or keyboard. Overlays for yields, resources, borders, religion, tourism, trade, threats and connections. Show ownership and state by symbol or pattern as well as color.
 - **Screens.** City, technology tree, policies, religion, culture and great works, diplomacy and deals, city-states, trade routes, espionage, congress, military, resources, happiness, victory progress and event log.
 - **Flow.** One button leads to the next unresolved decision, then ends the turn. Alerts jump to their cause. Never require dismissing one dialog per event.
 - **Explanations.** Every number opens its ledger. Every refused action says why. Selecting an isolated city answers what stopped, what still works, who can reopen the route and what could bypass it.
@@ -273,7 +273,7 @@ Targets to demonstrate, **not measured results**. Reference class: x86-64 Linux,
 
 Nothing here blocks the first task.
 
-- **Owner, before any public release:** choose a licence for the project.
+- **Owner, before any public release:** choose a license for the project.
 - **Owner, before hardware sign-off:** name the reference laptop.
 - **Agents:** select and source the eight civilizations; design the technology graph; settle costs against the pacing targets.
 - **Evidence needed from play:** how often games end before the industrial era, how much late-game management remains, and whether closing a pass offers several credible responses.

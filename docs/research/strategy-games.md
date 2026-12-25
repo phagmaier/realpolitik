@@ -8,11 +8,11 @@ This page holds evidence about Vox Populi and what we learned from it. [Parity](
 
 Research snapshot: 2026-12-25. The [project maintainers](https://github.com/VoxPopuliTeam/Vox-Populi#what-is-vox-populi) distinguish the SDK-based Community Patch (core, fixes and AI) from Vox Populi (wider rules changes) and the optional interface. The [installation and feature guide](https://forums.civfanatics.com/threads/what-is-vox-populi-%E2%80%93-how-to-install.528034/) identifies [5.5.1, released December 8](https://github.com/VoxPopuliTeam/Vox-Populi/releases/tag/Release-5.5.1), as stable. Implementation links below refer to that tag, not the moving development branch. Counted data rows and inspected code paths, not live matches. Flags, other mods and base data can change behavior. These are observations, not an attribution of every feature to the mod or evidence for a particular win rate.
 
-## Licence boundary
+## License boundary
 
 We match how systems work. We do not copy how they are written.
 
-- Vox Populi's [licence file](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/License.rtf) applies GPL version 3 and adds that it is "never to be distributed for resale". Its game library builds on the official Civilization V SDK, and it needs the commercial game to run. The base game's code, data, text and art belong to its publisher.
+- Vox Populi's [license file](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/License.rtf) applies GPL version 3 and adds that it is "never to be distributed for resale". Its game library builds on the official Civilization V SDK, and it needs the commercial game to run. The base game's code, data, text and art belong to its publisher.
 - Do not copy code, data tables, names of invented things, descriptions, icons, maps or audio from either. Historical names and facts are free to use, from our own sources.
 - Read source to learn a rule's shape and purpose, then write our rule in the spec and implement from the spec. Set numbers from our [pacing targets](../SPEC.md#pacing) and playtests.
 - This is a working rule for contributors, not legal advice. Get some before selling or widely distributing the game.

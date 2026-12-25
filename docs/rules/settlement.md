@@ -25,7 +25,7 @@ which is 12, 21, 32, 45 and 60 for the first five sizes, 165 at size 10 and 525 
 
 ## Fixture: `first-city`
 
-One empire, one city, no upkeep, no other yields. The city centre gives 3 food, 2 production and 1 gold. The first citizen works a river tile worth 3 food. The second works a hill worth 2 production. The queue holds one storehouse costing 16 production, whose [effect](../adr/0002-content-effects.md) is +2 food in its city.
+One empire, one city, no upkeep, no other yields. The city center gives 3 food, 2 production and 1 gold. The first citizen works a river tile worth 3 food. The second works a hill worth 2 production. The queue holds one storehouse costing 16 production, whose [effect](../adr/0002-content-effects.md) is +2 food in its city.
 
 | Settlement | Food surplus | Food stored | Population after | Production added | Production stored | Gold |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -44,4 +44,4 @@ Also exercise these variants:
 - Inspect the city and preview the next settlement repeatedly. Nothing changes.
 - Empty the queue. Production converts to nothing, and End Turn reports the empty queue as an unresolved decision.
 - Move the only citizen to the hill. The surplus is 3 − 2 = 1 food and production rises to 4.
-- Replace the river tile with a 0-food tile and remove the centre's food. The store never goes below zero and the last citizen survives.
+- Replace the river tile with a 0-food tile and remove the center's food. The store never goes below zero and the last citizen survives.

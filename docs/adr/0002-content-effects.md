@@ -50,6 +50,6 @@ The result is (10 + 3 + 2) × 130% = **19.50**. Multiplying percentages in seque
 
 ## Trade-offs
 
-- **An embedded scripting language** would express anything, but rivals and tooltips could not read it, and replays would depend on script behaviour.
+- **An embedded scripting language** would express anything, but rivals and tooltips could not read it, and replays would depend on script behavior.
 - **Typed fields per content kind**, the approach above, start simple and end with the same mechanic built several times.
 - **This design** costs more before the first building works, and some abilities will need a vocabulary extension first. Evaluate naively at first. Cache only after [measurement](0001-headless-rust.md#replay-is-a-debugging-tool-not-multiplayer-infrastructure) shows a need, and keep the naive path as the test oracle.

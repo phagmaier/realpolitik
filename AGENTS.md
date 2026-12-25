@@ -1,12 +1,12 @@
 # Realpolitik
 
-Original offline historical empire game for Linux, modelled on Civilization V with Vox Populi. One person plays against seven computer rivals. Match the mod's systems, depth and pacing with original content. The signature twist is the network: a city cut off from its capital loses what the empire shares.
+Original offline historical empire game for Linux, modeled on Civilization V with Vox Populi. One person plays against seven computer rivals. Match the mod's systems, depth and pacing with original content. The signature twist is the network: a city cut off from its capital loses what the empire shares.
 
 ## Picking up work
 
 - For implementation read [Pickup](docs/TASKS.md#pickup) first. Take the next unblocked task and read its linked rules, not the whole backlog.
 - The [campaign contract](docs/SPEC.md#campaign-contract) separates owner decisions from delegated design. Only changes to owner decisions need approval.
-- Before designing a system, read its row in [parity](docs/PARITY.md) and the Vox Populi source it links. Write our rule in the spec, then implement from the spec. Never copy the mod's or the base game's code, number tables, text, names or art; the [licence boundary](docs/research/strategy-games.md#licence-boundary) says why.
+- Before designing a system, read its row in [parity](docs/PARITY.md) and the Vox Populi source it links. Write our rule in the spec, then implement from the spec. Never copy the mod's or the base game's code, number tables, text, names or art; the [license boundary](docs/research/strategy-games.md#license-boundary) says why.
 - Use the [glossary](docs/GLOSSARY.md) for terms and the decision records for [architecture](docs/adr/0001-headless-rust.md) and [content effects](docs/adr/0002-content-effects.md).
 - Keep rule changes, observable examples and affected tasks together. Record why a delegated rule changed and what evidence supports it. Do not create scaffolding for later tasks.
 

@@ -18,7 +18,7 @@
 | M1 · First cities | found cities, explore and research against one rival in a window |
 | M2 · Early empire | play the first 100 rounds on a real generated world |
 | M3 · War | fight a rival that fights back sensibly |
-| M4 · Neighbours | trade, negotiate, spread a religion and court city-states |
+| M4 · Neighbors | trade, negotiate, spread a religion and court city-states |
 | M5 · Culture and people | pursue wonders, great people and tourism |
 | M6 · Industry to information | play every era and system to the end of the technology graph |
 | M7 · Endings and balance | win or lose by every path at a chosen difficulty |
@@ -95,7 +95,7 @@ Goal: a rival that moves armies competently on one-unit-per-hex terrain. This is
 - Content: the medieval technologies; ancient to medieval units, about 25 types and 30 promotions.
 - **Owner build 3.** Question: did a rival's army ever surprise you, or ever look foolish?
 
-## M4 — Neighbours (outline)
+## M4 — Neighbors (outline)
 
 Goal: peaceful play is as rich as war. Spec: [foreign affairs](SPEC.md#foreign-affairs), [religion](SPEC.md#religion), [trade](SPEC.md#resources-and-trade).
 
@@ -122,7 +122,7 @@ Goal: a player who never fights has a full game. Spec: [great people](SPEC.md#go
 
 Goal: every era and every remaining system. Spec: [ideology](SPEC.md#policies-and-ideology), [espionage](SPEC.md#espionage), [congress](SPEC.md#world-congress), [vassals](SPEC.md#empires).
 
-- Industrial to information technologies, buildings and units, including railways, air power, carriers, missiles and nuclear weapons with defences.
+- Industrial to information technologies, buildings and units, including railways, air power, carriers, missiles and nuclear weapons with defenses.
 - The three late policy trees, three ideologies with 48 tenets, and public opinion.
 - Monopolies, eight corporations and franchises.
 - Espionage: networks, ten missions, counterspies and diplomats.
