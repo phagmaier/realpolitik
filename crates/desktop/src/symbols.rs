@@ -227,24 +227,32 @@ const BOLD: f32 = 0.2;
 const FINE: f32 = 0.11;
 
 pub(crate) fn draw(painter: &Painter, symbol: Symbol, center: Pos2, radius: f32, color: Color32) {
-    draw_weighted(painter, symbol, center, radius, color, BOLD);
+    painter.extend(bold(symbol, center, radius, color));
 }
 
 pub(crate) fn sketch(painter: &Painter, symbol: Symbol, center: Pos2, radius: f32, color: Color32) {
-    draw_weighted(painter, symbol, center, radius, color, FINE);
+    painter.extend(shapes(symbol, center, radius, color, FINE));
 }
 
-fn draw_weighted(
-    painter: &Painter,
+pub(crate) fn bold(
+    symbol: Symbol,
+    center: Pos2,
+    radius: f32,
+    color: Color32,
+) -> impl Iterator<Item = Shape> {
+    shapes(symbol, center, radius, color, BOLD)
+}
+
+fn shapes(
     symbol: Symbol,
     center: Pos2,
     radius: f32,
     color: Color32,
     weight: f32,
-) {
-    let place = |[x, y]: Point| center + vec2(x, y) * radius;
+) -> impl Iterator<Item = Shape> {
+    let place = move |[x, y]: Point| center + vec2(x, y) * radius;
     let stroke = Stroke::new((radius * weight).max(1.0), color);
-    painter.extend(symbol.iter().map(|mark| match *mark {
+    symbol.iter().map(move |mark| match *mark {
         Line(points) => Shape::line(points.iter().copied().map(place).collect(), stroke),
         Fill(points) => Shape::convex_polygon(
             points.iter().copied().map(place).collect(),
@@ -253,5 +261,5 @@ fn draw_weighted(
         ),
         Disc(at, size) => Shape::circle_filled(place(at), size * radius, color),
         Ring(at, size) => Shape::circle_stroke(place(at), size * radius, stroke),
-    }));
+    })
 }

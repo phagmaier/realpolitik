@@ -51,11 +51,11 @@ pub(crate) fn show(ui: &mut Ui) {
             legend(ui);
             ui.add_space(4.0);
             ui.label("Your cities show citizens, turns to growth, then their work and its turns. – means no growth, ! that food is running out.");
-            ui.label("A solid blue line is your border. A dashed red line is a rival's. A flag marks the end of a long walk.");
-            ui.label("Round marks are your units, filled while they can still act. Red diamonds are rivals.");
-            ui.label("With a city open, a yellow ring marks a citizen you placed. + and − show where one would come and leave.");
+            ui.label("A solid blue line is your border. A dashed red line is a rival's, and small red diamonds dot the land inside it.");
+            ui.label("Round marks are your units, filled while they can still act. Red diamonds are rivals. A flag marks the end of a long walk.");
+            ui.label("With a city open, a yellow square marks a citizen you placed. + and − show where one would come and leave.");
             ui.label("A dotted route or outline crosses land out of sight, where a unit may have to stop early.");
-            ui.label("Hatched land is out of sight, drawn as you last saw it. Blank land is unexplored.");
+            ui.label("Hatched land is out of sight, drawn as you last saw it. Dotted gray land is unexplored.");
         });
     });
 }

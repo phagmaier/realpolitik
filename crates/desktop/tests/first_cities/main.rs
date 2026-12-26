@@ -489,6 +489,7 @@ fn far_walk(table: &mut Table, hands: Hands, to: Hex) -> Vec<Command> {
     table.select(hands, START, WARRIOR);
     let answered = match hands {
         Hands::Pointer => {
+            table.bring_into_view(to);
             let at = table.app().projection().center_of(to);
             table.click_with(PointerButton::Secondary, at);
             table.settle()

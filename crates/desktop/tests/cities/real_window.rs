@@ -8,7 +8,7 @@ use sim::CityView;
 use crate::measure::{Pair, lettering, measure, near, open_both};
 use crate::table::{Hands, Table};
 use crate::window::{Capture, Display, LAPTOP, MONITOR};
-use crate::{banner, center_on, expected_banner, games_every, map_texts};
+use crate::{FARTHEST, banner, center_on, expected_banner, games_every};
 
 const FILLED: Color32 = Color32::from_rgb(0xf4, 0xb9, 0x1f);
 const TRACK: Color32 = Color32::from_rgb(0x15, 0x3b, 0x6e);
@@ -40,10 +40,13 @@ fn banners_and_choices(name: &str, screen: Display) {
         table.key(Key::F9);
         sleep(REPLY_PAUSE);
         let cities = game.world().observe().cities;
+        for _ in 0..FARTHEST {
+            table.key(Key::Minus);
+        }
         center_on(&mut table, cities[0].at);
         measure(&stage, &mut table, &format!("banners-{name}"));
         let capture = stage.capture();
-        let texts = map_texts(&table);
+        let texts = table.map_texts();
         assert!(texts.iter().any(|(text, _)| text == "Phoenicia"));
         measure_texts(&capture, &texts, "banners");
         let mut shown = 0;
@@ -89,7 +92,7 @@ fn measure_texts(capture: &Capture, texts: &[(String, Rect)], what: &str) {
 }
 
 fn measure_growth(capture: &Capture, table: &Table, city: &CityView) {
-    let texts = map_texts(table);
+    let texts = table.map_texts();
     let middle = table.app().projection().center_of(city.at);
     let near_city = |rect: &Rect| rect.center().distance(middle) < 60.0;
     let name = &expected_banner(table, city)[1];

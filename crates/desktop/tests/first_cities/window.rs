@@ -417,6 +417,7 @@ fn key_code(key: Key) -> u32 {
         Key::Num8 => 9,
         Key::Num9 => 10,
         Key::Minus => 12,
+        Key::Equals => 13,
         Key::Tab => 15,
         Key::W => 17,
         Key::E => 18,

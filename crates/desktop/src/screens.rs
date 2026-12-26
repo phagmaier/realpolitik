@@ -10,7 +10,7 @@ mod unit;
 
 use eframe::egui::{
     Align, Area, Button, Frame, Id, Layout, Margin, Order as Layer, Panel, Popup, Rect, RichText,
-    ScrollArea, Stroke, Ui, vec2,
+    ScrollArea, Stroke, Ui, Vec2, pos2, vec2,
 };
 use sim::{Quantity, Resource};
 
@@ -22,6 +22,7 @@ use crate::{symbols, theme, wording};
 const SIDE_WIDTH: f32 = 320.0;
 const TOP_HEIGHT: f32 = 40.0;
 const ALERT_WIDTH: f32 = 290.0;
+const ALERT_MARGIN: f32 = 10.0;
 
 pub(crate) fn top_bar(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
     let frame = Frame::new()
@@ -197,9 +198,19 @@ pub(crate) fn alerts(app: &App, ui: &Ui, area: Rect, actions: &mut Vec<Action>) 
     if app.alerts.is_empty() {
         return;
     }
-    Area::new(Id::unique("alerts"))
+    let id = Id::unique("alerts");
+    let left = area.min + vec2(ALERT_MARGIN, ALERT_MARGIN);
+    let size = ui.ctx().memory(|memory| memory.area_rect(id));
+    let on_the_left = Rect::from_min_size(left, size.map_or(Vec2::ZERO, |rect| rect.size()));
+    let cursor = app.projection().bounds_of(app.cursor);
+    let corner = if on_the_left.intersects(cursor) {
+        pos2(area.right() - ALERT_MARGIN - ALERT_WIDTH, left.y)
+    } else {
+        left
+    };
+    Area::new(id)
         .order(Layer::Middle)
-        .fixed_pos(area.min + vec2(10.0, 10.0))
+        .fixed_pos(corner)
         .show(ui.ctx(), |ui| {
             ui.set_width(ALERT_WIDTH);
             let tallest = area.height() * 0.45;

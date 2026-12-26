@@ -1,6 +1,7 @@
 #[allow(dead_code)]
 #[path = "../first_cities/measure.rs"]
 mod measure;
+mod names;
 mod real_window;
 #[allow(dead_code)]
 #[path = "../first_cities/table.rs"]
@@ -14,15 +15,15 @@ use std::fs;
 
 use desktop::Selection;
 use eframe::egui::{Key, Rect, Vec2, vec2};
+use names::{longest_names, renamed};
 use rivals::{Memory, Turn};
-use serde_json::value::RawValue;
 use serde_json::{Value, json};
 use session::Session;
 use sim::{
     ActorId, CityId, CityView, Content, Hex, Order, Output, Position, Product, ProductKind,
     Quantity, UnitDefinition, UnitId, UnitKind, World, WorldDefinition,
 };
-use table::{Hands, Table, fresh_folder, title};
+use table::{Hands, Table, fresh_folder, overlapping, title};
 
 const RULES: &str = include_str!("../../../../content/rules.json");
 const OPENING: &str = include_str!("../../../../scenarios/rival.json");
@@ -33,17 +34,29 @@ const LAST_ROUND: u32 = 60;
 const PANEL_MARGIN: f32 = 12.0;
 const FARTHEST: usize = 4;
 const ZOOM_LEVELS: usize = 10;
+const ABOVE_THE_YIELDS: f32 = 0.95;
 
 fn opening() -> WorldDefinition {
     let scenario: Value = serde_json::from_str(OPENING).unwrap();
     serde_json::from_value(scenario["world"].clone()).unwrap()
 }
 
+fn roomy_opening() -> WorldDefinition {
+    let mut world = opening();
+    world.map.columns = 60.try_into().unwrap();
+    world.map.rows = 40.try_into().unwrap();
+    world
+}
+
 fn games_every(rounds: u32, copies: &str) -> Vec<Session> {
+    games_in(opening(), rounds, copies)
+}
+
+fn games_in(world: WorldDefinition, rounds: u32, copies: &str) -> Vec<Session> {
     let folder = fresh_folder(copies);
     fs::create_dir_all(&folder).unwrap();
     let path = folder.join("copy.json");
-    let mut game = Session::new(opening(), RULES).unwrap();
+    let mut game = Session::new(world, RULES).unwrap();
     let book = game.world().rulebook().clone();
     let mut memory = Memory::default();
     let mut games = Vec::new();
@@ -257,24 +270,18 @@ fn the_first_choices_of_the_opening_read_as_in_the_worked_example() {
     assert!(table.reads("Settler: Needs four citizens."));
 }
 
-fn map_texts(table: &Table) -> Vec<(String, Rect)> {
-    let buttons = table.buttons();
-    let mut texts = table.painted();
-    texts.retain(|(_, rect)| {
-        let covered = buttons.iter().any(|(_, over)| over.contains_rect(*rect));
-        table.app().projection().area.contains_rect(*rect) && !covered
-    });
-    texts
+fn banner(table: &Table, at: Hex) -> Vec<String> {
+    banner_above(table, at, 1.5)
 }
 
-fn banner(table: &Table, at: Hex) -> Vec<String> {
+fn banner_above(table: &Table, at: Hex, row: f32) -> Vec<String> {
     let place = table.app().projection();
     let middle = place.center_of(at);
     let below = Rect::from_min_max(
         middle - vec2(place.radius * 2.0, 0.0),
-        middle + vec2(place.radius * 2.0, place.radius * 1.5),
+        middle + vec2(place.radius * 2.0, place.radius * row),
     );
-    let mut texts = map_texts(table);
+    let mut texts = table.map_texts();
     texts.retain(|(_, rect)| below.contains(rect.center()));
     texts.into_iter().map(|(text, _)| text).collect()
 }
@@ -319,18 +326,10 @@ fn banners_show_growth_and_the_work_in_hand() {
     assert!(idle > 0, "no city was without work");
 }
 
-fn overlapping(texts: &[(String, Rect)]) -> Option<(&str, &str)> {
-    texts.iter().enumerate().find_map(|(index, (text, rect))| {
-        let mut others = texts[index + 1..].iter();
-        let touched = others.find(|(_, other)| rect.shrink(0.5).intersects(other.shrink(0.5)));
-        touched.map(|(other, _)| (text.as_str(), other.as_str()))
-    })
-}
-
 #[test]
 fn a_banner_says_less_from_far_away_and_never_runs_into_the_yields() {
     let mut table = Table::open(fresh_folder("zooms"), LAPTOP);
-    let games = games_every(40, "zooms-copy");
+    let games = games_in(roomy_opening(), 40, "zooms-copy");
     reopen(&mut table, &games[0]);
     let seen = games[0].world().observe();
     let capital = &seen.cities[0];
@@ -344,17 +343,13 @@ fn a_banner_says_less_from_far_away_and_never_runs_into_the_yields() {
         }
         let mut amounts = Vec::new();
         for level in 0..ZOOM_LEVELS {
-            let texts = map_texts(&table);
-            let shown = banner(&table, capital.at);
+            let texts = table.map_texts();
+            let row = if with_yields { ABOVE_THE_YIELDS } else { 1.5 };
+            let shown = banner_above(&table, capital.at, row);
             let shown = shown.iter().filter(|text| full.contains(text)).count();
             amounts.push(shown);
-            if level >= FARTHEST {
-                assert_eq!(
-                    overlapping(&texts),
-                    None,
-                    "zoom {level}, yields {with_yields}"
-                );
-            }
+            let context = format!("zoom {level}, yields {with_yields}");
+            assert_eq!(overlapping(&texts), None, "{context}");
             for (text, rect) in texts.iter().filter(|(text, _)| short.contains(text)) {
                 assert!(rect.height() >= 14.0, "{text} is {} high", rect.height());
             }
@@ -437,51 +432,6 @@ fn a_foreign_banner_shows_only_the_city_and_whose_it_is() {
     assert_ne!(with.population, without.population);
     assert_ne!(with.queue, without.queue);
     assert_eq!(pictures[0], pictures[1]);
-}
-
-fn longest_names() -> impl Iterator<Item = String> {
-    let rules: Value = serde_json::from_str(RULES).unwrap();
-    let entries = rules["entries"].as_object().unwrap().values();
-    let lists = entries.filter_map(|entry| entry["source"]["civilization"]["cities"].as_array());
-    let mut names: Vec<_> = lists
-        .flatten()
-        .map(|name| name.as_str().unwrap().to_owned())
-        .collect();
-    names.sort_by_key(|name| std::cmp::Reverse(name.len()));
-    names[0].insert_str(0, "New ");
-    names.into_iter()
-}
-
-fn renamed(game: &Session, copy: &str) -> Session {
-    let folder = fresh_folder(copy);
-    fs::create_dir_all(&folder).unwrap();
-    let path = folder.join("copy.json");
-    game.save(&path).unwrap();
-    let text = fs::read_to_string(&path).unwrap();
-    let position = serde_json::to_value(game.world().position()).unwrap();
-    let actors = position["actors"].as_array().unwrap().iter();
-    let cities = actors.flat_map(|actor| actor["empire"]["cities"].as_array().unwrap());
-    let (head, payload) = text.split_once("\"payload\":").unwrap();
-    let mut payload = payload.strip_suffix('}').unwrap().to_owned();
-    let cities: Vec<_> = cities.map(|city| city["name"].as_str().unwrap()).collect();
-    let mut rename = |from: &str, to: &str| {
-        for field in ["name", "foreign_city"] {
-            let named = |name: &str| format!("\"{field}\":\"{name}\"");
-            payload = payload.replace(&named(from), &named(to));
-        }
-    };
-    for (index, name) in cities.iter().enumerate() {
-        rename(name, &format!("city {index}"));
-    }
-    for (index, long) in longest_names().take(cities.len()).enumerate() {
-        rename(&format!("city {index}"), &long);
-    }
-    let payload = RawValue::from_string(payload).unwrap();
-    let (head, _) = head.split_once("\"checksum\":").unwrap();
-    let checksum = sim::fingerprint(&payload);
-    let text = format!("{head}\"checksum\":{checksum},\"payload\":{payload}}}");
-    fs::write(&path, text).unwrap();
-    Session::load(&path, RULES).unwrap()
 }
 
 fn assert_names_fit(table: &Table, names: &BTreeSet<String>, context: &str) {

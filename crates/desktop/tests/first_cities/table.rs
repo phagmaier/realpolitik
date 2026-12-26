@@ -3,7 +3,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use desktop::{App, Command, Desk, Saves, Selection, Settings};
+use eframe::egui::Order as Layer;
 use eframe::egui::accesskit::Role;
+use eframe::egui::epaint::TextShape;
 use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Shape, Vec2};
 use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable, by};
 use egui_kittest::{Harness, Node};
@@ -178,24 +180,63 @@ impl Table {
         node.accesskit_node().description().unwrap_or_default()
     }
 
-    pub fn painted(&self) -> Vec<(String, Rect)> {
-        fn collect(shape: &Shape, clip: Rect, texts: &mut Vec<(String, Rect)>) {
+    pub fn shapes(&self) -> Vec<(Shape, Rect)> {
+        fn collect(shape: &Shape, clip: Rect, found: &mut Vec<(Shape, Rect)>) {
             match shape {
-                Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, clip, texts)),
-                Shape::Text(text) => {
-                    let rect = text.galley.rect.translate(text.pos.to_vec2());
-                    if clip.contains(rect.center()) {
-                        texts.push((text.galley.text().to_owned(), rect));
-                    }
-                }
-                _ => {}
+                Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, clip, found)),
+                Shape::Noop => {}
+                _ => found.push((shape.clone(), clip)),
             }
         }
-        let mut texts = Vec::new();
+        let mut found = Vec::new();
         for shape in &self.harness.output().shapes {
-            collect(&shape.shape, shape.clip_rect, &mut texts);
+            collect(&shape.shape, shape.clip_rect, &mut found);
         }
+        found
+    }
+
+    fn written(&self) -> Vec<(TextShape, Rect)> {
+        let shapes = self.shapes().into_iter();
+        let texts = shapes.filter_map(|(shape, clip)| match shape {
+            Shape::Text(text) => {
+                let rect = text.galley.rect.translate(text.pos.to_vec2());
+                clip.contains(rect.center())
+                    .then(|| (text, rect.intersect(clip)))
+            }
+            _ => None,
+        });
+        texts.collect()
+    }
+
+    pub fn painted(&self) -> Vec<(String, Rect)> {
+        let texts = self.written().into_iter();
         texts
+            .map(|(text, rect)| (text.galley.text().to_owned(), rect))
+            .collect()
+    }
+
+    pub fn smallest_text(&self) -> f32 {
+        let texts = self.written().into_iter();
+        let sizes = texts.flat_map(|(text, _)| {
+            let parts = text.galley.job.sections.iter();
+            let sizes: Vec<_> = parts.map(|part| part.format.font_id.size).collect();
+            sizes
+        });
+        sizes.fold(f32::INFINITY, f32::min)
+    }
+
+    pub fn map_texts(&self) -> Vec<(String, Rect)> {
+        let buttons = self.buttons();
+        let area = self.app().projection().area;
+        let mut texts = self.written();
+        texts.retain(|(text, rect)| {
+            let covered = buttons.iter().any(|(_, over)| over.contains_rect(*rect));
+            area.contains_rect(*rect) && rect.width() > text.galley.rect.width() - 0.1 && !covered
+        });
+        let texts = texts.into_iter();
+        texts
+            .map(|(text, rect)| (text.galley.text().to_owned(), rect))
+            .collect()
     }
 
     pub fn painted_in(&self, area: Rect) -> Vec<String> {
@@ -267,13 +308,13 @@ impl Table {
         }
     }
 
-    fn bring_into_view(&mut self, hex: Hex) {
+    pub fn bring_into_view(&mut self, hex: Hex) {
         for _ in 0..8 {
             let place = self.app().projection();
-            let open = place.area.shrink(place.radius);
-            let open = Rect::from_min_max(open.min + Vec2::new(290.0, 0.0), open.max);
+            let open = place.area.shrink(place.radius / 2.0);
             let at = place.center_of(hex);
-            if open.contains(at) {
+            let on_top = self.harness.ctx.layer_id_at(at);
+            if open.contains(at) && on_top.is_some_and(|layer| layer.order == Layer::Background) {
                 return;
             }
             let reach = open.size() * 0.45;
@@ -476,6 +517,14 @@ impl Table {
             None => self.button("No research chosen"),
         }
     }
+}
+
+pub fn overlapping(texts: &[(String, Rect)]) -> Option<(&str, &str)> {
+    texts.iter().enumerate().find_map(|(index, (text, rect))| {
+        let mut others = texts[index + 1..].iter();
+        let touched = others.find(|(_, other)| rect.shrink(0.5).intersects(other.shrink(0.5)));
+        touched.map(|(other, _)| (text.as_str(), other.as_str()))
+    })
 }
 
 pub fn title(id: &str) -> String {

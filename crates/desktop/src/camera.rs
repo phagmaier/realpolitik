@@ -3,24 +3,31 @@ use sim::{Hex, MapSize};
 
 const WIDTH: f32 = 1.732_050_8;
 const ROW_STEP: f32 = 1.5;
+const USUAL: f32 = 36.0;
 const SMALLEST: f32 = 18.0;
 const LARGEST: f32 = 80.0;
 const COMFORTABLE_MARGIN: f32 = 2.0;
+const HEXES_PAST_THE_EDGE: f32 = 2.0;
 
 pub(crate) const SIDES: usize = 6;
-pub(crate) const EAST: usize = 0;
-pub(crate) const WEST: usize = 3;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Camera {
     center: Vec2,
-    radius: f32,
+    radius: Option<f32>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Sheet {
+    pub(crate) area: Rect,
+    pub(crate) size: MapSize,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct Projection {
     pub area: Rect,
     pub radius: f32,
+    pub(crate) land: Rect,
     center: Vec2,
 }
 
@@ -49,62 +56,131 @@ pub(crate) fn neighbor(hex: Hex, side: usize, size: MapSize) -> Option<Hex> {
     size.contains(hex).then_some(hex)
 }
 
+impl Sheet {
+    fn land(&self) -> Rect {
+        let last = plane(Hex {
+            column: self.size.columns.get() - 1,
+            row: self.size.rows.get() - 1,
+        });
+        let shifted = if self.size.rows.get() > 1 { 1.0 } else { 0.5 };
+        let right = WIDTH * (f32::from(self.size.columns.get() - 1) + shifted);
+        Rect::from_min_max(pos2(-WIDTH / 2.0, -1.0), pos2(right, last.y + 1.0))
+    }
+
+    fn room(&self) -> Rect {
+        let past = vec2(WIDTH, ROW_STEP) * HEXES_PAST_THE_EDGE;
+        self.land().expand2(past)
+    }
+
+    fn radius_filling(&self, land: Rect) -> f32 {
+        (self.area.size() / land.size()).max_elem()
+    }
+
+    fn smallest(&self) -> f32 {
+        self.radius_filling(self.room()).max(SMALLEST)
+    }
+
+    fn limited(&self, radius: f32) -> f32 {
+        let smallest = self.smallest();
+        radius.clamp(smallest, smallest.max(LARGEST))
+    }
+
+    fn opening(&self) -> f32 {
+        self.limited(self.radius_filling(self.land()).max(USUAL))
+    }
+
+    fn kept_within(&self, land: Rect, center: Vec2, radius: f32) -> Vec2 {
+        let half = self.area.size() / 2.0 / radius;
+        let along = |center: f32, low: f32, high: f32| {
+            if low < high {
+                center.clamp(low, high)
+            } else {
+                (low + high) / 2.0
+            }
+        };
+        vec2(
+            along(center.x, land.left() + half.x, land.right() - half.x),
+            along(center.y, land.top() + half.y, land.bottom() - half.y),
+        )
+    }
+}
+
 impl Camera {
-    pub fn at(hex: Hex) -> Self {
+    pub(crate) fn at(hex: Hex) -> Self {
         Self {
             center: plane(hex),
-            radius: 36.0,
+            radius: None,
         }
     }
 
-    pub fn project(&self, area: Rect) -> Projection {
+    pub(crate) fn project(&self, sheet: &Sheet) -> Projection {
+        let (radius, within) = match self.radius {
+            Some(radius) => (sheet.limited(radius), sheet.room()),
+            None => (sheet.opening(), sheet.land()),
+        };
+        let center = sheet.kept_within(within, self.center, radius);
+        let on_screen = |at: Pos2| sheet.area.center() + (at.to_vec2() - center) * radius;
+        let land = sheet.land();
         Projection {
-            area,
-            radius: self.radius,
-            center: self.center,
+            area: sheet.area,
+            radius,
+            land: Rect::from_min_max(on_screen(land.min), on_screen(land.max)),
+            center,
         }
     }
 
-    pub(crate) fn pan(&mut self, points: Vec2, size: MapSize) {
-        self.center -= points / self.radius;
-        let far = plane(Hex {
-            column: size.columns.get() - 1,
-            row: size.rows.get() - 1,
-        });
-        self.center = self.center.clamp(Vec2::ZERO, far);
+    fn settle(&mut self, sheet: &Sheet, land: Rect, center: Vec2, radius: f32) {
+        self.center = sheet.kept_within(land, center, radius);
+        self.radius = Some(radius);
     }
 
-    pub(crate) fn zoom(&mut self, factor: f32, fixed: Pos2, area: Rect) {
-        let offset = fixed - area.center();
-        let anchor = self.center + offset / self.radius;
-        self.radius = (self.radius * factor).clamp(SMALLEST, LARGEST);
-        self.center = anchor - offset / self.radius;
+    pub(crate) fn pan(&mut self, points: Vec2, sheet: &Sheet) {
+        let Projection { center, radius, .. } = self.project(sheet);
+        self.settle(sheet, sheet.room(), center - points / radius, radius);
     }
 
-    pub(crate) fn look_at(&mut self, hex: Hex) {
-        self.center = plane(hex);
+    pub(crate) fn zoom(&mut self, factor: f32, fixed: Pos2, sheet: &Sheet) {
+        let before = self.project(sheet);
+        let offset = fixed - sheet.area.center();
+        let anchor = before.center + offset / before.radius;
+        let radius = sheet.limited(before.radius * factor);
+        self.settle(sheet, sheet.room(), anchor - offset / radius, radius);
     }
 
-    pub(crate) fn reveal(&mut self, hex: Hex, area: Rect) {
-        let margin = self.radius * COMFORTABLE_MARGIN;
-        if !area
-            .shrink(margin)
-            .contains(self.project(area).center_of(hex))
-        {
-            self.look_at(hex);
+    pub(crate) fn look_at(&mut self, hex: Hex, sheet: &Sheet) {
+        let radius = self.project(sheet).radius;
+        self.settle(sheet, sheet.land(), plane(hex), radius);
+    }
+
+    pub(crate) fn reveal(&mut self, hex: Hex, sheet: &Sheet) {
+        let place = self.project(sheet);
+        if !place.comfortable().contains(place.center_of(hex)) {
+            self.look_at(hex, sheet);
         }
     }
 
-    pub(crate) fn follow(&mut self, hex: Hex, area: Rect) {
-        let comfortable = area.shrink(self.radius * COMFORTABLE_MARGIN);
-        let at = self.project(area).center_of(hex);
-        self.center += (at - comfortable.clamp(at)) / self.radius;
+    pub(crate) fn follow(&mut self, hex: Hex, sheet: &Sheet) {
+        let place = self.project(sheet);
+        let at = place.center_of(hex);
+        self.pan(place.comfortable().clamp(at) - at, sheet);
     }
 }
 
 impl Projection {
+    fn comfortable(&self) -> Rect {
+        self.area.shrink(self.radius * COMFORTABLE_MARGIN)
+    }
+
+    pub(crate) fn width(&self) -> f32 {
+        WIDTH * self.radius
+    }
+
     pub fn center_of(&self, hex: Hex) -> Pos2 {
         self.area.center() + (plane(hex) - self.center) * self.radius
+    }
+
+    pub(crate) fn bounds_of(&self, hex: Hex) -> Rect {
+        Rect::from_points(&self.corners(hex))
     }
 
     pub fn corners(&self, hex: Hex) -> [Pos2; SIDES] {

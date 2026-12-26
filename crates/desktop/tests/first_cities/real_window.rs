@@ -280,7 +280,11 @@ fn tour(stage: &Stage, table: &mut Table) {
     table.select(Hands::Keyboard, at, Selection::Unit(warrior.id));
     assert!(table.has_button("Stop walking"));
     table.point(Hands::Keyboard, far);
-    table.point(Hands::Keyboard, Hex { column: 1, ..far });
+    let away = Hex { column: 3, ..far };
+    table.point(Hands::Keyboard, away);
+    wait_for("the window to mark the cursor", || {
+        (cursor_marks(&stage.capture(), table, away) >= 4).then_some(())
+    });
     measure(stage, table, "walk");
     measure_flag(&stage.capture(), table, far);
 }

@@ -14,7 +14,7 @@ use sim::{
 
 use crate::alerts::{self, Alert};
 use crate::atlas::{self, Scene};
-use crate::camera::{Camera, Projection};
+use crate::camera::{Camera, Projection, Sheet};
 use crate::citizens::Change;
 use crate::decisions::{self, Place};
 use crate::desk::{Command, Desk, Link, Outcome, Reply, View};
@@ -229,7 +229,14 @@ impl App {
     }
 
     pub fn projection(&self) -> Projection {
-        self.camera.project(self.map_area)
+        self.camera.project(&self.sheet())
+    }
+
+    fn sheet(&self) -> Sheet {
+        Sheet {
+            area: self.map_area,
+            size: self.view.observation.map.size,
+        }
     }
 
     pub fn is_waiting(&self) -> bool {
@@ -379,7 +386,11 @@ impl App {
                 self.screen = Screen::Map;
                 self.selection = Selection::Nothing;
                 self.cursor = home(&self.view);
-                self.camera.look_at(self.cursor);
+                if before.observation.map.size == self.view.observation.map.size {
+                    self.camera.look_at(self.cursor, &self.sheet());
+                } else {
+                    self.camera = Camera::at(self.cursor);
+                }
                 self.say(format!("Loaded {}.", saves::label(&path)));
             }
             Outcome::Failed(problem) => self.say(problem),
@@ -562,7 +573,7 @@ impl App {
         self.select(selection);
         if let Some(at) = at {
             self.cursor = at;
-            self.camera.reveal(at, self.map_area);
+            self.camera.reveal(at, &self.sheet());
         }
     }
 
@@ -575,7 +586,7 @@ impl App {
         {
             self.cursor = Hex { column, row };
             self.hover = None;
-            self.camera.follow(self.cursor, self.map_area);
+            self.camera.follow(self.cursor, &self.sheet());
         }
     }
 
@@ -840,14 +851,11 @@ impl App {
                 let full = ctx.input(|input| input.viewport().fullscreen == Some(true));
                 ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!full));
             }
-            Action::Center => self.camera.look_at(self.cursor),
-            Action::Pan(points) => self.camera.pan(points, self.view.observation.map.size),
+            Action::Center => self.camera.look_at(self.cursor, &self.sheet()),
+            Action::Pan(points) => self.camera.pan(points, &self.sheet()),
             Action::Zoom(factor) => {
-                self.camera.zoom(
-                    factor,
-                    self.projection().center_of(self.cursor),
-                    self.map_area,
-                );
+                let at = self.projection().center_of(self.cursor);
+                self.camera.zoom(factor, at, &self.sheet());
             }
         }
     }
@@ -980,8 +988,7 @@ impl App {
             self.dragged_from = pressed;
         }
         if let (Some(from), Some(to)) = (self.dragged_from, now) {
-            let size = self.view.observation.map.size;
-            self.camera.pan(to - from, size);
+            self.camera.pan(to - from, &self.sheet());
             self.dragged_from = response.dragged().then_some(to);
         }
     }
@@ -990,7 +997,7 @@ impl App {
         let size = self.view.observation.map.size;
         self.drag(ui, response);
         if let Some(at) = response.hover_pos() {
-            let area = self.map_area;
+            let sheet = self.sheet();
             let wheel = ui.input(|input| {
                 let deltas = input.events.iter().filter_map(|event| match event {
                     Input::MouseWheel {
@@ -1005,15 +1012,15 @@ impl App {
             });
             for (unit, delta) in wheel {
                 match unit {
-                    MouseWheelUnit::Point => self.camera.pan(delta, size),
+                    MouseWheelUnit::Point => self.camera.pan(delta, &sheet),
                     MouseWheelUnit::Line | MouseWheelUnit::Page => {
-                        self.camera.zoom(ZOOM_STEP.powf(delta.y), at, area);
+                        self.camera.zoom(ZOOM_STEP.powf(delta.y), at, &sheet);
                     }
                 }
             }
             let pinch = ui.input(egui::InputState::zoom_delta);
             if pinch != 1.0 {
-                self.camera.zoom(pinch, at, area);
+                self.camera.zoom(pinch, at, &sheet);
             }
         }
         let projection = self.projection();

@@ -101,6 +101,7 @@ fn a_second_press_always_goes_to_the_unit_that_was_shown() {
             for by_pointer in [true, false] {
                 let mut table = at_sixty_frames("second-press");
                 table.select(Hands::Keyboard, START, WARRIOR);
+                table.bring_into_view(FAR);
                 let far = table.app().projection().center_of(FAR);
                 table.harness.event(Event::PointerMoved(far));
                 table.harness.step();
@@ -317,6 +318,7 @@ fn a_unit_with_moves_left_or_a_canceled_order_keeps_the_selection() {
     assert_eq!(table.app().selection(), WARRIOR);
     assert!(table.app().view().unit(UnitId(2)).unwrap().movement > 0);
 
+    table.bring_into_view(FAR);
     let far = table.app().projection().center_of(FAR);
     table.harness.event(Event::PointerMoved(far));
     right_click(&table, far);

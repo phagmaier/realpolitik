@@ -16,7 +16,7 @@ mod theme;
 mod wording;
 
 pub use app::{App, Selection};
-pub use camera::{Camera, Projection};
+pub use camera::Projection;
 pub use desk::{Command, Desk, View};
 pub use saves::Saves;
 pub use settings::Settings;

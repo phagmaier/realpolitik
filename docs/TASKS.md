@@ -4,12 +4,11 @@
 
 ## Pickup
 
-- **Next: RP-045.** RP-046, RP-018, RP-019, RP-024 and RP-031 depend on nothing and can go ahead at any time. IDs name tasks; the order on this page is the order of work.
-- **Last done: RP-044** on 2026-12-26. Empires are Egypt and Phoenicia, and their cities have [sourced historical names](research/civilizations.md) that never repeat in a game. [Evidence](evidence/rp-044.md). All lab, desktop, session, simulation and rival checks, Clippy and formatting passed.
-- **Still valid:** the [real-window evidence](evidence/rp-044.md#real-window), until `content/`, `crates/*/src`, the opening scenario, the fonts or the locked shell change.
-- **Out of date:** the RP-016 turn [timings](evidence/rp-016.md), last [rerun for RP-017](evidence/rp-017.md#reruns). RP-039 changed `crates/session`, path searches in `crates/sim` and the map drawing, and the laptop was on battery, so they were not repeated. Rivals follow the same rules as before. RP-018 needs a fresh baseline anyway; take it on AC power before changing anything. Frame times were [measured again](evidence/rp-044.md#real-window) for RP-044 and still hold.
+- **Next: RP-046.** RP-018, RP-019 and RP-024 depend on nothing and can go ahead at any time, and so can RP-031. IDs name tasks; the order on this page is the order of work.
+- **Last done: RP-045** on 2026-12-26. The map fills the view, shows less from further away, tints territory and draws unexplored land as its own kind. [Evidence](evidence/rp-045.md). All desktop checks, Clippy and formatting passed. Only `crates/desktop` changed, so the lab, simulation, session and rival checks were not repeated.
+- **Still valid:** the [real-window evidence](evidence/rp-045.md#real-window), until `content/`, `crates/*/src`, the opening scenario, the fonts or the locked shell change.
+- **Out of date:** the RP-016 turn [timings](evidence/rp-016.md), last [rerun for RP-017](evidence/rp-017.md#reruns). RP-039 changed `crates/session`, path searches in `crates/sim` and the map drawing, and the laptop was on battery, so they were not repeated. Rivals follow the same rules as before. RP-018 needs a fresh baseline anyway; take it on AC power before changing anything. Frame times were [measured again](evidence/rp-045.md#real-window) for RP-045 and still hold.
 - **Owner build 1 is answered.** The [record](evidence/owner-build-1.md) traces every point to a task. Turn rhythm, city management and the map are the owner's high priorities; the atlas stays, but the world in it should come alive. The owner noticed nothing wrong.
-- **Known limit from RP-016:** zoomed all the way out with yields shown, the figures of neighboring hexes [run into each other](evidence/rp-016.md#limits). The owner wants it fixed; RP-045 does.
 - **Known limit from RP-014:** a wider probe of seeds 200 to 299 passed the same checks except seed 206. There the other seat held 20 cities, and the rival stopped at two: its settler spent rounds 77 to 99 walking to better sites that proved taken, and never tried the one poor hill still open. Judge this with the rival's later strategy work, not by tuning to one seed.
 - **Known limit from RP-041:** a computer rival's scout does not [remember units that blocked it](evidence/rp-041.md#why-a-scout-remembers-rivals), so one unit parked in a pass can keep it walking to and fro. The player's scouts do remember. Give rivals the same memory with their later strategy work, not before RP-018, which has to show that their decisions stay the same.
 - **Saves are format 5.** Older saves are refused. RP-019 and RP-046 each change what a save holds; each takes the next number.
@@ -49,10 +48,6 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
 
 ### What build 1 asked for
 
-- [ ] **RP-045 — Read the map at every zoom.** No dependency. [Camera and zoom](SPEC.md#interface).
-  - Stop the camera from showing mostly blank paper, choose what to draw at each zoom, and tint territory. Make unexplored land look unexplored rather than missing, and tell it apart from land out of sight. The yellow ring around a placed citizen [touches the yields above it](evidence/rp-042.md#limits); keep them apart.
-  - Check `cargo test -p desktop --test map`: from every hex and at five zooms, no text touches another or falls below 13 points, and the view never passes the spec's edge. Own, foreign and unclaimed land differ in a grayscale capture. Then rerun `full_size`, because this redraws the map.
-
 - [ ] **RP-046 — Notice what changed.** No dependency. [Motion and log](SPEC.md#interface).
   - Move units along their path, mark each event in the spec's list where it happened, and name what a discovery unlocked. Keep every alert in a log by round. Add the motion setting to the settings screen.
   - Decide whether a new turn should open on its first decision. Asking for it is [25 of the 462 presses](evidence/rp-040.md#what-still-repeats) in a scripted 60 rounds, but going there at once would hide what changed.
@@ -87,7 +82,7 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
   - Workers lay roads hex by hex, beside any improvement, and roads speed movement. Derive links again only when a road, city, junction or border changes. Rivals value a road by what the joined city gains. Replace the stand-in roads in the scale world with real ones.
   - Check `cargo test -p lab --test roads`: a hex map of the closed pass, with its own table, goes through the same four steps. After each of 500 random changes the links match a full derivation. A foreign road built out of sight changes no preview and no rival decision. Across the 20 seeds, rivals connect every city that land allows.
 
-- [ ] **RP-023 — Show what a closed pass costs.** Depends on RP-022 and RP-045. [Interface](SPEC.md#interface).
+- [ ] **RP-023 — Show what a closed pass costs.** Depends on RP-022. [Interface](SPEC.md#interface).
   - Draw roads and a connections overlay, and preview opening or closing a link. Selecting an isolated city says what stopped, what still works, who can reopen the route and what could bypass it, from the player's observation alone.
   - Check `cargo test -p desktop --test network` by pointer and by keyboard: the hex map of the closed pass gives the lab's numbers at each step, and an unseen road is never mentioned. Measure the new labels in a real window.
 
@@ -105,15 +100,15 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
   - Open on a setup screen with an optional seed, in place of the fixed opening. City-states are seats that hold one city and develop it; they do not deal until M4. Name all eight empires and all 16 city-states, so that no two seats [share a civilization](SPEC.md#round-order).
   - Check `cargo test -p lab --test campaign`: on five seeds, eight computer empires and 16 city-states play 100 rounds without a refused order, a stall or an empty queue, and a resumed game matches. In the window, start by pointer and by keyboard; a failed setup leaves the current game alone. Record the turn wait at round 100, the first on a real world.
 
-- [ ] **RP-047 — Find your way around a large world.** Depends on RP-026 and RP-045. [Minimap](SPEC.md#interface).
+- [ ] **RP-047 — Find your way around a large world.** Depends on RP-026. [Minimap](SPEC.md#interface).
   - Show known land, borders and the part in view, and jump there by pointer or keyboard.
   - Check `map`: a jump lands on the chosen hex anywhere on an 80 × 52 world, and unexplored land gives nothing away, not even its shape. Then rerun `full_size` with the minimap open.
 
-- [ ] **RP-048 — Weigh a city site.** Depends on RP-022, RP-026 and RP-045. [City sites](SPEC.md#interface).
+- [ ] **RP-048 — Weigh a city site.** Depends on RP-022 and RP-026. [City sites](SPEC.md#interface).
   - Mark possible sites while a settler is selected, with the reasons for and against: known yields and resources, spacing, what a road could join, and what is still unknown. The rivals' site score is a starting point, but show the reasons rather than a bare score.
   - Check `cargo test -p desktop --test sites`: every reason agrees with what founding there then gives. Two worlds that differ only out of sight mark the same sites, and advice never uses the refusal of a hidden neighbor.
 
-- [ ] **RP-049 — Bring the land to life.** Depends on RP-022, RP-025 and RP-045. [Atlas style](SPEC.md#interface).
+- [ ] **RP-049 — Bring the land to life.** Depends on RP-022 and RP-025. [Atlas style](SPEC.md#interface).
   - Draw land that joins up: varied woods and hills, coasts, roads, improvements in the landscape, cities that grow with their population, and better unexplored land. Begin with two or three rendered samples and let the owner choose. Final art stays in M8.
   - Check `map` again: every kind of land, improvement and city size can be told apart in grayscale, labels keep their contrast on all of them, and drawing takes nothing from the game's random numbers. Then rerun `full_size`.
 
