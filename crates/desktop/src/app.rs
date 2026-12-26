@@ -9,7 +9,7 @@ use eframe::egui::{
 };
 use session::{Committed, Instruction, Standing};
 use sim::{
-    CityId, CityView, Event, Hex, Improvement, Journeys, Order, Refusal, Resource, Unit, UnitId,
+    CityId, CityView, Event, Hex, Improvement, Journeys, Order, Refusal, Unit, UnitId, Yield,
 };
 
 use crate::alerts::{Alert, Log};
@@ -81,7 +81,7 @@ pub(crate) enum Action {
     Load(PathBuf),
     QuickSave,
     QuickLoad,
-    Explain(Resource),
+    Explain(Yield),
     Choose(Choices),
     ToggleYields,
     ToggleFullscreen,
@@ -135,7 +135,7 @@ pub struct App {
     pub(crate) saves: Saves,
     pub(crate) settings: Settings,
     pub(crate) save_name: String,
-    pub(crate) explained: Option<Resource>,
+    pub(crate) explained: Option<Yield>,
     pub(crate) show_yields: bool,
     pub(crate) cursor: Hex,
     pub(crate) hover: Option<Hex>,
@@ -881,8 +881,8 @@ impl App {
             Action::Load(path) => self.file(Some(path), Command::Load),
             Action::QuickSave => self.file(self.saves.quick(), Command::Save),
             Action::QuickLoad => self.file(self.saves.quick(), Command::Load),
-            Action::Explain(resource) => {
-                self.explained = (self.explained != Some(resource)).then_some(resource);
+            Action::Explain(kind) => {
+                self.explained = (self.explained != Some(kind)).then_some(kind);
             }
             Action::Choose(choices) => {
                 if choices.motion != self.settings.choices().motion {

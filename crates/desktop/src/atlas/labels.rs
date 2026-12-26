@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use eframe::egui::{Color32, FontId, Galley, Pos2, Rect, Shape, Vec2, pos2, vec2};
-use sim::{CityView, Hex, Resource, Yields};
+use sim::{CityView, Hex, Yield, Yields};
 
 use super::{Atlas, FEATURE_ROW, MIDDLE_ROW, ROW_BELOW, UNIT_ROW, UNIT_SIZE};
 use crate::banners::{Banner, Details, Facts, Work};
@@ -22,13 +22,13 @@ const PIP_GAP: f32 = 1.5;
 const GROWTH_BAR: f32 = 3.0;
 const GAP: f32 = 1.0;
 
-pub(crate) fn yield_groups(yields: Yields) -> impl Iterator<Item = (Resource, u32)> {
+pub(crate) fn yield_groups(yields: Yields) -> impl Iterator<Item = (Yield, u32)> {
     [
-        (Resource::Food, yields.food),
-        (Resource::Production, yields.production),
-        (Resource::Gold, yields.gold),
-        (Resource::Science, yields.science),
-        (Resource::Culture, yields.culture),
+        (Yield::Food, yields.food),
+        (Yield::Production, yields.production),
+        (Yield::Gold, yields.gold),
+        (Yield::Science, yields.science),
+        (Yield::Culture, yields.culture),
     ]
     .into_iter()
     .filter(|&(_, count)| count > 0)
@@ -112,7 +112,7 @@ impl Atlas<'_> {
         Some(figures.flatten().unwrap_or_else(|| self.pips(hex, &groups)))
     }
 
-    fn figures(&self, hex: Hex, groups: &[(Resource, u32)]) -> Option<Label> {
+    fn figures(&self, hex: Hex, groups: &[(Yield, u32)]) -> Option<Label> {
         let size = self.text_size(LARGEST_TEXT);
         let font = theme::bold(size);
         let symbol = size * 0.72;
@@ -132,17 +132,17 @@ impl Atlas<'_> {
         let mut label = Label::default();
         label.bounds.push(whole);
         let mut left = whole.left();
-        for (count, &(resource, _)) in counts.into_iter().zip(groups) {
+        for (count, &(kind, _)) in counts.into_iter().zip(groups) {
             let end = left + count.size().x;
             label.write(pos2(left, whole.top()), count, theme::INK);
             let at = pos2(end + symbol / 2.0, middle.y);
-            label.mark(symbols::of_resource(resource), at, symbol / 2.0, theme::INK);
+            label.mark(symbols::of_yield(kind), at, symbol / 2.0, theme::INK);
             left = end + symbol + gap;
         }
         Some(label)
     }
 
-    fn pips(&self, hex: Hex, groups: &[(Resource, u32)]) -> Label {
+    fn pips(&self, hex: Hex, groups: &[(Yield, u32)]) -> Label {
         let width = self.place.width() - 2.0 * GAP;
         let largest = (self.place.radius * 0.3).clamp(SMALLEST_PIP, LARGEST_PIP);
         let size = (width / groups.len() as f32 - PIP_GAP).clamp(SMALLEST_PIP, largest);
@@ -154,9 +154,9 @@ impl Atlas<'_> {
         let mut label = Label::default();
         for (row, groups) in rows.enumerate() {
             let left = middle.x - step * (groups.len() as f32 - 1.0) / 2.0;
-            for (column, &(resource, _)) in groups.iter().enumerate() {
+            for (column, &(kind, _)) in groups.iter().enumerate() {
                 let at = pos2(left + step * column as f32, top + step * row as f32);
-                let symbol = symbols::of_resource(resource);
+                let symbol = symbols::of_yield(kind);
                 label.mark(symbol, at, size / 2.0, theme::INK);
                 label
                     .bounds

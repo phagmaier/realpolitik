@@ -51,11 +51,11 @@ fn losing_the_workshop_removes_only_its_flat_contribution() {
     assert_eq!(
         json!(ledger.lines),
         json!([
-            {"source":"worked_tiles", "resource":"production", "amount":{"flat":10}},
-            {"source":"golden_age", "resource":"production", "amount":{"percent":20}},
-            {"source":"guild_charter", "resource":"production", "amount":{"percent":10}},
-            {"source":"metal_casting", "resource":"production", "amount":{"flat":2}},
-            {"source":"workshop", "resource":"production", "amount":{"flat":3}}
+            {"source":"worked_tiles", "yield":"production", "amount":{"flat":10}},
+            {"source":"golden_age", "yield":"production", "amount":{"percent":20}},
+            {"source":"guild_charter", "yield":"production", "amount":{"percent":10}},
+            {"source":"metal_casting", "yield":"production", "amount":{"flat":2}},
+            {"source":"workshop", "yield":"production", "amount":{"flat":3}}
         ])
     );
     let tiles = [(

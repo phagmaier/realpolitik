@@ -1,5 +1,5 @@
 use eframe::egui::{Frame, Grid, Margin, ScrollArea, TextStyle, TextWrapMode, Ui, WidgetText};
-use sim::{Resource, Rulebook, Terrain, UnitKind};
+use sim::{Rulebook, Terrain, UnitKind, Yield};
 
 use super::parts;
 use crate::symbols::{self, Symbol};
@@ -78,11 +78,11 @@ fn legend(book: &Rulebook, ui: &mut Ui) {
         UnitKind::Worker,
     ];
     let yields = [
-        Resource::Food,
-        Resource::Production,
-        Resource::Gold,
-        Resource::Science,
-        Resource::Culture,
+        Yield::Food,
+        Yield::Production,
+        Yield::Gold,
+        Yield::Science,
+        Yield::Culture,
     ];
     entries(
         ui,
@@ -97,8 +97,8 @@ fn legend(book: &Rulebook, ui: &mut Ui) {
     entries(
         ui,
         yields.map(|kind| {
-            let name = wording::capitalized(wording::resource(kind));
-            (symbols::of_resource(kind), name)
+            let name = wording::capitalized(wording::yield_name(kind));
+            (symbols::of_yield(kind), name)
         }),
     );
 }

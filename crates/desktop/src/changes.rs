@@ -1,14 +1,14 @@
-use sim::{CityView, Output, Prospect, Quantity, Resource, UnitKind};
+use sim::{CityView, Output, Prospect, Quantity, UnitKind, Yield};
 
 use crate::symbols::{self, Symbol};
 use crate::wording;
 
-pub(crate) const RESOURCES: [Resource; 5] = [
-    Resource::Food,
-    Resource::Production,
-    Resource::Gold,
-    Resource::Science,
-    Resource::Culture,
+pub(crate) const YIELDS: [Yield; 5] = [
+    Yield::Food,
+    Yield::Production,
+    Yield::Gold,
+    Yield::Science,
+    Yield::Culture,
 ];
 
 pub(crate) struct Figure {
@@ -23,34 +23,34 @@ impl Figure {
     }
 }
 
-pub(crate) fn output_of(output: &Output, resource: Resource) -> Quantity {
-    match resource {
-        Resource::Food => output.food,
-        Resource::Production => output.production,
-        Resource::Gold => output.gold,
-        Resource::Science => output.science,
-        Resource::Culture => output.culture,
+pub(crate) fn output_of(output: &Output, kind: Yield) -> Quantity {
+    match kind {
+        Yield::Food => output.food,
+        Yield::Production => output.production,
+        Yield::Gold => output.gold,
+        Yield::Science => output.science,
+        Yield::Culture => output.culture,
     }
 }
 
-fn left_over(city: &CityView, resource: Resource) -> Quantity {
-    match resource {
-        Resource::Food => city.food_surplus,
-        _ => output_of(&city.output, resource),
+fn left_over(city: &CityView, kind: Yield) -> Quantity {
+    match kind {
+        Yield::Food => city.food_surplus,
+        _ => output_of(&city.output, kind),
     }
 }
 
 pub(crate) fn yields(before: &CityView, after: &CityView) -> Vec<Figure> {
-    let changes = RESOURCES.into_iter().map(|resource| {
-        let change = left_over(after, resource) - left_over(before, resource);
-        (resource, change)
+    let changes = YIELDS.into_iter().map(|kind| {
+        let change = left_over(after, kind) - left_over(before, kind);
+        (kind, change)
     });
     changes
         .filter(|&(_, change)| change != Quantity::default())
-        .map(|(resource, change)| Figure {
+        .map(|(kind, change)| Figure {
             amount: wording::signed(change),
-            symbol: symbols::of_resource(resource),
-            name: wording::resource(resource),
+            symbol: symbols::of_yield(kind),
+            name: wording::yield_name(kind),
         })
         .collect()
 }

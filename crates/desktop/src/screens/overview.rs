@@ -61,9 +61,9 @@ pub(super) fn hex(app: &App, ui: &mut Ui) {
             ui.label(theme::quiet(position(at)));
         });
         ui.horizontal(|ui| {
-            for (resource, count) in yield_groups(seen.tile.yields) {
-                parts::icon(ui, symbols::of_resource(resource), 7.0, theme::INK);
-                ui.label(format!("{count} {}", wording::resource(resource)));
+            for (kind, count) in yield_groups(seen.tile.yields) {
+                parts::icon(ui, symbols::of_yield(kind), 7.0, theme::INK);
+                ui.label(format!("{count} {}", wording::yield_name(kind)));
             }
         });
     });

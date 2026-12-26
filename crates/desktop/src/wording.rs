@@ -1,5 +1,5 @@
 use sim::{
-    Amount, Condition, Count, Effect, Granted, Kind, Quantity, Refusal, Resource, Terrain, UnitKind,
+    Amount, Condition, Count, Effect, Granted, Kind, Quantity, Refusal, Terrain, UnitKind, Yield,
 };
 
 use crate::app::Walk;
@@ -114,13 +114,13 @@ pub(crate) fn terrain(terrain: Terrain) -> &'static str {
     }
 }
 
-pub(crate) fn resource(resource: Resource) -> &'static str {
-    match resource {
-        Resource::Food => "food",
-        Resource::Production => "production",
-        Resource::Gold => "gold",
-        Resource::Science => "science",
-        Resource::Culture => "culture",
+pub(crate) fn yield_name(kind: Yield) -> &'static str {
+    match kind {
+        Yield::Food => "food",
+        Yield::Production => "production",
+        Yield::Gold => "gold",
+        Yield::Science => "science",
+        Yield::Culture => "culture",
     }
 }
 
@@ -129,11 +129,11 @@ pub(crate) fn effect(effect: &Effect, converts: bool) -> String {
         (Kind::Yield(gain), Amount::Percent(share)) if converts => {
             format!(
                 "Turns {share}% of production into {} while queued first",
-                resource(*gain)
+                yield_name(*gain)
             )
         }
-        (Kind::Yield(gain), Amount::Flat(n)) => format!("+{n} {}", resource(*gain)),
-        (Kind::Yield(gain), Amount::Percent(n)) => format!("+{n}% {}", resource(*gain)),
+        (Kind::Yield(gain), Amount::Flat(n)) => format!("+{n} {}", yield_name(*gain)),
+        (Kind::Yield(gain), Amount::Percent(n)) => format!("+{n}% {}", yield_name(*gain)),
         (Kind::Grant(Granted::Worker), Amount::Flat(1)) => {
             "One free worker, once per empire".into()
         }

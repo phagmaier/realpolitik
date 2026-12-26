@@ -19,7 +19,7 @@ pub use city::{
     WORK_RADIUS,
 };
 pub use civilian::{Delivery, Project};
-pub use content::{Amount, Condition, Content, Count, Effect, Era, Granted, Kind, Resource};
+pub use content::{Amount, Condition, Content, Count, Effect, Era, Granted, Kind, Yield};
 pub use definition::{
     BuildingDefinition, CityDefinition, InvalidDefinition, MapDefinition, RivalDefinition, Settler,
     Terrain, TileDefinition, UnitId, WorldDefinition, Yields,

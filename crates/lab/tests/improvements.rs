@@ -167,11 +167,11 @@ fn a_worker_finishes_an_added_improvement_across_a_save_and_only_it_counts_for_i
     );
     let sources = end["cities"][0]["sources"].as_array().unwrap();
     for line in [
-        json!({"source": "metal_casting", "resource": "production", "amount": {"flat": 1}}),
-        json!({"source": "terracing", "resource": "gold", "amount": {"flat": 2}}),
-        json!({"source": "worked_tiles", "resource": "food", "amount": {"flat": 17}}),
-        json!({"source": "worked_tiles", "resource": "production", "amount": {"flat": 5}}),
-        json!({"source": "worked_tiles", "resource": "culture", "amount": {"flat": 1}}),
+        json!({"source": "metal_casting", "yield": "production", "amount": {"flat": 1}}),
+        json!({"source": "terracing", "yield": "gold", "amount": {"flat": 2}}),
+        json!({"source": "worked_tiles", "yield": "food", "amount": {"flat": 17}}),
+        json!({"source": "worked_tiles", "yield": "production", "amount": {"flat": 5}}),
+        json!({"source": "worked_tiles", "yield": "culture", "amount": {"flat": 1}}),
     ] {
         assert!(sources.contains(&line), "{line} is not in {sources:?}");
     }

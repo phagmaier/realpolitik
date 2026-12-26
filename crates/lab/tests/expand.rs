@@ -71,7 +71,7 @@ fn a_sixty_round_opening_trains_two_settlers_and_improves_both_kinds_of_land() {
     let known = &last["research"]["known"];
     assert_eq!(known.as_array().unwrap().len(), 8);
     assert!(cities[0]["sources"].as_array().unwrap().contains(&json!({
-        "source":"metal_casting", "resource":"production", "amount":{"flat":1}
+        "source":"metal_casting", "yield":"production", "amount":{"flat":1}
     })));
     assert_eq!(last["research"]["science"], 9);
     for (i, city) in cities.iter().enumerate() {
@@ -461,7 +461,7 @@ fn a_process_turns_a_share_of_production_into_gold_until_real_work_replaces_it()
     assert_eq!(city["queue"], json!(["day_labor"]));
     assert_eq!(city["output"]["production"], 10);
     assert!(city["sources"].as_array().unwrap().contains(&json!({
-        "source":"day_labor", "resource":"gold", "amount":{"percent":25}, "from":"production"
+        "source":"day_labor", "yield":"gold", "amount":{"percent":25}, "from":"production"
     })));
     assert_eq!(settled(&run[10])["gold"], 15);
     assert_eq!(settled(&run[10])["cities"][0]["completed"], "workshop");

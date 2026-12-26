@@ -13,7 +13,7 @@ use eframe::egui::{
     Align, Area, Button, Frame, Id, Layout, Margin, Order as Layer, Panel, Popup, Rect, RichText,
     ScrollArea, Stroke, Ui, Vec2, pos2, vec2,
 };
-use sim::{Quantity, Resource};
+use sim::{Quantity, Yield};
 
 use crate::app::{Action, App, Screen, Selection};
 use crate::changes::output_of;
@@ -34,9 +34,9 @@ pub(crate) fn top_bar(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
         .frame(frame)
         .show(ui, |ui| {
             ui.horizontal_centered(|ui| {
-                empire_yield(app, ui, Resource::Gold, actions);
-                empire_yield(app, ui, Resource::Science, actions);
-                empire_yield(app, ui, Resource::Culture, actions);
+                empire_yield(app, ui, Yield::Gold, actions);
+                empire_yield(app, ui, Yield::Science, actions);
+                empire_yield(app, ui, Yield::Culture, actions);
                 ui.separator();
                 let research = ui.add(Button::new(research_summary(app)));
                 if research.on_hover_text("Technology tree (T)").clicked() {
@@ -83,16 +83,16 @@ fn research_summary(app: &App) -> String {
     }
 }
 
-fn empire_yield(app: &App, ui: &mut Ui, resource: Resource, actions: &mut Vec<Action>) {
+fn empire_yield(app: &App, ui: &mut Ui, kind: Yield, actions: &mut Vec<Action>) {
     let observation = &app.view.observation;
     let cities = &observation.cities;
     let income = cities.iter().fold(Quantity::default(), |sum, city| {
-        sum + output_of(&city.output, resource)
+        sum + output_of(&city.output, kind)
     });
-    parts::icon(ui, symbols::of_resource(resource), 8.0, theme::INK);
-    let name = wording::resource(resource);
-    let text = match resource {
-        Resource::Gold => format!(
+    parts::icon(ui, symbols::of_yield(kind), 8.0, theme::INK);
+    let name = wording::yield_name(kind);
+    let text = match kind {
+        Yield::Gold => format!(
             "{} ({})",
             wording::amount(observation.gold),
             wording::signed(income)
@@ -112,11 +112,11 @@ fn empire_yield(app: &App, ui: &mut Ui, resource: Resource, actions: &mut Vec<Ac
                 wording::capitalized(name)
             )));
             for city in cities {
-                let amount = wording::signed(output_of(&city.output, resource));
+                let amount = wording::signed(output_of(&city.output, kind));
                 let label = format!("{}  {amount}", city.name);
                 if ui.button(label).clicked() {
                     actions.push(Action::Visit(decisions::Place::City(city.city)));
-                    actions.push(Action::Explain(resource));
+                    actions.push(Action::Explain(kind));
                 }
             }
             if cities.is_empty() {
@@ -124,7 +124,7 @@ fn empire_yield(app: &App, ui: &mut Ui, resource: Resource, actions: &mut Vec<Ac
             } else {
                 parts::row(ui, theme::strong("Total"), wording::signed(income));
             }
-            if resource == Resource::Culture {
+            if kind == Yield::Culture {
                 ui.label(theme::quiet("Each city spends its own culture on land."));
             }
         });

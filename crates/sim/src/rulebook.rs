@@ -4,7 +4,7 @@ use std::num::NonZeroU32;
 use serde::Serialize;
 
 use crate::city::assign_citizens;
-use crate::content::{Effect, Entry, Kind, Resource, Source};
+use crate::content::{Effect, Entry, Kind, Source, Yield};
 use crate::research::Discoveries;
 use crate::{
     Amount, CityId, CityView, Content, Effects, Hex, Improvement, Ledger, Quantity, Refusal,
@@ -42,15 +42,15 @@ pub enum Unlocked<'a> {
 impl TileDefinition {
     fn with(mut self, improvement: Improvement, gains: &[Effect]) -> Result<Self, Refusal> {
         for gain in gains {
-            let (Kind::Yield(resource), Amount::Flat(n)) = (&gain.kind, gain.amount) else {
+            let (Kind::Yield(kind), Amount::Flat(n)) = (&gain.kind, gain.amount) else {
                 unreachable!("validated improvement")
             };
-            let value = match resource {
-                Resource::Food => &mut self.yields.food,
-                Resource::Production => &mut self.yields.production,
-                Resource::Gold => &mut self.yields.gold,
-                Resource::Science => &mut self.yields.science,
-                Resource::Culture => &mut self.yields.culture,
+            let value = match kind {
+                Yield::Food => &mut self.yields.food,
+                Yield::Production => &mut self.yields.production,
+                Yield::Gold => &mut self.yields.gold,
+                Yield::Science => &mut self.yields.science,
+                Yield::Culture => &mut self.yields.culture,
             };
             *value = value
                 .checked_add(u32::from(n))

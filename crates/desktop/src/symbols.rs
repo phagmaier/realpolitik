@@ -1,5 +1,5 @@
 use eframe::egui::{Color32, Painter, Pos2, Shape, Stroke, vec2};
-use sim::{Improvement, Resource, Terrain, UnitKind};
+use sim::{Improvement, Terrain, UnitKind, Yield};
 
 type Point = [f32; 2];
 
@@ -218,13 +218,13 @@ pub(crate) fn of_improvement(improvement: Improvement) -> Symbol {
     }
 }
 
-pub(crate) fn of_resource(resource: Resource) -> Symbol {
-    match resource {
-        Resource::Food => FOOD,
-        Resource::Production => PRODUCTION,
-        Resource::Gold => GOLD,
-        Resource::Science => SCIENCE,
-        Resource::Culture => CULTURE,
+pub(crate) fn of_yield(kind: Yield) -> Symbol {
+    match kind {
+        Yield::Food => FOOD,
+        Yield::Production => PRODUCTION,
+        Yield::Gold => GOLD,
+        Yield::Science => SCIENCE,
+        Yield::Culture => CULTURE,
     }
 }
 

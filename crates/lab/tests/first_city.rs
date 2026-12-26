@@ -150,7 +150,7 @@ fn explain_shows_the_final_city_ledger_or_refuses_an_unknown_city() {
         ledger["lines"]
             .as_array()
             .unwrap()
-            .contains(&json!({"source":"storehouse", "resource":"food", "amount":{"flat":2}}))
+            .contains(&json!({"source":"storehouse", "yield":"food", "amount":{"flat":2}}))
     );
     let missing = explain("2");
     assert_rejected("there is no city 2", missing);

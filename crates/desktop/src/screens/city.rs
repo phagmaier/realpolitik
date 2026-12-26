@@ -1,9 +1,9 @@
 use eframe::egui::{Button, ProgressBar, Ui};
-use sim::{CityView, ProductKind, Quantity, Resource};
+use sim::{CityView, ProductKind, Quantity, Yield};
 
 use super::{choices, overview, parts};
 use crate::app::{Action, App};
-use crate::changes::{self, Figure, RESOURCES, output_of};
+use crate::changes::{self, Figure, YIELDS, output_of};
 use crate::citizens::Change;
 use crate::desk::View;
 use crate::{symbols, theme, wording};
@@ -29,24 +29,24 @@ fn yields(app: &App, ui: &mut Ui, city: &CityView, actions: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 3.0;
         ui.spacing_mut().button_padding.x = 5.0;
-        for resource in RESOURCES {
-            parts::icon(ui, symbols::of_resource(resource), 7.0, theme::INK);
-            let amount = wording::amount(output_of(&city.output, resource));
-            let open = app.explained == Some(resource);
+        for kind in YIELDS {
+            parts::icon(ui, symbols::of_yield(kind), 7.0, theme::INK);
+            let amount = wording::amount(output_of(&city.output, kind));
+            let open = app.explained == Some(kind);
             let button = ui.add(Button::selectable(open, amount));
-            let name = format!("City {}", wording::resource(resource));
+            let name = format!("City {}", wording::yield_name(kind));
             if parts::named(button, &name).clicked() {
-                actions.push(Action::Explain(resource));
+                actions.push(Action::Explain(kind));
             }
         }
     });
-    if let Some(resource) = app.explained {
-        ui.label(theme::strong(wording::capitalized(wording::resource(
-            resource,
+    if let Some(kind) = app.explained {
+        ui.label(theme::strong(wording::capitalized(wording::yield_name(
+            kind,
         ))));
-        let total = output_of(&city.output, resource);
-        parts::ledger(ui, &city.sources, resource, total);
-        if resource == Resource::Food {
+        let total = output_of(&city.output, kind);
+        parts::ledger(ui, &city.sources, kind, total);
+        if kind == Yield::Food {
             let eaten = city.output.food - city.food_surplus;
             parts::row(
                 ui,

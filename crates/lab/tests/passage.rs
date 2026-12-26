@@ -198,12 +198,12 @@ fn connection_gold_follows_the_size_of_the_city_in_ledgers_and_forecasts() {
     let gold = |city: &CityView| city.output.gold.hundredths();
     let lines = json!(seen.cities[1].sources);
     let paid =
-        |amount| json!({"source": "connection", "resource": "gold", "amount": {"flat": amount}});
+        |amount| json!({"source": "connection", "yield": "gold", "amount": {"flat": amount}});
     let lines: Vec<_> = lines
         .as_array()
         .unwrap()
         .iter()
-        .filter(|line| line["resource"] == "gold")
+        .filter(|line| line["yield"] == "gold")
         .cloned()
         .collect();
     assert_eq!(lines, [paid(2), paid(2)]);

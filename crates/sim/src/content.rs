@@ -96,14 +96,14 @@ pub struct Effect {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
-    Yield(Resource),
+    Yield(Yield),
     Grant(Granted),
     Unlock(String),
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum Resource {
+pub enum Yield {
     Food,
     Production,
     Gold,
@@ -225,7 +225,7 @@ impl Content {
                 if matches!(entry.source, Source::Process)
                     && (matches!(
                         effect.kind,
-                        Kind::Yield(Resource::Production) | Kind::Grant(_) | Kind::Unlock(_)
+                        Kind::Yield(Yield::Production) | Kind::Grant(_) | Kind::Unlock(_)
                     ) || !unconditional
                         || !matches!(effect.amount, Amount::Percent(1..=100)))
                 {

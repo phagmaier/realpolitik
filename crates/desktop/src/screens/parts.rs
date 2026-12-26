@@ -1,5 +1,5 @@
 use eframe::egui::{Align, Button, Color32, Layout, Response, Sense, Ui, WidgetText, vec2};
-use sim::{Amount, LedgerLine, Quantity, Resource};
+use sim::{Amount, LedgerLine, Quantity, Yield};
 
 use crate::symbols::{self, Symbol};
 use crate::{theme, wording};
@@ -28,8 +28,8 @@ pub(super) fn row(ui: &mut Ui, label: impl Into<WidgetText>, value: impl Into<Wi
     });
 }
 
-pub(super) fn ledger(ui: &mut Ui, lines: &[LedgerLine], resource: Resource, total: Quantity) {
-    let lines = lines.iter().filter(|line| line.resource == resource);
+pub(super) fn ledger(ui: &mut Ui, lines: &[LedgerLine], kind: Yield, total: Quantity) {
+    let lines = lines.iter().filter(|line| line.of == kind);
     let mut empty = true;
     for line in lines {
         empty = false;
@@ -40,7 +40,7 @@ pub(super) fn ledger(ui: &mut Ui, lines: &[LedgerLine], resource: Resource, tota
         let amount = match (line.amount, line.from) {
             (Amount::Flat(n), _) => format!("+{n}"),
             (Amount::Percent(n), None) => format!("+{n}%"),
-            (Amount::Percent(n), Some(from)) => format!("{n}% of {}", wording::resource(from)),
+            (Amount::Percent(n), Some(from)) => format!("{n}% of {}", wording::yield_name(from)),
         };
         row(ui, source, amount);
     }

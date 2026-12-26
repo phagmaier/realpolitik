@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::content::{Amount, Condition, Content, Count, Effect, Kind, Resource, Source};
+use crate::content::{Amount, Condition, Content, Count, Effect, Kind, Source, Yield};
 use crate::{CityId, Improvement, Quantity, Refusal, Yields};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,10 +46,11 @@ pub struct Ledger {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct LedgerLine {
     pub source: String,
-    pub resource: Resource,
+    #[serde(rename = "yield")]
+    pub of: Yield,
     pub amount: Amount<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub from: Option<Resource>,
+    pub from: Option<Yield>,
 }
 
 impl Effects {
@@ -241,17 +242,17 @@ impl Effects {
             }
         }
         let mut lines = Vec::new();
-        for (resource, value) in [
-            (Resource::Food, food),
-            (Resource::Production, production),
-            (Resource::Gold, gold),
-            (Resource::Science, science),
-            (Resource::Culture, culture),
+        for (kind, value) in [
+            (Yield::Food, food),
+            (Yield::Production, production),
+            (Yield::Gold, gold),
+            (Yield::Science, science),
+            (Yield::Culture, culture),
         ] {
             if value != 0 {
                 lines.push(LedgerLine {
                     source: "worked_tiles".to_owned(),
-                    resource,
+                    of: kind,
                     amount: Amount::Flat(value),
                     from: None,
                 });
@@ -269,7 +270,7 @@ impl Effects {
                 continue;
             }
             for effect in &entry.effects {
-                let Kind::Yield(resource) = effect.kind else {
+                let Kind::Yield(kind) = effect.kind else {
                     continue;
                 };
                 let count = match effect.per {
@@ -290,7 +291,7 @@ impl Effects {
                 };
                 lines.push(LedgerLine {
                     source: id.clone(),
-                    resource,
+                    of: kind,
                     amount,
                     from: None,
                 });
@@ -305,22 +306,22 @@ impl Ledger {
         let mut flat = [0; 5];
         let mut percent = [100; 5];
         for line in &lines {
-            let index = line.resource as usize;
+            let index = line.of as usize;
             match line.amount {
                 Amount::Flat(value) => flat[index] += value,
                 Amount::Percent(value) => percent[index] += value,
             }
         }
-        let yield_of = |resource: Resource| {
-            let i = resource as usize;
+        let yield_of = |kind: Yield| {
+            let i = kind as usize;
             Quantity(i128::from(flat[i]) * i128::from(percent[i]))
         };
         let total = Output {
-            food: yield_of(Resource::Food),
-            production: yield_of(Resource::Production),
-            gold: yield_of(Resource::Gold),
-            science: yield_of(Resource::Science),
-            culture: yield_of(Resource::Culture),
+            food: yield_of(Yield::Food),
+            production: yield_of(Yield::Production),
+            gold: yield_of(Yield::Gold),
+            science: yield_of(Yield::Science),
+            culture: yield_of(Yield::Culture),
         };
         Self { total, lines }
     }
@@ -328,18 +329,17 @@ impl Ledger {
     pub(crate) fn converting(mut self, process: &str, effects: &[Effect]) -> Self {
         let production = self.total.production;
         for effect in effects {
-            let (Kind::Yield(resource), Amount::Percent(share)) = (&effect.kind, effect.amount)
-            else {
+            let (Kind::Yield(kind), Amount::Percent(share)) = (&effect.kind, effect.amount) else {
                 unreachable!("validated process")
             };
             let share = i64::from(share);
-            let received = self.total.of_mut(*resource);
+            let received = self.total.of_mut(*kind);
             *received = *received + Quantity(production.0 * i128::from(share) / 100);
             self.lines.push(LedgerLine {
                 source: process.to_owned(),
-                resource: *resource,
+                of: *kind,
                 amount: Amount::Percent(share),
-                from: Some(Resource::Production),
+                from: Some(Yield::Production),
             });
         }
         self
@@ -347,13 +347,13 @@ impl Ledger {
 }
 
 impl Output {
-    fn of_mut(&mut self, resource: Resource) -> &mut Quantity {
-        match resource {
-            Resource::Food => &mut self.food,
-            Resource::Production => &mut self.production,
-            Resource::Gold => &mut self.gold,
-            Resource::Science => &mut self.science,
-            Resource::Culture => &mut self.culture,
+    fn of_mut(&mut self, kind: Yield) -> &mut Quantity {
+        match kind {
+            Yield::Food => &mut self.food,
+            Yield::Production => &mut self.production,
+            Yield::Gold => &mut self.gold,
+            Yield::Science => &mut self.science,
+            Yield::Culture => &mut self.culture,
         }
     }
 }
