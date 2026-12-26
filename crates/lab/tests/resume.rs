@@ -466,6 +466,41 @@ fn inconsistent_grants_and_unknown_research_are_rejected_before_installing_a_sav
 }
 
 #[test]
+fn replay_names_where_a_saved_position_departs_from_its_own_orders() {
+    let file = script(
+        "honest",
+        json!({"world":opening(),"steps":[found(),end(),end()]}),
+    );
+    let save = path("honest-save");
+    output(lab("run", &file).arg("--save").arg(&save));
+    output(&mut lab("replay", &save));
+    let changed = changed_save("richer", &save, |payload| {
+        payload["position"]["actors"][0]["empire"]["gold"] = json!(900);
+    });
+    let error = failure(lab("replay", &changed).output().unwrap());
+    assert!(
+        error.contains("saved position") && error.contains("actors[0].empire.gold"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_temporary_file_left_by_a_crash_does_not_block_saving() {
+    let game = Session::new(serde_json::from_value(opening()).unwrap(), CONTENT).unwrap();
+    let save = path("after-crash");
+    let mut leftover = save.clone().into_os_string();
+    leftover.push(format!(".{}.tmp", std::process::id()));
+    let leftover = PathBuf::from(leftover);
+    fs::write(&leftover, "{").unwrap();
+    game.save(&save).unwrap();
+    assert!(!leftover.exists());
+    assert_eq!(
+        Session::load(&save, CONTENT).unwrap().world().observe(),
+        game.world().observe()
+    );
+}
+
+#[test]
 fn wrong_actor_refusals_keep_their_order_number_and_replay_without_advancing() {
     let definition: sim::WorldDefinition = serde_json::from_value(opening()).unwrap();
     let mut game = Session::new(definition.clone(), CONTENT).unwrap();

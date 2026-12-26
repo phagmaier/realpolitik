@@ -53,7 +53,7 @@ impl Session {
             checksum: fingerprint(&payload),
             payload: &payload,
         };
-        replace(path, &file).map_err(|e| format!("{}: {e}", path.display()))
+        replace(path, &file, File::sync_all).map_err(|e| format!("{}: {e}", path.display()))
     }
 
     pub fn load(path: &Path, rules: &str) -> Result<Self, String> {
@@ -105,7 +105,11 @@ impl Session {
     }
 }
 
-fn replace(path: &Path, envelope: &Envelope<'_>) -> io::Result<()> {
+fn replace(
+    path: &Path,
+    envelope: &Envelope<'_>,
+    sync_folder: impl FnOnce(&File) -> io::Result<()>,
+) -> io::Result<()> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -117,7 +121,7 @@ fn replace(path: &Path, envelope: &Envelope<'_>) -> io::Result<()> {
         .to_owned();
     name.push(format!(".{}.tmp", std::process::id()));
     let temp = parent.join(name);
-    let mut file = BufWriter::new(File::create_new(&temp)?);
+    let mut file = BufWriter::new(File::create(&temp)?);
     let mut write = || -> io::Result<()> {
         serde_json::to_writer(&mut file, envelope)?;
         file.flush()?;
@@ -128,5 +132,35 @@ fn replace(path: &Path, envelope: &Envelope<'_>) -> io::Result<()> {
         let _ = fs::remove_file(&temp);
         return Err(e);
     }
-    directory.sync_all()
+    let _ = sync_folder(&directory);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_save_already_in_place_counts_even_if_the_folder_cannot_be_synced() {
+        let folder = std::env::temp_dir().join(format!("realpolitik-save-{}", std::process::id()));
+        fs::create_dir(&folder).unwrap();
+        let path = folder.join("game.json");
+        let written = |payload: &str, sync_folder: fn(&File) -> io::Result<()>| {
+            let payload = RawValue::from_string(payload.into()).unwrap();
+            let envelope = Envelope {
+                format_version: FORMAT_VERSION,
+                rules_version: RULES_VERSION,
+                content_id: 0,
+                checksum: 0,
+                payload: &payload,
+            };
+            replace(&path, &envelope, sync_folder).unwrap();
+            fs::read_to_string(&path).unwrap()
+        };
+        assert!(written("1", File::sync_all).contains("\"payload\":1"));
+        assert!(written("2", |_| Err(io::ErrorKind::Other.into())).contains("\"payload\":2"));
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+        fs::remove_file(&path).unwrap();
+        fs::remove_dir(&folder).unwrap();
+    }
 }

@@ -106,6 +106,15 @@ impl Session {
                 return Err(record.difference(index, "outcome"));
             }
         }
+        let [saved, played] = [&self.world, &playback.world]
+            .map(|world| serde_json::to_value(world.position()).unwrap());
+        if saved != played {
+            return Err(format!(
+                "saved position differs from the result of its {} orders: first difference at {}",
+                self.history.len(),
+                first_difference(&played, &saved, "position".into())
+            ));
+        }
         Ok(playback.world.observe())
     }
 }
