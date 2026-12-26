@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use serde_json::{Value, json};
-use session::Session;
+use session::{Input, Session};
 use sim::{ActorId, Order, UnitId};
 
 const CONTENT: &str = include_str!("../../../content/rules.json");
@@ -516,7 +516,7 @@ fn wrong_actor_refusals_keep_their_order_number_and_replay_without_advancing() {
     let error = loaded
         .check_script(
             &definition,
-            [&Order::EndTurn, &Order::EndTurn].into_iter(),
+            [Input::Order(&Order::EndTurn); 2].into_iter(),
             true,
         )
         .unwrap_err();

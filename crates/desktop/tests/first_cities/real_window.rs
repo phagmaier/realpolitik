@@ -10,12 +10,13 @@ use crate::played_to;
 use crate::table::{Hands, Table, fresh_folder, plan_turn};
 use crate::window::{Capture, Gesture, PIXELS_PER_POINT, Stage, VirtualHands, patiently, wait_for};
 use desktop::Selection;
-use eframe::egui::{Color32, Key, Modifiers, Pos2, Rect, vec2};
+use eframe::egui::{Color32, Key, Modifiers, Pos2, Rect, Vec2, vec2};
 use rivals::Memory;
 use session::Session;
 use sim::{Hex, UnitId};
 
 const INK: Color32 = Color32::from_rgb(0x1c, 0x28, 0x33);
+const OWN: Color32 = Color32::from_rgb(0x1d, 0x4f, 0x91);
 const LAST_ROUND: u32 = 60;
 const REPLY_PAUSE: Duration = Duration::from_millis(70);
 const PAINT_PAUSE: Duration = Duration::from_millis(60);
@@ -102,6 +103,25 @@ fn measure_labels(capture: &Capture, table: &Table, screen: &str) {
     }
     println!(
         "{screen}: {count} texts inside the window, shortest {shortest} px, weakest contrast {faintest:.1}"
+    );
+}
+
+fn measure_flag(capture: &Capture, table: &Table, hex: Hex) {
+    let place = table.app().projection();
+    let center = place.center_of(hex);
+    let disc = Rect::from_center_size(center, Vec2::splat(place.radius * 0.4));
+    let pixels: Vec<_> = capture.within(disc).collect();
+    let blue = pixels.iter().filter(|(_, color)| near(*color, OWN, 24));
+    let share = blue.count() as f32 / pixels.len() as f32;
+    assert!((0.1..0.7).contains(&share), "flag at {hex}: {share} blue");
+    let above = center - vec2(0.0, place.radius * 0.55);
+    let label = lettering(capture, Rect::from_center_size(above, vec2(36.0, 15.0)));
+    assert!(label.contrast >= 4.5, "turns at {hex}: {}", label.contrast);
+    println!(
+        "walk: flag {:.0}% blue, turns {} px tall, contrast {:.1}",
+        share * 100.0,
+        label.ink.height(),
+        label.contrast
     );
 }
 
@@ -267,7 +287,13 @@ fn tour(stage: &Stage, table: &mut Table) {
     let units = &table.app().view().observation.map.units;
     let warrior = *units.iter().find(|unit| unit.id == UnitId(2)).unwrap();
     table.select(Hands::Keyboard, warrior.at, Selection::Unit(warrior.id));
-    table.point(Hands::Keyboard, Hex { column: 0, row: 6 });
+    let far = Hex { column: 0, row: 6 };
+    table.point(Hands::Keyboard, far);
     assert!(table.reads("The way is partly out of sight."));
     measure(table, "route");
+    table.key(Key::M);
+    sleep(REPLY_PAUSE);
+    assert!(table.has_button("Stop walking"));
+    measure(table, "walk");
+    measure_flag(&stage.capture(), table, far);
 }

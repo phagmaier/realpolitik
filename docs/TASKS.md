@@ -4,13 +4,14 @@
 
 ## Pickup
 
-- **Next: RP-039.** RP-042, RP-043, RP-044, RP-018, RP-019, RP-024 and RP-031 depend on nothing and can go ahead at any time. IDs name tasks; the order on this page is the order of work.
-- **Last done: RP-017** on 2026-12-25. The [review of M1](evidence/rp-017.md) fixed four defects: a good save reported as failed, which also used up every autosave slot; a crash leftover that blocked saving; a replay that passed a save disagreeing with its own orders; and first meetings the player was never told about. All lab, session, sim, rivals and desktop checks passed afterwards, as did Clippy and formatting.
-- **Still valid:** the RP-015 [real-window evidence](evidence/rp-015.md) and the RP-016 [timings](evidence/rp-016.md), both [rerun after the fixes](evidence/rp-017.md#reruns). Changes to `content/`, `crates/*/src`, the opening scenario, the fonts or the locked shell invalidate the first. Changes to `crates/sim`, `crates/rivals`, `crates/session`, the map drawing or the synthetic world invalidate the second.
+- **Next: RP-040.** RP-041, RP-042, RP-043, RP-044, RP-018, RP-019, RP-024 and RP-031 depend on nothing and can go ahead at any time. IDs name tasks; the order on this page is the order of work.
+- **Last done: RP-039** on 2026-12-25. Long walks and sleep are [standing orders](SPEC.md#standing-orders) kept in the save. The [evidence](evidence/rp-039.md) covers the review, 400 random games and the real window. All lab, session, sim, rivals and desktop checks passed, as did Clippy and formatting.
+- **Still valid:** the [real-window evidence](evidence/rp-039.md#real-window), until `content/`, `crates/*/src`, the opening scenario, the fonts or the locked shell change.
+- **Out of date:** the RP-016 [timings](evidence/rp-016.md), last [rerun for RP-017](evidence/rp-017.md#reruns). RP-039 changed `crates/session`, path searches in `crates/sim` and the map drawing, and the laptop was on battery, so they were not repeated. Rivals follow the same rules as before. RP-018 needs a fresh baseline anyway; take it on AC power before changing anything.
 - **Owner build 1 is answered.** The [record](evidence/owner-build-1.md) traces every point to a task. Turn rhythm, city management and the map are the owner's high priorities; the atlas stays, but the world in it should come alive. The owner noticed nothing wrong.
 - **Known limit from RP-016:** zoomed all the way out with yields shown, the figures of neighboring hexes [run into each other](evidence/rp-016.md#limits). The owner wants it fixed; RP-045 does.
 - **Known limit from RP-014:** a wider probe of seeds 200 to 299 passed the same checks except seed 206. There the other seat held 20 cities, and the rival stopped at two: its settler spent rounds 77 to 99 walking to better sites that proved taken, and never tried the one poor hill still open. Judge this with the rival's later strategy work, not by tuning to one seed.
-- **Saves are format 3.** Older saves are refused. RP-039, RP-019 and RP-046 each change what a save holds; each takes the next number.
+- **Saves are format 4.** Older saves are refused. RP-019 and RP-046 each change what a save holds; each takes the next number.
 - **Retired unstarted:** RP-001 to RP-008 on 2026-12-25, when the owner redirected the game toward Vox Populi. Their route fixture is now RP-020. Do not reuse those IDs.
 - **Review boundary:** M1 is reviewed through `898a8b6a3c65b79e55914a251210dd4fbbca8aff`. M2's review starts after it, so it also covers the RP-017 fixes. Review to a fixed end revision, never a moving branch.
 - **Checks:** commands below are targets that each task creates; [Commands](../AGENTS.md#commands) lists the ones that exist. Run them from the workspace root and keep the reproduced outcome or failing input.
@@ -47,17 +48,12 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
 
 ### What build 1 asked for
 
-- [ ] **RP-039 — Send a unit on a long walk.** No dependency. [Standing orders](SPEC.md#standing-orders).
-  - Remember a destination beyond this turn's reach, carry on each turn, and stop and ask when obstructed. Show the destination and remaining turns on the map and in the unit's panel, with a way to cancel. Remember sleeping units the same way, so loading no longer wakes them.
-  - Keep this in the session, which gives ordinary orders, and let the lab script it. The window and the headless game must still write identical autosaves.
-  - Check `cargo test -p lab --test standing`: the spec's example, both with a way round and without; replacing and canceling; a save in the middle of a walk; and a replay. Two worlds that differ only out of sight give the same steps until something comes into view. The same walk works by pointer and by keyboard.
-
-- [ ] **RP-040 — Move on to the next decision.** Depends on RP-039. [Flow](SPEC.md#interface).
+- [ ] **RP-040 — Move on to the next decision.** No dependency. [Flow](SPEC.md#interface).
   - After an order that leaves a unit nothing to do, select the next decision. Add a settings screen to turn this off, kept outside saves for later settings to join.
   - Count the presses a scripted 60 rounds needs before and after, and look for what still repeats. That number goes with every later owner build.
   - Check `cargo test -p desktop --test flow`: two quick presses never give the second to the wrong unit, looking around never moves the view, and the setting survives a restart. An unreadable settings file falls back to the defaults and says so.
 
-- [ ] **RP-041 — Let a scout explore by itself.** Depends on RP-039. [Standing orders](SPEC.md#standing-orders).
+- [ ] **RP-041 — Let a scout explore by itself.** No dependency. [Standing orders](SPEC.md#standing-orders).
   - Give the player's scouts and warriors the scouting rule the rivals already use, from the player's own observation.
   - Check `standing`: given the same observation and memory, a scout goes where a rival's would. It asks for orders once nothing in reach is left to see, and hidden differences never change its path.
 
@@ -155,7 +151,7 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
   - Surplus happiness fills the golden age meter, and each age makes the next cost more. A city asks for a luxury and celebrates when it arrives through the shared pool.
   - Check `cargo test -p lab --test celebration`: an age lasts ten rounds and pays in its last one, including when a second starts early. An isolated city does not celebrate what it cannot receive, and reopening the pass never pays twice.
 
-- [ ] **RP-030 — Let cities run themselves.** Depends on RP-028, RP-039 and RP-042. [Citizens and workers](SPEC.md#cities).
+- [ ] **RP-030 — Let cities run themselves.** Depends on RP-028 and RP-042. [Citizens and workers](SPEC.md#cities).
   - Add governor focuses, and workers that [improve land by themselves](SPEC.md#standing-orders).
   - Check `cargo test -p lab --test governor`: each focus changes the right yield without starving the city and leaves locked tiles alone, and automation uses only the player's own observation. Report how often a 60-round game asks the player to reopen a city that has not changed.
 

@@ -1,9 +1,9 @@
 use eframe::egui::Ui;
+use session::Standing;
 use sim::{Improvement, Refusal, Unit, UnitKind};
 
 use super::{overview, parts};
 use crate::app::{Action, App};
-use crate::decisions::Rest;
 use crate::{symbols, theme, wording};
 
 pub(super) fn show(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
@@ -31,18 +31,32 @@ pub(super) fn show(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
         UnitKind::Worker => improve(app, ui, unit, actions),
         UnitKind::Scout | UnitKind::Warrior => {}
     }
-    let rest = app.resting.get(&unit.id);
-    for (kind, start, stop, key) in [
-        (Rest::ThisTurn, "Skip this turn", "Stop skipping", "S"),
-        (Rest::UntilWoken, "Sleep", "Wake", "Z"),
-    ] {
-        let label = if rest == Some(&kind) { stop } else { start };
-        if parts::command(ui, app.accepts_orders(), label, key).clicked() {
-            actions.push(Action::Rest(kind));
+    let standing = app.standing();
+    if let Some(walk) = &app.walk {
+        ui.label(theme::strong(format!("Walking to {}", walk.to)));
+        ui.label(wording::turns_left(walk));
+        if parts::command(ui, app.accepts_orders(), "Stop walking", "X").clicked() {
+            actions.push(Action::StopWalking);
         }
     }
+    if standing.is_none() {
+        let skipped = app.skipped.contains(&unit.id);
+        let label = if skipped {
+            "Stop skipping"
+        } else {
+            "Skip this turn"
+        };
+        if parts::command(ui, app.accepts_orders(), label, "S").clicked() {
+            actions.push(Action::Skip);
+        }
+    }
+    let asleep = standing == Some(Standing::Sleep);
+    let label = if asleep { "Wake" } else { "Sleep" };
+    if parts::command(ui, app.accepts_orders(), label, "Z").clicked() {
+        actions.push(Action::Sleep);
+    }
     ui.label(theme::quiet(
-        "Right-click a hex to move there, or put the cursor on it and press M.",
+        "Right-click a hex to go there, near or far, or put the cursor on it and press M.",
     ));
     ui.separator();
     journey(app, ui, unit);

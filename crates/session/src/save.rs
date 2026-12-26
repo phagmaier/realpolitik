@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
@@ -7,11 +7,12 @@ use std::path::Path;
 use rivals::Memory;
 use serde::{Deserialize, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
-use sim::{ActorId, Position, World, WorldDefinition, fingerprint};
+use sim::{ActorId, Hex, Position, UnitId, World, WorldDefinition, fingerprint};
 
-use crate::{Record, Session, computer, content};
+use crate::replay::Instructed;
+use crate::{Record, Session, Standing, computer, content, standing};
 
-const FORMAT_VERSION: u32 = 3;
+const FORMAT_VERSION: u32 = 4;
 const RULES_VERSION: u32 = 1;
 
 #[derive(Serialize, Deserialize)]
@@ -32,6 +33,9 @@ struct Save<'a> {
     position: Position<'a>,
     history: Cow<'a, [Record]>,
     memories: Cow<'a, BTreeMap<ActorId, Memory>>,
+    standing: Cow<'a, BTreeMap<UnitId, Standing>>,
+    detours: Cow<'a, BTreeMap<UnitId, BTreeSet<Hex>>>,
+    instructions: Cow<'a, [Instructed]>,
 }
 
 impl Session {
@@ -44,6 +48,9 @@ impl Session {
             position: self.world.position(),
             history: Cow::Borrowed(&self.history),
             memories: Cow::Borrowed(&self.memories),
+            standing: Cow::Borrowed(&self.standing),
+            detours: Cow::Borrowed(&self.detours),
+            instructions: Cow::Borrowed(&self.instructions),
         })
         .map_err(|e| e.to_string())?;
         let file = Envelope {
@@ -83,12 +90,20 @@ impl Session {
         if !computer::seats(&save.initial).eq(save.memories.keys().copied()) {
             return Err("saved rival memories do not match the computer seats".into());
         }
+        standing::validate(&save.standing, world.map())?;
+        let mut given = save.instructions.iter().map(|given| given.after_orders);
+        if !given.clone().is_sorted() || given.any(|after| after > save.history.len()) {
+            return Err("saved instructions do not fit the order history".into());
+        }
         Ok(Self {
             initial: save.initial.into_owned(),
             content_id: file.content_id,
             world,
             history: save.history.into_owned(),
             memories: save.memories.into_owned(),
+            standing: save.standing.into_owned(),
+            detours: save.detours.into_owned(),
+            instructions: save.instructions.into_owned(),
             autosave: None,
             trace: None,
         })

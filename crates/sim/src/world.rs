@@ -121,6 +121,8 @@ pub enum Refusal {
     Impassable(Hex),
     Occupied(Hex),
     InsufficientMovement(Hex),
+    AlreadyThere,
+    NoKnownWay(Hex),
     NoSuchSettler(UnitId),
     NoSuchCity(CityId),
     NoSuchBuilding(String),
@@ -159,6 +161,8 @@ impl fmt::Display for Refusal {
             Refusal::InsufficientMovement(tile) => {
                 write!(formatter, "not enough movement to enter {tile}")
             }
+            Refusal::AlreadyThere => write!(formatter, "the unit is already there"),
+            Refusal::NoKnownWay(tile) => write!(formatter, "no known way leads to {tile}"),
             Refusal::NoSuchSettler(UnitId(id)) => write!(formatter, "there is no settler {id}"),
             Refusal::NoSuchCity(CityId(id)) => write!(formatter, "there is no city {id}"),
             Refusal::NoSuchBuilding(id) => write!(formatter, "there is no building {id:?}"),

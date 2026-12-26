@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -7,6 +7,7 @@ use eframe::egui::{
     self, CentralPanel, Context, Event as Input, Key, Modifiers, MouseWheelUnit, PointerButton,
     Pos2, Rect, Response, Sense, Ui, Vec2, ViewportCommand, WidgetInfo, accesskit::Role, vec2,
 };
+use session::{Instruction, Standing};
 use sim::{
     CityId, CityView, Event, Hex, Improvement, Journeys, Order, Refusal, Resource, Unit, UnitId,
 };
@@ -14,7 +15,7 @@ use sim::{
 use crate::alerts::{self, Alert};
 use crate::atlas::{self, Scene};
 use crate::camera::{Camera, Projection};
-use crate::decisions::{self, Place, Rest, Resting};
+use crate::decisions::{self, Place};
 use crate::desk::{Command, Desk, Link, Outcome, Reply, View};
 use crate::pacing::OnePressPerFrame;
 use crate::saves::{self, Saves};
@@ -58,7 +59,9 @@ pub(crate) enum Action {
     MoveTo(Hex),
     Improve,
     Found,
-    Rest(Rest),
+    Skip,
+    Sleep,
+    StopWalking,
     Work,
     Buy,
     Build(usize),
@@ -98,11 +101,16 @@ impl Action {
     }
 }
 
+pub(crate) struct Walk {
+    pub(crate) to: Hex,
+    pub(crate) ways: Option<Journeys>,
+}
+
 pub struct App {
     pub(crate) view: Arc<View>,
     pub(crate) selection: Selection,
     pub(crate) screen: Screen,
-    pub(crate) resting: Resting,
+    pub(crate) skipped: BTreeSet<UnitId>,
     pub(crate) alerts: Vec<Alert>,
     notice: Option<String>,
     notice_drawn: bool,
@@ -113,6 +121,7 @@ pub struct App {
     pub(crate) cursor: Hex,
     pub(crate) hover: Option<Hex>,
     pub(crate) journeys: Option<Journeys>,
+    pub(crate) walk: Option<Walk>,
     camera: Camera,
     map_area: Rect,
     pending: Option<Pending>,
@@ -143,7 +152,7 @@ impl App {
             view,
             selection: Selection::Nothing,
             screen: Screen::Map,
-            resting: Resting::new(),
+            skipped: BTreeSet::new(),
             alerts: Vec::new(),
             notice: None,
             notice_drawn: false,
@@ -154,6 +163,7 @@ impl App {
             cursor: start,
             hover: None,
             journeys: None,
+            walk: None,
             camera: Camera::at(start),
             map_area: Rect::ZERO,
             pending: None,
@@ -239,7 +249,7 @@ impl App {
     }
 
     pub(crate) fn waiting(&self) -> Vec<Place> {
-        decisions::waiting(&self.view, &self.resting)
+        decisions::waiting(&self.view, &self.skipped)
     }
 
     pub(crate) fn next_decision(&self) -> Option<Place> {
@@ -263,7 +273,7 @@ impl App {
         }
         let pending = match &command {
             Command::Play(Order::EndTurn) => Pending::Turn,
-            Command::Play(_) => Pending::Order,
+            Command::Play(_) | Command::Instruct(_) => Pending::Order,
             Command::Save(_) => Pending::Save,
             Command::Load(_) => Pending::Load,
         };
@@ -297,27 +307,31 @@ impl App {
         let before = std::mem::replace(&mut self.view, reply.view);
         let went_wrong = match &reply.outcome {
             Outcome::Refused(_) | Outcome::Failed(_) => true,
-            Outcome::Played { events, .. } => events.iter().any(|event| {
-                matches!(
-                    event,
-                    Event::Moved {
-                        stopped_before: Some(_),
-                        ..
-                    }
-                )
-            }),
+            Outcome::Played { events, halted, .. } => {
+                !halted.is_empty() || events.iter().any(|event| self.cut_short(event).is_some())
+            }
             _ => false,
         };
         match reply.outcome {
             Outcome::Played {
                 events,
+                halted,
                 autosave_error,
             } => {
                 if ended_turn {
                     self.notice = None;
                     self.alerts.clear();
                     self.warn_if_saving_is_off();
-                    self.resting.retain(|_, rest| *rest == Rest::UntilWoken);
+                    self.skipped.clear();
+                    let stopped = halted.iter();
+                    self.alerts
+                        .extend(stopped.map(|halted| alerts::stopped(&self.view, halted)));
+                } else {
+                    self.follow(&events);
+                    for halted in &halted {
+                        let reason = wording::refusal(&halted.reason);
+                        self.say(format!("Stopped. {reason}"));
+                    }
                 }
                 self.alerts
                     .extend(alerts::from_events(&before, &self.view, &events));
@@ -325,10 +339,6 @@ impl App {
                     let text = format!("Autosave failed. {problem}");
                     self.alerts.insert(0, Alert::urgent(text, Place::Saves));
                 }
-                for event in &events {
-                    self.follow(event);
-                }
-                self.resting.retain(|&id, _| self.view.unit(id).is_some());
             }
             Outcome::Refused(refusal) => self.say(wording::refusal(&refusal)),
             Outcome::Saved(path) => {
@@ -337,7 +347,7 @@ impl App {
             }
             Outcome::Loaded(path) => {
                 self.saves.refresh();
-                self.resting.clear();
+                self.skipped.clear();
                 self.alerts.clear();
                 self.screen = Screen::Map;
                 self.selection = Selection::Nothing;
@@ -356,25 +366,36 @@ impl App {
         self.select(selection);
     }
 
-    fn follow(&mut self, event: &Event) {
-        let (Event::Moved { at, .. } | Event::CityFounded { at, .. }) = *event else {
-            return;
-        };
-        if self.cursor == self.ordered_at {
-            self.cursor = at;
-        }
+    fn cut_short(&self, event: &Event) -> Option<Hex> {
         match *event {
             Event::Moved {
-                stopped_before: Some(blocked),
+                unit,
+                stopped_before,
                 ..
-            } => self.say(format!("Stopped: {blocked} could not be entered.")),
-            Event::CityFounded { city, .. } => {
-                let settled = |id| self.view.unit(id).is_none();
-                if matches!(self.selection, Selection::Unit(id) if settled(id)) {
-                    self.selection = Selection::City(city);
-                }
+            } if !self.view.standing.contains_key(&unit) => stopped_before,
+            _ => None,
+        }
+    }
+
+    fn follow(&mut self, events: &[Event]) {
+        let place = |event: &Event| match *event {
+            Event::Moved { at, .. } | Event::CityFounded { at, .. } => Some(at),
+            _ => None,
+        };
+        if let Some(at) = events.iter().rev().find_map(place)
+            && self.cursor == self.ordered_at
+        {
+            self.cursor = at;
+        }
+        for event in events {
+            if let Some(blocked) = self.cut_short(event) {
+                self.say(format!("Stopped: {blocked} could not be entered."));
             }
-            _ => {}
+            if let Event::CityFounded { city, .. } = *event
+                && matches!(self.selection, Selection::Unit(id) if self.view.unit(id).is_none())
+            {
+                self.selection = Selection::City(city);
+            }
         }
     }
 
@@ -392,6 +413,7 @@ impl App {
         self.journeys = self
             .selected_unit()
             .map(|unit| self.view.observation.map.journeys(*unit));
+        self.walk = self.selected_walk();
     }
 
     fn press(&mut self, hex: Hex) {
@@ -426,41 +448,27 @@ impl App {
 
     fn move_to(&mut self, to: Hex) {
         self.cursor = to;
-        let (Some(&unit), Some(journeys)) = (self.selected_unit(), &self.journeys) else {
+        let Some(&unit) = self.selected_unit() else {
             self.say("Select a unit to move first.");
             return;
         };
-        let path = journeys.steps_this_turn(to);
-        if path.is_empty() {
-            self.say(self.why_not_there(unit, to));
-            return;
+        let map = &self.view.observation.map;
+        match map.journeys_to(unit, to, &BTreeSet::new()) {
+            Err(refusal) => self.say(wording::refusal(&refusal)),
+            Ok(journeys) if journeys.turns(to) == Some(0) => {
+                self.skipped.remove(&unit.id);
+                self.send(Command::Play(Order::Move {
+                    unit: unit.id,
+                    path: journeys.route(to),
+                }));
+            }
+            Ok(_) => self.instruct(unit.id, Some(Standing::GoTo(to))),
         }
-        self.resting.remove(&unit.id);
-        self.send(Command::Play(Order::Move {
-            unit: unit.id,
-            path,
-        }));
     }
 
-    fn why_not_there(&self, unit: Unit, to: Hex) -> String {
-        let map = &self.view.observation.map;
-        let turns = self.journeys.as_ref().and_then(|ways| ways.turns(to));
-        let barred = map
-            .tiles
-            .get(&to)
-            .is_some_and(|seen| seen.tile.terrain.land_cost().is_none());
-        if to == unit.at {
-            "The unit is already there.".into()
-        } else if let Some(turns) = turns {
-            let wait = wording::turns(turns);
-            format!("Not enough movement left. That hex is {wait} away.")
-        } else if barred {
-            wording::refusal(&Refusal::Impassable(to))
-        } else if map.contacts.iter().any(|other| other.at == to) {
-            wording::refusal(&Refusal::Occupied(to))
-        } else {
-            "No known way leads there.".into()
-        }
+    fn instruct(&mut self, unit: UnitId, order: Option<Standing>) {
+        self.skipped.remove(&unit);
+        self.send(Command::Instruct(Instruction { unit, order }));
     }
 
     fn visit(&mut self, place: Place) {
@@ -495,14 +503,48 @@ impl App {
         }
     }
 
-    fn rest(&mut self, rest: Rest) {
-        let Selection::Unit(id) = self.selection else {
+    pub(crate) fn standing(&self) -> Option<Standing> {
+        let unit = self.selected_unit()?;
+        self.view.standing.get(&unit.id).copied()
+    }
+
+    fn selected_walk(&self) -> Option<Walk> {
+        let Some(Standing::GoTo(to)) = self.standing() else {
+            return None;
+        };
+        let unit = *self.selected_unit()?;
+        let closed = self.view.detours.get(&unit.id);
+        let map = &self.view.observation.map;
+        let ways = map.journeys_to(unit, to, closed.unwrap_or(&BTreeSet::new()));
+        Some(Walk {
+            to,
+            ways: ways.ok(),
+        })
+    }
+
+    fn skip(&mut self) {
+        let Some(&Unit { id, .. }) = self.selected_unit() else {
             return;
         };
-        if self.resting.get(&id) == Some(&rest) {
-            self.resting.remove(&id);
-        } else {
-            self.resting.insert(id, rest);
+        if self.standing().is_some() {
+            self.say("This unit already has orders.");
+        } else if !self.skipped.remove(&id) {
+            self.skipped.insert(id);
+        }
+    }
+
+    fn sleep(&mut self) {
+        let asleep = self.standing() == Some(Standing::Sleep);
+        if let Some(&Unit { id, .. }) = self.selected_unit() {
+            self.instruct(id, (!asleep).then_some(Standing::Sleep));
+        }
+    }
+
+    fn stop_walking(&mut self) {
+        if let Some(&Unit { id, .. }) = self.selected_unit()
+            && self.walk.is_some()
+        {
+            self.instruct(id, None);
         }
     }
 
@@ -642,7 +684,9 @@ impl App {
                     self.send(Command::Play(Order::FoundCity { settler }));
                 }
             }
-            Action::Rest(rest) => self.rest(rest),
+            Action::Skip => self.skip(),
+            Action::Sleep => self.sleep(),
+            Action::StopWalking => self.stop_walking(),
             Action::Work => {
                 if let Selection::City(city) = self.selection {
                     let tile = self.cursor;
@@ -790,8 +834,9 @@ impl App {
             Key::M => Some(Action::MoveTo(self.cursor)),
             Key::F => Some(Action::Found),
             Key::I => Some(Action::Improve),
-            Key::S => Some(Action::Rest(Rest::ThisTurn)),
-            Key::Z => Some(Action::Rest(Rest::UntilWoken)),
+            Key::S => Some(Action::Skip),
+            Key::Z => Some(Action::Sleep),
+            Key::X => Some(Action::StopWalking),
             Key::W => Some(Action::Work),
             Key::B => Some(Action::Buy),
             _ => option.map(Action::Build),
@@ -812,7 +857,8 @@ impl App {
             unit,
             journeys: self.journeys.as_ref(),
             city: self.selected_city(),
-            resting: &self.resting,
+            skipped: &self.skipped,
+            walk: self.walk.as_ref(),
             show_yields: self.show_yields,
         };
         atlas::paint(&ui.painter_at(area), self.projection(), &scene);

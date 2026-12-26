@@ -1,17 +1,9 @@
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use sim::{CityId, Hex, UnitId, Unresolved};
 
 use crate::desk::View;
 use crate::wording;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Rest {
-    ThisTurn,
-    UntilWoken,
-}
-
-pub(crate) type Resting = BTreeMap<UnitId, Rest>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Place {
@@ -22,7 +14,7 @@ pub(crate) enum Place {
     Saves,
 }
 
-pub(crate) fn waiting(view: &View, resting: &Resting) -> Vec<Place> {
+pub(crate) fn waiting(view: &View, skipped: &BTreeSet<UnitId>) -> Vec<Place> {
     let mut places: Vec<_> = view
         .unresolved
         .iter()
@@ -33,7 +25,7 @@ pub(crate) fn waiting(view: &View, resting: &Resting) -> Vec<Place> {
                 Place::Unit(unit)
             }
         })
-        .filter(|place| !matches!(place, Place::Unit(unit) if resting.contains_key(unit)))
+        .filter(|place| !matches!(place, Place::Unit(unit) if skipped.contains(unit)))
         .collect();
     places.sort_by_key(|place| match place {
         Place::Research => 0,

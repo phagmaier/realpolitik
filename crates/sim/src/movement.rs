@@ -77,6 +77,10 @@ impl Journeys {
 }
 
 impl MapView {
+    pub fn unit(&self, id: UnitId) -> Option<&Unit> {
+        self.units.iter().find(|unit| unit.id == id)
+    }
+
     fn unit_index(&self, id: UnitId) -> Result<usize, Refusal> {
         self.units
             .iter()
@@ -133,7 +137,7 @@ impl MapView {
     pub fn reachable(&self, id: UnitId) -> Result<Vec<MovePreview>, Refusal> {
         let unit = self.units[self.unit_index(id)?];
         Ok(self
-            .search(unit, 0)
+            .search(unit, 0, &BTreeSet::new())
             .arrivals
             .into_iter()
             .filter(|&(at, _)| at != unit.at)
@@ -146,11 +150,50 @@ impl MapView {
     }
 
     pub fn journeys(&self, unit: Unit) -> Journeys {
-        self.search(unit, u32::MAX)
+        self.search(unit, u32::MAX, &BTreeSet::new())
     }
 
-    fn search(&self, unit: Unit, last_turn: u32) -> Journeys {
-        let foreign: BTreeSet<_> = self.contacts.iter().map(|other| other.at).collect();
+    pub fn journeys_to(
+        &self,
+        unit: Unit,
+        to: Hex,
+        closed: &BTreeSet<Hex>,
+    ) -> Result<Journeys, Refusal> {
+        if !self.size.contains(to) {
+            return Err(Refusal::OffTheMap(to));
+        }
+        if to == unit.at {
+            return Err(Refusal::AlreadyThere);
+        }
+        let journeys = self.search(unit, u32::MAX, closed);
+        if journeys.turns(to).is_some() {
+            Ok(journeys)
+        } else {
+            Err(self.obstacle(unit, to, closed))
+        }
+    }
+
+    fn obstacle(&self, unit: Unit, to: Hex, closed: &BTreeSet<Hex>) -> Refusal {
+        let known = self.tiles.get(&to);
+        if known.is_some_and(|seen| seen.tile.terrain.land_cost().is_none()) {
+            return Refusal::Impassable(to);
+        }
+        let without_contacts = MapView {
+            contacts: Vec::new(),
+            ..self.clone()
+        };
+        let route = without_contacts.journeys(unit).route(to);
+        let met =
+            |at: &Hex| closed.contains(at) || self.contacts.iter().any(|other| other.at == *at);
+        route
+            .into_iter()
+            .find(met)
+            .map_or(Refusal::NoKnownWay(to), Refusal::Occupied)
+    }
+
+    fn search(&self, unit: Unit, last_turn: u32, closed: &BTreeSet<Hex>) -> Journeys {
+        let foreign = self.contacts.iter().map(|other| other.at);
+        let foreign: BTreeSet<_> = foreign.chain(closed.iter().copied()).collect();
         let crowded: BTreeSet<_> = self
             .units
             .iter()

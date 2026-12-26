@@ -1,14 +1,17 @@
 mod computer;
 mod replay;
 mod save;
+mod standing;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 pub use computer::RivalTurn;
-use replay::Record;
+pub use replay::Input;
+use replay::{Instructed, Record};
 use rivals::Memory;
-use sim::{ActorId, Content, Event, Order, Refusal, World, WorldDefinition};
+use sim::{ActorId, Content, Event, Hex, Order, Refusal, UnitId, World, WorldDefinition};
+pub use standing::{Halted, Instruction, Standing};
 
 pub struct Session {
     initial: WorldDefinition,
@@ -16,13 +19,17 @@ pub struct Session {
     world: World,
     history: Vec<Record>,
     memories: BTreeMap<ActorId, Memory>,
+    standing: BTreeMap<UnitId, Standing>,
+    detours: BTreeMap<UnitId, BTreeSet<Hex>>,
+    instructions: Vec<Instructed>,
     autosave: Option<PathBuf>,
     trace: Option<Vec<RivalTurn>>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Committed {
     pub events: Vec<Event>,
+    pub halted: Vec<Halted>,
     pub autosave_error: Option<String>,
 }
 
@@ -37,6 +44,9 @@ impl Session {
             content_id: sim::fingerprint(&rules),
             world,
             history: Vec::new(),
+            standing: BTreeMap::new(),
+            detours: BTreeMap::new(),
+            instructions: Vec::new(),
             autosave: None,
             trace: None,
         })
@@ -58,29 +68,48 @@ impl Session {
 
     pub fn play(&mut self, actor: ActorId, order: &Order) -> Result<Committed, Refusal> {
         let round = self.world.round();
-        let mut events = self.record(actor, order)?;
-        while self.memories.contains_key(&self.world.map().actor) {
-            events.pop();
-            events.push(self.play_computer_turn());
-        }
-        let autosave_error = if self.world.round() != round {
-            self.autosave
-                .as_ref()
-                .and_then(|path| self.save(path).err())
-        } else {
-            None
+        let mut committed = Committed {
+            events: self.give(actor, order)?,
+            ..Committed::default()
         };
-        Ok(Committed {
-            events,
-            autosave_error,
-        })
+        while self.memories.contains_key(&self.world.map().actor) {
+            committed.events.pop();
+            committed.events.push(self.play_computer_turn());
+        }
+        if self.world.round() != round {
+            self.continue_standing(&mut committed);
+            committed.autosave_error = self
+                .autosave
+                .as_ref()
+                .and_then(|path| self.save(path).err());
+        }
+        Ok(committed)
     }
 
-    fn record(&mut self, actor: ActorId, order: &Order) -> Result<Vec<Event>, Refusal> {
+    fn give(&mut self, actor: ActorId, order: &Order) -> Result<Vec<Event>, Refusal> {
+        let by_human = self.human_turn();
+        let mut events = self.record(actor, order, false)?;
+        if by_human {
+            if let Some(unit) = standing::commanded_unit(order) {
+                self.dismiss(unit);
+            }
+            if let Some(Event::TurnEnded { unresolved, .. }) = events.first_mut() {
+                self.leave_out_standing(unresolved);
+            }
+        }
+        Ok(events)
+    }
+
+    fn record(
+        &mut self,
+        actor: ActorId,
+        order: &Order,
+        from_standing: bool,
+    ) -> Result<Vec<Event>, Refusal> {
         let round = self.world.round();
         let outcome = self.advance(actor, order);
-        self.history
-            .push(Record::new(round, actor, order, &outcome, &self.world));
+        let record = Record::new(round, actor, order, from_standing, &outcome, &self.world);
+        self.history.push(record);
         outcome
     }
 

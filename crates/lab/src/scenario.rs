@@ -1,5 +1,7 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
-use session::{RivalTurn, Session};
+use session::{Committed, Halted, Input, Instruction, RivalTurn, Session, Standing};
 use sim::{
     CityId, CityView, Event, Hex, Ledger, MovePreview, Observation, Order, Refusal, Settlement,
     UnitId, WorldDefinition,
@@ -16,6 +18,8 @@ pub struct Scenario {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Step {
     Order(Order),
+    Standing(Instruction),
+    StandingOrders,
     Inspect { city: CityId },
     Observe,
     PreviewMove { unit: UnitId, path: Vec<Hex> },
@@ -28,6 +32,7 @@ enum Step {
 enum Outcome {
     Accepted(Vec<Event>),
     Refused(String),
+    StandingOrders(BTreeMap<UnitId, Standing>),
     Inspected(Box<CityView>),
     Observed(Box<Observation>),
     PreviewedMove(MovePreview),
@@ -39,6 +44,8 @@ enum Outcome {
 pub struct StepResult {
     step: Step,
     outcome: Outcome,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    halted: Vec<Halted>,
 }
 
 impl Scenario {
@@ -52,7 +59,7 @@ impl Scenario {
 
     pub fn explain(self, city: CityId, rules: &str) -> Result<Ledger, String> {
         let mut session = Session::new(self.world, rules)?;
-        play_orders(&mut session, self.steps);
+        play_inputs(&mut session, &self.steps);
         session
             .world()
             .explain_city(city)
@@ -62,7 +69,7 @@ impl Scenario {
     pub fn trace(self, rules: &str) -> Result<Vec<RivalTurn>, String> {
         let mut session = Session::new(self.world, rules)?;
         session.start_trace();
-        play_orders(&mut session, self.steps);
+        play_inputs(&mut session, &self.steps);
         Ok(session.take_trace())
     }
 
@@ -81,26 +88,27 @@ impl Scenario {
     }
 
     pub fn check(&self, session: &Session) -> Result<(), String> {
-        session.check_script(&self.world, self.steps.iter().filter_map(order), true)
+        session.check_script(&self.world, self.steps.iter().filter_map(input), true)
     }
 
     pub fn resume(self, session: &mut Session) -> Result<Vec<StepResult>, String> {
         let mut steps = self.steps.iter();
-        session.check_script(&self.world, steps.by_ref().filter_map(order), false)?;
+        session.check_script(&self.world, steps.by_ref().filter_map(input), false)?;
         let consumed = self.steps.len() - steps.len();
         perform(session, self.steps.into_iter().skip(consumed), None)
     }
 }
 
-fn play_orders(session: &mut Session, steps: Vec<Step>) {
-    for order in steps.iter().filter_map(order) {
-        let _ = session.play(session.world().map().actor, order);
+fn play_inputs(session: &mut Session, steps: &[Step]) {
+    for step in steps.iter().filter(|step| input(step).is_some()) {
+        let _ = perform_step(session, step);
     }
 }
 
-fn order(step: &Step) -> Option<&Order> {
+fn input(step: &Step) -> Option<Input<'_>> {
     match step {
-        Step::Order(order) => Some(order),
+        Step::Order(order) => Some(Input::Order(order)),
+        Step::Standing(instruction) => Some(Input::Standing(instruction)),
         _ => None,
     }
 }
@@ -115,9 +123,13 @@ fn perform(
         if until == Some(session.world().round()) && session.human_turn() {
             break;
         }
-        let outcome = perform_step(session, &step)
-            .unwrap_or_else(|reason| Outcome::Refused(reason.to_string()));
-        results.push(StepResult { step, outcome });
+        let (outcome, halted) = perform_step(session, &step)
+            .unwrap_or_else(|reason| (Outcome::Refused(reason.to_string()), Vec::new()));
+        results.push(StepResult {
+            step,
+            outcome,
+            halted,
+        });
     }
     if let Some(round) = until
         && (session.world().round() != round || !session.human_turn())
@@ -129,23 +141,26 @@ fn perform(
     Ok(results)
 }
 
-fn perform_step(session: &mut Session, step: &Step) -> Result<Outcome, Refusal> {
+fn perform_step(session: &mut Session, step: &Step) -> Result<(Outcome, Vec<Halted>), Refusal> {
     let world = session.world();
-    match step {
-        Step::Order(order) => {
-            let committed = session.play(world.map().actor, order)?;
-            if let Some(error) = committed.autosave_error {
-                eprintln!("turn committed, autosave failed: {error}");
-            }
-            Ok(Outcome::Accepted(committed.events))
+    let outcome = match step {
+        Step::Order(order) => return Ok(accepted(session.play(world.map().actor, order)?)),
+        Step::Standing(instruction) => return Ok(accepted(session.instruct(*instruction)?)),
+        Step::StandingOrders => Outcome::StandingOrders(session.standing().clone()),
+        Step::Inspect { city } => Outcome::Inspected(Box::new(world.inspect_city(*city)?)),
+        Step::Observe => Outcome::Observed(Box::new(world.observe())),
+        Step::PreviewMove { unit, path } => {
+            Outcome::PreviewedMove(world.map().preview_move(*unit, path)?)
         }
-        Step::Inspect { city } => Ok(Outcome::Inspected(Box::new(world.inspect_city(*city)?))),
-        Step::Observe => Ok(Outcome::Observed(Box::new(world.observe()))),
-        Step::PreviewMove { unit, path } => world
-            .map()
-            .preview_move(*unit, path)
-            .map(Outcome::PreviewedMove),
-        Step::Reachable { unit } => world.map().reachable(*unit).map(Outcome::Reachable),
-        Step::PreviewSettlement => Ok(Outcome::Previewed(world.preview_settlement())),
+        Step::Reachable { unit } => Outcome::Reachable(world.map().reachable(*unit)?),
+        Step::PreviewSettlement => Outcome::Previewed(world.preview_settlement()),
+    };
+    Ok((outcome, Vec::new()))
+}
+
+fn accepted(committed: Committed) -> (Outcome, Vec<Halted>) {
+    if let Some(error) = committed.autosave_error {
+        eprintln!("turn committed, autosave failed: {error}");
     }
+    (Outcome::Accepted(committed.events), committed.halted)
 }

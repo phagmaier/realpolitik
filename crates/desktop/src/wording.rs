@@ -3,6 +3,8 @@ use sim::{
     Terrain, UnitKind,
 };
 
+use crate::app::Walk;
+
 pub(crate) fn title(id: &str) -> String {
     capitalized(&id.replace('_', " "))
 }
@@ -39,6 +41,19 @@ pub(crate) fn turns(count: impl Into<i128>) -> String {
     match count.into() {
         1 => "1 turn".into(),
         n => format!("{n} turns"),
+    }
+}
+
+pub(crate) fn turns_left(walk: &Walk) -> String {
+    let ways = walk.ways.as_ref();
+    let Some((ways, count)) = ways.and_then(|ways| Some((ways, ways.turns(walk.to)?))) else {
+        return "No known way now".into();
+    };
+    let count = turns(count.max(1));
+    if ways.is_uncertain(walk.to) {
+        format!("Maybe {count}")
+    } else {
+        count
     }
 }
 

@@ -1,11 +1,12 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 
 use serde::Deserialize;
-use session::Session;
+use session::{Committed, Halted, Instruction, Session, Standing};
 use sim::{
-    CityId, CityView, Event, Observation, Order, Refusal, Rulebook, Unit, UnitId, Unresolved,
+    CityId, CityView, Event, Hex, Observation, Order, Refusal, Rulebook, Unit, UnitId, Unresolved,
     WorldDefinition,
 };
 
@@ -17,6 +18,7 @@ const OPENING: &str = include_str!("../../../scenarios/rival.json");
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     Play(Order),
+    Instruct(Instruction),
     Save(PathBuf),
     Load(PathBuf),
 }
@@ -24,6 +26,7 @@ pub enum Command {
 pub(crate) enum Outcome {
     Played {
         events: Vec<Event>,
+        halted: Vec<Halted>,
         autosave_error: Option<String>,
     },
     Refused(Refusal),
@@ -40,6 +43,8 @@ pub(crate) struct Reply {
 pub struct View {
     pub observation: Observation,
     pub unresolved: Vec<Unresolved>,
+    pub standing: BTreeMap<UnitId, Standing>,
+    pub detours: BTreeMap<UnitId, BTreeSet<Hex>>,
     pub book: Arc<Rulebook>,
 }
 
@@ -47,7 +52,9 @@ impl View {
     fn of(session: &Session, book: Arc<Rulebook>) -> Arc<Self> {
         Arc::new(Self {
             observation: session.world().observe(),
-            unresolved: session.world().unresolved_decisions(),
+            unresolved: session.unresolved_decisions(),
+            standing: session.standing().clone(),
+            detours: session.detours().clone(),
             book,
         })
     }
@@ -57,7 +64,7 @@ impl View {
     }
 
     pub fn unit(&self, id: UnitId) -> Option<&Unit> {
-        self.observation.map.units.iter().find(|unit| unit.id == id)
+        self.observation.map.unit(id)
     }
 }
 
@@ -150,6 +157,7 @@ impl Desk {
     fn answer(&mut self, command: Command) {
         let outcome = match command {
             Command::Play(order) => self.play(&order),
+            Command::Instruct(instruction) => outcome_of(self.session.instruct(instruction)),
             Command::Save(path) => match self.session.save(&path) {
                 Ok(()) => Outcome::Saved(path),
                 Err(problem) => Outcome::Failed(format!("Not saved. {problem}")),
@@ -189,12 +197,25 @@ impl Desk {
             _ => None,
         };
         let actor = self.session.world().map().actor;
-        match self.session.play(actor, order) {
-            Ok(committed) => Outcome::Played {
-                events: committed.events,
-                autosave_error: committed.autosave_error.or(autosave_problem),
-            },
-            Err(refusal) => Outcome::Refused(refusal),
-        }
+        let result = self.session.play(actor, order);
+        outcome_of(result.map(|committed| Committed {
+            autosave_error: committed.autosave_error.or(autosave_problem),
+            ..committed
+        }))
+    }
+}
+
+fn outcome_of(result: Result<Committed, Refusal>) -> Outcome {
+    match result {
+        Ok(Committed {
+            events,
+            halted,
+            autosave_error,
+        }) => Outcome::Played {
+            events,
+            halted,
+            autosave_error,
+        },
+        Err(refusal) => Outcome::Refused(refusal),
     }
 }

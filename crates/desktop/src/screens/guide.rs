@@ -9,10 +9,10 @@ const CONTROLS: [(&str, &str, &str); 17] = [
     ("Next decision, then end the turn", "Blue button", "Enter"),
     ("End the turn anyway", "End turn anyway", "Shift+Enter"),
     ("Select what is on a hex", "Click", "Arrows, then Space"),
-    ("Move the selected unit", "Right-click", "Arrows, then M"),
+    ("Move a unit, near or far", "Right-click", "Arrows, then M"),
     ("Found a city", "Button", "F"),
     ("Build an improvement", "Button", "I"),
-    ("Skip a unit, or let it sleep", "Buttons", "S or Z"),
+    ("Skip, let sleep, stop a long walk", "Buttons", "S, Z, X"),
     ("Add to a city's queue", "Buttons", "1 to 9"),
     ("Work or buy the marked hex", "Buttons", "W or B"),
     ("Technology tree", "Research button", "T"),
@@ -50,7 +50,7 @@ pub(crate) fn show(ui: &mut Ui) {
             ui.label(theme::heading("Map symbols"));
             legend(ui);
             ui.add_space(4.0);
-            ui.label("A solid blue line is your border. A dashed red line is a rival's.");
+            ui.label("A solid blue line is your border. A dashed red line is a rival's. A flag marks the end of a long walk.");
             ui.label("Round marks are your units, filled while they can still act. Red diamonds are rivals.");
             ui.label("A dotted route or outline crosses land out of sight, where a unit may have to stop early.");
             ui.label("Hatched land is out of sight, drawn as you last saw it. Blank land is unexplored.");

@@ -63,7 +63,7 @@ impl Session {
             } else {
                 plan(&self.world.observe(), self.world.rulebook())
             };
-            let outcome = self.record(actor, &decision.order);
+            let outcome = self.record(actor, &decision.order, false);
             let ends = decision.order == Order::EndTurn;
             decisions.push(decision);
             match outcome {

@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use session::Halted;
 use sim::{ActorId, CityReport, Event, Hex, Quantity, Settlement, UnitKind};
 
 use crate::decisions::Place;
@@ -40,6 +41,16 @@ pub(crate) fn from_events(before: &View, after: &View, events: &[Event]) -> Vec<
     }
     sightings(before, after, &mut alerts);
     alerts
+}
+
+pub(crate) fn stopped(view: &View, halted: &Halted) -> Alert {
+    let name = view.unit(halted.unit).map(|unit| wording::unit(unit.kind));
+    let text = format!(
+        "{} stopped. {}",
+        name.unwrap_or("Unit"),
+        wording::refusal(&halted.reason)
+    );
+    Alert::urgent(text, Place::Unit(halted.unit))
 }
 
 fn settled(before: &View, after: &View, accounts: &Settlement, alerts: &mut Vec<Alert>) {
@@ -163,6 +174,7 @@ fn sightings(before: &View, after: &View, alerts: &mut Vec<Alert>) {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::sync::Arc;
 
     use serde_json::json;
@@ -176,6 +188,8 @@ mod tests {
         View {
             observation: world.observe(),
             unresolved: Vec::new(),
+            standing: BTreeMap::new(),
+            detours: BTreeMap::new(),
             book: Arc::new(world.rulebook().clone()),
         }
     }

@@ -4,10 +4,10 @@ use eframe::egui::{
     Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2,
     vec2,
 };
-use sim::{ActorId, CityView, Hex, Journeys, MapView, Resource, Unit, UnitKind, Yields};
+use sim::{ActorId, CityView, Hex, Journeys, MapView, Resource, Unit, UnitId, UnitKind, Yields};
 
+use crate::app::Walk;
 use crate::camera::{Projection, SIDES, neighbor};
-use crate::decisions::Resting;
 use crate::desk::View;
 use crate::{symbols, theme, wording};
 
@@ -23,6 +23,7 @@ const PLATE_ROW: f32 = 0.52;
 const UNIT_ROW: f32 = 0.3;
 const FOOT_ROW: f32 = 0.7;
 const UNIT_COLUMN: f32 = 0.38;
+const PLATE_REACH: u32 = 2;
 
 pub(crate) struct Scene<'a> {
     pub(crate) view: &'a View,
@@ -31,7 +32,8 @@ pub(crate) struct Scene<'a> {
     pub(crate) unit: Option<&'a Unit>,
     pub(crate) journeys: Option<&'a Journeys>,
     pub(crate) city: Option<&'a CityView>,
-    pub(crate) resting: &'a Resting,
+    pub(crate) skipped: &'a BTreeSet<UnitId>,
+    pub(crate) walk: Option<&'a Walk>,
     pub(crate) show_yields: bool,
 }
 
@@ -73,7 +75,7 @@ pub(crate) fn paint(painter: &Painter, place: Projection, scene: &Scene) {
     }
     if let Some(unit) = scene.unit {
         atlas.outline(unit.at, 0.86, Stroke::new(3.0, theme::MARKED));
-        atlas.route();
+        atlas.routes();
     }
     atlas.cities();
     match scene.city {
@@ -288,24 +290,55 @@ impl<'a> Atlas<'a> {
         self.painter.extend(dots);
     }
 
-    fn route(&self) {
+    fn routes(&self) {
         let (Some(unit), Some(journeys)) = (self.scene.unit, self.scene.journeys) else {
             return;
         };
         let target = self.scene.hover.unwrap_or(self.scene.cursor);
-        if self.scene.city.is_some() || target == unit.at {
-            return;
+        let walk = self.scene.walk;
+        let considered = walk.is_none_or(|walk| walk.to != target) && target != unit.at;
+        let turns = journeys.turns(target).filter(|_| considered);
+        if let Some(walk) = walk {
+            if let Some(ways) = &walk.ways {
+                self.route(unit, ways, walk.to, theme::OWN);
+            }
+            self.flag(walk.to);
+            if turns.is_none() || target.distance(walk.to) > PLATE_REACH {
+                self.arrival(walk.to, &wording::turns_left(walk), theme::OWN);
+            }
         }
-        let route = journeys.route(target);
-        let Some(turns) = journeys.turns(target) else {
-            return;
-        };
+        if let Some(turns) = turns {
+            let end = self.route(unit, journeys, target, theme::INK);
+            self.painter.circle_filled(end, 5.0, theme::INK);
+            let text = match (turns, journeys.is_uncertain(target)) {
+                (0, false) => "This turn".to_owned(),
+                (0, true) => "Maybe this turn".to_owned(),
+                (n, false) => wording::turns(n),
+                (n, true) => format!("Maybe {}", wording::turns(n)),
+            };
+            self.arrival(target, &text, theme::INK);
+        }
+    }
+
+    fn flag(&self, hex: Hex) {
+        let at = self.place.center_of(hex);
+        let radius = self.place.radius * 0.3;
+        self.painter
+            .circle(at, radius, theme::PAPER, Stroke::new(2.0, theme::OWN));
+        symbols::draw(self.painter, symbols::FLAG, at, radius * 0.6, theme::OWN);
+    }
+
+    fn arrival(&self, hex: Hex, text: &str, color: Color32) {
+        self.plate(self.place.offset(hex, 0.0, -0.55), text, color);
+    }
+
+    fn route(&self, unit: &Unit, journeys: &Journeys, target: Hex, color: Color32) -> Pos2 {
         let mut from = self.place.center_of(unit.at);
-        for hex in route {
+        for hex in journeys.route(target) {
             let to = self.place.center_of(hex);
-            let stroke = Stroke::new(3.0, theme::INK);
+            let stroke = Stroke::new(3.0, color);
             if journeys.is_uncertain(hex) {
-                self.dotted(&[from, to], 2.0, theme::INK);
+                self.dotted(&[from, to], 2.0, color);
             } else if journeys.turns(hex) == Some(0) {
                 self.painter.line_segment([from, to], stroke);
             } else {
@@ -314,18 +347,7 @@ impl<'a> Atlas<'a> {
             }
             from = to;
         }
-        self.painter.circle_filled(from, 5.0, theme::INK);
-        let text = match (turns, journeys.is_uncertain(target)) {
-            (0, false) => "This turn".to_owned(),
-            (0, true) => "Maybe this turn".to_owned(),
-            (n, false) => wording::turns(n),
-            (n, true) => format!("Maybe {}", wording::turns(n)),
-        };
-        self.plate(
-            from + vec2(0.0, -self.place.radius * 0.55),
-            &text,
-            theme::INK,
-        );
+        from
     }
 
     fn plate(&self, center: Pos2, text: &str, fill: Color32) -> Rect {
@@ -448,7 +470,9 @@ impl<'a> Atlas<'a> {
         let radius = self.place.radius * 0.3;
         for unit in &self.map().units {
             let at = spot(unit.at, unit.kind);
-            let ready = unit.movement > 0 && !self.scene.resting.contains_key(&unit.id);
+            let ready = unit.movement > 0
+                && !self.scene.skipped.contains(&unit.id)
+                && !self.scene.view.standing.contains_key(&unit.id);
             let (fill, glyph) = if ready {
                 (theme::OWN, Color32::WHITE)
             } else {

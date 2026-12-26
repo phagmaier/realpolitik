@@ -11,10 +11,10 @@ use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use rivals::{Memory, Turn};
 use serde::Deserialize;
-use session::Session;
+use session::{Instruction, Session, Standing};
 use sim::{
-    ActorId, CityId, Event as Outcome, Hex, Improvement, Observation, Order, Unit, UnitId,
-    UnitKind, WorldDefinition,
+    ActorId, CityId, Event as Outcome, Hex, Improvement, Observation, Order, Unit, UnitDefinition,
+    UnitId, UnitKind, WorldDefinition,
 };
 use table::{Hands, Table, fresh_folder, plan_turn, title};
 use window::Gesture;
@@ -29,6 +29,7 @@ const START: Hex = Hex { column: 3, row: 3 };
 const LAPTOP: Vec2 = vec2(1128.0, 752.0);
 const MONITOR: Vec2 = vec2(1920.0, 1080.0);
 const LAST_ROUND: u32 = 60;
+const PANEL_MARGIN: f32 = 12.0;
 
 fn headless() -> Session {
     #[derive(Deserialize)]
@@ -158,9 +159,10 @@ fn previews_match_outcomes(table: &Table) {
 fn every_screen_fits(table: &mut Table) {
     let cities: Vec<_> = table.app().view().observation.cities.clone();
     let window = table.harness.ctx.content_rect();
+    let unclipped = window.with_max_y(window.bottom() - PANEL_MARGIN);
     let fits = |table: &Table, screen: &str| {
         for (text, rect) in table.texts() {
-            assert!(window.contains_rect(rect), "{screen}: {text} at {rect}");
+            assert!(unclipped.contains_rect(rect), "{screen}: {text} at {rect}");
         }
     };
     for city in cities {
@@ -433,6 +435,117 @@ fn one_button_leads_through_every_decision_and_then_ends_the_turn() {
     );
 }
 
+fn far_walk(table: &mut Table, hands: Hands, to: Hex) -> Vec<Command> {
+    table.select(hands, START, WARRIOR);
+    match hands {
+        Hands::Pointer => {
+            let at = table.app().projection().center_of(to);
+            table.click_with(PointerButton::Secondary, at);
+            table.settle()
+        }
+        Hands::Keyboard => {
+            table.point(hands, to);
+            table.key(Key::M)
+        }
+    }
+}
+
+#[test]
+fn a_long_walk_goes_the_same_way_by_pointer_by_keyboard_and_headless() {
+    let to = Hex { column: 9, row: 6 };
+    let walk = Instruction {
+        unit: UnitId(2),
+        order: Some(Standing::GoTo(to)),
+    };
+    let folder = fresh_folder("walk-headless");
+    fs::create_dir_all(&folder).unwrap();
+    let mut plain = headless();
+    plain
+        .enable_autosave(&folder.join("autosave.json"))
+        .unwrap();
+    plain.instruct(walk).unwrap();
+    let map = plain.world().map();
+    let left = map.journeys(*map.unit(walk.unit).unwrap()).turns(to);
+    let left = format!("Maybe {} turns", left.unwrap());
+    let mut tables = [Hands::Pointer, Hands::Keyboard].map(|hands| {
+        let mut table = opened(&format!("walk-{hands:?}"));
+        let answered = far_walk(&mut table, hands, to);
+        assert_eq!(answered, [Command::Instruct(walk)]);
+        assert!(table.reads("Walking to column 9, row 6"));
+        assert!(table.reads(&left));
+        table
+    });
+    let mut rounds = 0;
+    while !plain.standing().is_empty() {
+        plain.play(HUMAN, &Order::EndTurn).unwrap();
+        let expected = fs::read(folder.join("autosave.json")).unwrap();
+        for (table, hands) in tables.iter_mut().zip([Hands::Pointer, Hands::Keyboard]) {
+            table.end_turn(hands);
+            let written = fs::read(table.folder.join("autosave 1.json")).unwrap();
+            assert!(written == expected, "round {} by {hands:?}", round(table));
+        }
+        rounds += 1;
+        assert!(rounds < 10, "still walking");
+    }
+    assert!(rounds > 1, "a walk of several turns");
+    for table in &tables {
+        assert_eq!(table.app().view().unit(UnitId(2)).unwrap().at, to);
+        assert!(!table.has_button("Stop walking"));
+    }
+}
+
+#[test]
+fn a_walking_unit_leaves_the_decisions_until_it_is_told_to_stop() {
+    let mut table = with_capital("stop-walking");
+    far_walk(&mut table, Hands::Pointer, Hex { column: 9, row: 6 });
+    let waits = |table: &Table| table.reads("Give orders: Warrior");
+    table.key_with(Modifiers::SHIFT, Key::Enter);
+    assert!(!waits(&table));
+    let at = table.app().view().unit(UnitId(2)).unwrap().at;
+    table.select(Hands::Keyboard, at, WARRIOR);
+    table.key(Key::S);
+    let notice = Some("This unit already has orders.");
+    assert_eq!(table.app().notice(), notice);
+    table.push("Stop walking");
+    table.key_with(Modifiers::SHIFT, Key::Enter);
+    assert_eq!(table.app().view().unit(UnitId(2)).unwrap().at, at);
+    table.key(Key::Escape);
+    let mut prompts = 0;
+    while !waits(&table) {
+        table.key(Key::Enter);
+        prompts += 1;
+        assert!(prompts < 5, "the warrior never asks");
+    }
+}
+
+#[test]
+fn a_sleeping_unit_is_still_asleep_after_loading() {
+    let mut table = with_capital("asleep");
+    table.select(Hands::Keyboard, START, WARRIOR);
+    table.key(Key::Z);
+    table.key(Key::F5);
+    table.key(Key::Z);
+    assert!(table.has_button("Sleep"));
+    table.key(Key::F9);
+    table.select(Hands::Keyboard, START, WARRIOR);
+    assert!(table.has_button("Wake"));
+}
+
+#[test]
+fn a_walk_that_is_stopped_raises_an_alert_that_says_why() {
+    let mut table = opened("walk-stopped");
+    let scout = Hex { column: 4, row: 3 };
+    far_walk(&mut table, Hands::Pointer, scout);
+    assert!(table.reads("Walking to column 4, row 3"));
+    assert!(table.reads("1 turn"));
+    table.key(Key::Escape);
+    table.key_with(Modifiers::SHIFT, Key::Enter);
+    table.push("Warrior stopped. Column 4, row 3 is occupied.");
+    assert_eq!(table.app().selection(), WARRIOR);
+    assert!(table.has_button("Give orders: Scout"));
+    assert!(!table.has_button("Stop walking"));
+}
+
 #[test]
 fn an_alert_jumps_to_its_cause() {
     let mut table = with_capital("alerts");
@@ -455,15 +568,6 @@ fn every_refusal_says_why() {
         assert_eq!(table.app().notice(), Some(reason));
         assert!(table.reads(reason));
     }
-    let far = Hex { column: 12, row: 3 };
-    table.point(Hands::Keyboard, far);
-    while table.app().view().unit(UnitId(2)).unwrap().movement > 0 {
-        table.key(Key::M);
-        table.point(Hands::Keyboard, far);
-    }
-    table.key(Key::M);
-    let notice = table.app().notice().unwrap();
-    assert!(notice.starts_with("Not enough movement left."), "{notice}");
     table.select(Hands::Keyboard, START, CAPITAL);
     assert!(table.reads("Settler: Needs four citizens."));
     let farther = Hex { column: 3, row: 5 };
@@ -695,6 +799,48 @@ fn reopened(name: &str, game: &Session) -> Table {
     let mut table = Table::open(folder, LAPTOP);
     table.key(Key::F9);
     table
+}
+
+#[test]
+fn a_walk_that_stops_at_once_says_why_and_drops_what_was_waiting() {
+    let at = |column: u16| Hex { column, row: 0 };
+    let unit = |owner, id, at| UnitDefinition {
+        id: UnitId(id),
+        owner,
+        kind: UnitKind::Warrior,
+        at,
+    };
+    let rival = ActorId(2);
+    let mut world: WorldDefinition = serde_json::from_value(serde_json::json!({
+        "map": {"columns": 12, "rows": 1, "tiles": [{"at": at(3), "terrain": "hill"}]},
+        "city_center": {}, "buildings": [], "rivals": [{"actor": rival}],
+        "settler": {"id": 1, "at": at(0)}
+    }))
+    .unwrap();
+    world.units = vec![unit(HUMAN, 2, at(2)), unit(rival, 1, at(5))];
+    let mut game = Session::new(world, RULES).unwrap();
+    let go = |unit, path: &[u16]| Order::Move {
+        unit: UnitId(unit),
+        path: path.iter().copied().map(at).collect(),
+    };
+    game.play(HUMAN, &go(2, &[1, 0])).unwrap();
+    game.play(HUMAN, &Order::EndTurn).unwrap();
+    game.play(rival, &go(1, &[4, 3])).unwrap();
+    game.play(rival, &Order::EndTurn).unwrap();
+
+    let mut table = reopened("silent-stop", &game);
+    table.select(Hands::Keyboard, at(0), WARRIOR);
+    table.point(Hands::Keyboard, at(8));
+    table.gesture(Gesture::Key(Modifiers::NONE, Key::M));
+    table.gesture(Gesture::Key(Modifiers::SHIFT, Key::Enter));
+    let answered = table.settle();
+    assert!(
+        matches!(answered[..], [Command::Instruct(_)]),
+        "{answered:?}"
+    );
+    assert_eq!(table.app().view().unit(UnitId(2)).unwrap().at, at(2));
+    let notice = "Stopped. Column 3, row 0 is occupied. What you did next was not used.";
+    assert_eq!(table.app().notice(), Some(notice));
 }
 
 fn first_round_with(ready: impl Fn(&Observation) -> bool) -> Session {
