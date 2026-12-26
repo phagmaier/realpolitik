@@ -81,6 +81,16 @@ Links point to the 5.5.1 release tag. Unlinked descriptions come from the base g
 | Science win | Launch program and ship components | Match. [Rules](SPEC.md#endings) | M7 |
 | Score win | Highest score at the turn limit | Match. [Rules](SPEC.md#endings) | M7 |
 
+## Playing the turn
+
+| System | Vox Populi | Ours | Milestone |
+| --- | --- | --- | --- |
+| Queued moves and automation | [Queued moves carry on by themselves](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/CvGameCoreDLL_Expansion2/CvUnitMission.cpp#L58), and units can [explore](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/CvGameCoreDLL_Expansion2/CvHomelandAI.cpp#L2807) or work unattended | Match. [Rules](SPEC.md#standing-orders) | M2 |
+| Locking and releasing citizens | Choosing a worked tile [frees its citizen](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/CvGameCoreDLL_Expansion2/CvCityCitizens.cpp#L2485); choosing the center resets them all | Match. [Rules](SPEC.md#cities) | M2 |
+| City names | [A list for each civilization](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/CvGameCoreDLL_Expansion2/CvPlayer.cpp#L4699) | Match, shuffled so that a name does not reveal a count. [Rules](SPEC.md#cities) | M2 |
+| City banners, city list, notification log and minimap | [Banner](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/%281%29%20Community%20Patch/LUA/CityBannerManager.lua), [list](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/%282%29%20Vox%20Populi/Core%20Files/Overrides/CityList.lua), [log](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/%281%29%20Community%20Patch/Core%20Files/Overrides/NotificationLogPopup.lua), [minimap](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/%281%29%20Community%20Patch/Core%20Files/Overrides/MiniMapPanel.lua) | Match, with our own layout. [Rules](SPEC.md#interface) | M2 |
+| Advice on city sites | The AI [scores sites](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/CvGameCoreDLL_Expansion2/CvPlayer.cpp#L48200); the base game marks some for the player | **Adapt.** Give the reasons and the unknowns, not only a mark. [Rules](SPEC.md#interface) | M2 |
+
 ## Skipped
 
 | System | Reason |

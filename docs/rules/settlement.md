@@ -33,7 +33,7 @@ which is 12, 21, 32, 45 and 60 for the first five sizes, 165 at size 10 and 525 
 
 A new city has one citizen. Each citizen works one available tile in the city's [territory](../SPEC.md#first-expansion) within three hexes, and the city center is always worked as well. Hexes are addressed by column and row from zero, and odd rows sit half a hex to the right.
 
-By default the governor fills the tiles with the highest total yield first. Ties go to more food, then more production, then the lowest column, then the lowest row. Locking a tile puts a citizen there ahead of the governor's choice. A city never holds more locks than citizens and releases the oldest first, so locking a second tile moves an only citizen.
+By default the governor fills the tiles with the highest total yield first. Ties go to more food, then more production, then the lowest column, then the lowest row. Locking a tile puts a citizen there ahead of the governor's choice. A city never holds more locks than citizens and releases the oldest first, so locking a second tile moves an only citizen. Releasing a lock hands that citizen back to the governor at once, who may well leave it where it is.
 
 ## Production
 

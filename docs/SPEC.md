@@ -7,6 +7,7 @@ Lead a civilization from its first city to the space age on a generated hex map,
 **Owner decisions.** Changing any of these needs the owner's approval.
 
 - **Direction (2026-12-25).** Match Vox Populi's systems, depth and pacing, with original content. Route dependence is a signature feature, not the core. This replaces the earlier contract, in which route dependence was the defining choice and reproducing another game's rules was excluded. [Vox Populi parity](PARITY.md) lists every system and whether we match, adapt or skip it.
+- **Feel and look (2026-12-25, after [build 1](evidence/owner-build-1.md)).** Aim for the overall feel of Civilization V with Vox Populi, not only its depth. Keep the 2D historical atlas, but make the world in it alive, distinctive and immersive rather than a working board-game prototype. Never trade away readability, accessibility, performance or a clear difference between terrain, ownership, units and improvements.
 - One human against seven computer empires. Offline, Linux desktop, ordinary integrated graphics. No multiplayer, hotseat, online services, external game installation or dedicated graphics card.
 - The first playable *release* is the full campaign, not a demo, short scenario or early-era game. The owner plays internal builds at every milestone; none of them counts as that release.
 - Standard world of roughly 4,000 hexes. Aim for 300–400 rounds in a contested game. A win takes effect as soon as it is earned, even in an earlier age.
@@ -60,9 +61,10 @@ After the last actor, the **world step** runs once: dated treaties and effects e
 ## Cities
 
 - **Yields.** Food, production, gold, science, culture, faith and tourism come from worked tiles, specialists, buildings, trade and effects. Every total opens into a ledger that names each source. All rules content changes yields through one [effects system](adr/0002-content-effects.md).
-- **Citizens.** Each citizen works a tile within three hexes or fills a specialist slot, and eats two food. The governor assigns citizens by a chosen focus; the player can lock tiles and slots. Show the marginal change before moving a citizen. A normal round should not require reopening unchanged cities.
-- **Production.** One queue per city for units, buildings, wonders, projects and [conversion processes](rules/settlement.md#production). Preserve progress when switching. Gold *invests* in a building to cut its remaining cost, once per building, rather than finishing it instantly. Gold can buy units, which arrive with no movement. Faith buys religious units and, later, great people.
+- **Citizens.** Each citizen works a tile within three hexes or fills a specialist slot, and eats two food. The governor assigns citizens by a chosen focus; the player can lock tiles and slots, and release them again. Before a citizen moves, show which tile gains one, which loses one, and the change in yields, growth and current production. A normal round should not require reopening unchanged cities.
+- **Production.** One queue per city for units, buildings, wonders, projects and [conversion processes](rules/settlement.md#production). Preserve progress when switching. Beside every choice show its time and what it would change in this city, worked out by the rules that will apply it. Gold *invests* in a building to cut its remaining cost, once per building, rather than finishing it instantly. Gold can buy units, which arrive with no movement. Faith buys religious units and, later, great people.
 - **Expansion.** Settlers cost production and one citizen, and need a city of at least four. Cities stand at least four hexes apart. Each city raises technology and policy costs and adds pressure on happiness, so both a small tall empire and a wide one must be viable. Later eras unlock settlers that found better-developed cities.
+- **Names.** Every people has its own list of historical city names. The first city takes the first name; later ones follow in an order shuffled by the campaign seed, so that seeing a rival's city does not reveal how many it has founded. A city keeps its name when it changes hands.
 - **Borders.** Stored culture claims the most valuable nearby tile. Gold can buy one immediately. Tiles belong to one city at a time.
 - **Improvements.** Workers build farms, mines, plantations, camps, forts, roads and later railways over several rounds, and can be automated. Great people can build unique improvements. Improvements can be pillaged and repaired.
 - **Wonders.** World wonders exist once per world, need a technology and often a site condition, and cost more for each one already owned from the same era. National wonders exist once per empire and need a building in several cities.
@@ -281,21 +283,45 @@ If eight city-states have been conquered, the requirement is 28 but allies and h
 
 A native 2D atlas, not a 3D flyover. It must stay readable with this much information on screen.
 
-- **Map.** Pan, zoom, and select by pointer or keyboard. Overlays for yields, resources, borders, religion, tourism, trade, threats and connections. Show ownership and state by symbol or pattern as well as color.
-- **Screens.** City, technology tree, policies, religion, culture and great works, diplomacy and deals, city-states, trade routes, espionage, congress, military, resources, happiness, victory progress and event log.
-- **Flow.** One button leads to the next unresolved decision, then ends the turn. Alerts jump to their cause. Report a first meeting even if the other empire is already out of sight. Never require dismissing one dialog per event.
+- **Map.** Pan, zoom, and select by pointer or keyboard. Overlays for yields, resources, borders, religion, tourism, trade, threats and connections. Show ownership and state by symbol or pattern as well as color. Tint territory lightly inside its border.
+- **Camera.** Keep the map filling the view. Scroll at most two hexes past its edge, and open closer on a map too small to fill the view.
+- **Zoom.** From further away show less, not the same things smaller. Text that would drop below 13 points or touch its neighbor gives way to a simpler mark or disappears.
+- **Banners.** The player's cities show name, citizens, progress to growth, current production and turns left. A foreign city shows only what the player has observed.
+- **Minimap.** Known land, borders and the part in view. Unexplored land stays blank.
+- **City sites.** With a settler selected, mark where a city could stand and give the reasons: known yields, resources, spacing and what it could connect to. Say what is unknown instead of guessing.
+- **Screens.** City, technology tree, policies, religion, culture and great works, diplomacy and deals, city-states, trade routes, espionage, congress, military, resources, happiness, victory progress and event log. One screen lists every city and changes its production in place.
+- **Flow.** One button leads to the next unresolved decision, then ends the turn. After an order that leaves a unit nothing to do, the game moves on to the next decision by itself; a setting turns this off. It never does so while the player is only looking around, and a key pressed beforehand still applies to the unit that was shown. Alerts jump to their cause. Report a first meeting even if the other empire is already out of sight. Never require dismissing one dialog per event. Every alert stays in the event log by round, and the log is saved with the game.
 - **Explanations.** Every number opens its ledger. Every refused action says why. Selecting an isolated city answers what stopped, what still works, who can reopen the route and what could bypass it.
 - **Handbook.** A searchable in-game reference with an entry for every unit, building, technology, policy and concept. Its rules text is generated from the content data, so it cannot disagree with the game. First-time hints can be switched off.
-- **Skip and sleep.** Skipping quiets a unit for this turn; sleeping quiets it until woken. Both only change which decisions the button visits, so they are not orders, never reach a save and are forgotten on loading.
+- **Skip.** Skipping quiets a unit for this turn. It only changes which decisions the button visits, so it is not an order and never reaches a save. Sleeping is a [standing order](#standing-orders).
+- **Motion.** Units travel along their path. Founding, growth, new land, finished work, discoveries, first meetings and a new turn each get a brief, quiet mark where they happened, and a discovery names what it unlocked. Motion never delays input and never shows anything out of sight. It can be shortened or turned off, and nothing is conveyed by motion alone.
+- **Settings.** Kept on this computer, outside saves, so they never change a campaign.
 - **Sound.** Short cues for turn start, combat, discoveries and warnings, plus quiet background music, with separate volume controls. Nothing is conveyed by sound alone.
 
 **Input.** Pointer and keyboard reach the same actions, and the in-game guide lists both. A map cursor moves with the arrow keys; Space selects at it and M moves the selected unit there. Selecting repeatedly on one hex cycles through units that can act, then the city, then spent units. With a city open, the first press on nearby land only points at it, so it can be worked or bought. While a turn, save or load is running, refuse anything that would change the world and say why, but keep panning, zooming and selecting. Input that follows an ordinary order waits for its result and then acts in the order it was given, on the item the player was shown. If the order is refused or cut short, or a save fails, drop what was waiting and say so. End each frame at its first key press or click, so that nothing arriving later changes what the press meant. A reply never pulls the cursor back if the player has moved on.
 
 **Atlas style.** Flat land colors on pale paper, each with its own drawn glyph, and Charter for all text. Ownership and state use shape as well as color: own borders are solid and own units round, foreign borders are dashed and foreign units diamonds. A filled token can still act. A route or reachable hex that depends on land out of sight is dotted and worded as a maybe. Remembered land is washed out and hatched, and unexplored land is blank. Keep each hex in rows so that nothing covers a label: terrain or yields at the top, units or citizens in the middle, improvements at the foot, and a city's name plate over its own hex only. Text is at least 13 points with a contrast of 4.5 to 1. New symbols join the same line-and-fill set and the [asset ledger](ASSETS.md).
 
+One small symbol per hex is a starting point. Move toward land that joins up, like a drawn map: woods and hills that vary and run across hexes, drawn coasts, improvements that belong to the landscape, and cities that grow with their population. Vary a drawing by its position, never by the game's random numbers.
+
+### Standing orders
+
+A standing order saves the player from repeating a decision already made. It is not a new power. Each step is an ordinary order, recorded, replayed and refused like any other, and it is chosen from the player's own observation alone.
+
+- **Go to.** Sending a unit beyond this turn's reach uses this turn's movement and remembers the destination. Find the route again each turn from what is known by then.
+- **Explore.** The unit chooses where to look by the rule [computer rivals](#opening-economy) use, until nothing in reach is left to see.
+- **Improve.** A worker takes jobs by the rivals' rule for workers.
+- **Sleep.** The unit stays quiet until woken.
+
+Standing orders continue in unit order as the player's turn opens, after settlement and before the autosave. What they uncover is then on the map before the first decision, and a unit that was stopped can still use its remaining movement. A unit with a standing order is not a waiting decision, even with movement to spare.
+
+Arriving ends the order. So does a blocked step or the loss of every known way: the unit then asks for orders and an alert says why. Any order given by hand replaces it, and it can be canceled at any time. The session keeps standing orders in the save, as it does the rivals' memories, because forgetting them would mean giving them all again.
+
+**Example.** On a single row of plains, a warrior at column 0 is sent to column 8. One order takes it to 3, 6 and 8 on successive turns. If a rival's unit is standing in sight at 7 when the third turn opens, there is no way round. The warrior stays at 6 with all 3 movement, and asks.
+
 ## Saves
 
-Save locally at human decision boundaries, including after any order. Autosave at the start of each human turn. A game claims its own autosave file when its first turn ends, and a loaded game claims a new one the same way, so neither playing on from an old save nor a second open window overwrites another game's autosave. There are ten files. When all are taken the oldest makes room, but never the one just loaded or one that an open window is using. Player saves cannot use the names of autosaves or the quick save. Keep the previous good save when a write is interrupted. A save counts once its file is in place: if only the folder sync after that fails, report success, because the new file is whole and a power cut could at worst bring back the previous one. Block every change to the world during save, load and rival turns. A failed or incompatible load names the problem, leaves current play intact and never regenerates a world. A resumed campaign must produce the same events, rival decisions and result for the same remaining orders, so a save includes each rival's memory. A replay follows the recorded rival orders and does not ask the planner again. A finished game reopens on its report.
+Save locally at human decision boundaries, including after any order. Autosave at the start of each human turn. A game claims its own autosave file when its first turn ends, and a loaded game claims a new one the same way, so neither playing on from an old save nor a second open window overwrites another game's autosave. There are ten files. When all are taken the oldest makes room, but never the one just loaded or one that an open window is using. Player saves cannot use the names of autosaves or the quick save. Keep the previous good save when a write is interrupted. A save counts once its file is in place: if only the folder sync after that fails, report success, because the new file is whole and a power cut could at worst bring back the previous one. Block every change to the world during save, load and rival turns. A failed or incompatible load names the problem, leaves current play intact and never regenerates a world. A resumed campaign must produce the same events, rival decisions and result for the same remaining orders, so a save includes each rival's memory and the player's [standing orders](#standing-orders). A replay follows the recorded rival orders and does not ask the planner again. A finished game reopens on its report.
 
 **Opening check.** Save [the expansion](../scenarios/expand.json) as round 30 opens. Loading returns to that decision without paying again. Continuing with the same script must match every event through round 60. A replay instead starts with the recorded setup and follows the recorded orders, including refusals but not queries. Compare at each order, including the world step on the last handoff. Report the first difference by order number (from 1), round, actor, action and field. Changing a goal counts even if it would give the same research queue. After the last order, the saved position must be the one the orders lead to.
 
@@ -331,13 +357,28 @@ Every screen must fit 1128 × 752 points. Also check the layout at 1920 × 1080 
 | A6 · Finality | Exercise each path, an early win, last-city defeat, simultaneous qualifiers, a failed world-leader vote, an exact score tie and the round limit. Stop at the decisive moment. |
 | A7 · Player readiness | Play from setup to results through the Linux interface, including save and resume, with every system reachable. Meet the hardware targets with reproducible evidence. |
 | A8 · Parity | Every system marked match or adapt in [parity](PARITY.md) works in the full campaign for people and rivals, and the content targets are met. |
-| A9 · Worth playing | The owner has played each milestone build, and their findings are resolved or explicitly deferred by them. |
+| A9 · Worth playing | The owner has played each milestone build and answered [the questions below](#owner-builds). Their findings are resolved or explicitly deferred by them. |
+
+### Owner builds
+
+The owner judges every build by these questions, besides the milestone's own. Bring the measurement along, but it never replaces the answer.
+
+| Question | Measure |
+| --- | --- |
+| Did you have to repeat a decision you had already made? | Presses per round in a scripted game; how often an unchanged city asks for attention |
+| Could you tell how your empire was doing at a glance? | None |
+| Did production and research choices say what they would do for you? | Every figure shown matches the ledger afterwards |
+| Was another city still a pleasure to run? | Decisions per city and round, by number of cities |
+| Could you read the map at every zoom? | Smallest text; labels that touch |
+| Did exploring turn up something that changed a plan? | How often a find changes the best known city site |
+| Were you looking forward to something next turn? | None |
+| Did you want to play one more turn? | None |
 
 ## Open questions
 
 Nothing here blocks the first task.
 
-- **Agents:** select and source the eight civilizations; design the technology graph; settle costs against the pacing targets.
+- **Agents:** select and source the eight civilizations, starting with the names of their cities; design the technology graph; settle costs against the pacing targets.
 - **Evidence needed from play:** how often games end before the industrial era, how much late-game management remains, and whether closing a pass offers several credible responses.
 
 Outside this release: other platforms, other map sizes and game speeds, a public mod kit, scenario and advanced starts, random events and 3D presentation. Multiplayer is outside the project.

@@ -10,7 +10,7 @@ Use stable Rust in a [Cargo workspace](https://doc.rust-lang.org/cargo/reference
 | --- | --- |
 | `crates/sim` | Owns rules, world transitions, content validation, actor observations, order validation and events. No file access, clock, window, policy decisions for computer players or network. |
 | `crates/rivals` | Consumes observations and produces orders plus optional reasoning traces. Its persistent memory is explicit. No privileged world reference. |
-| `crates/session` | Advances actors, owns the simulation and rival memories, checks save/replay versions and orchestrates persistence. No UI. Add when orchestration is needed. |
+| `crates/session` | Advances actors, owns the simulation, the rival memories and the player's [standing orders](../SPEC.md#standing-orders), checks save/replay versions and orchestrates persistence. No UI. Add when orchestration is needed. |
 | `crates/lab` | Command-line scenario runner for agents. Reads small fixtures, later runs campaigns, resumes saves and reports divergences. No alternate rules engine. |
 | `crates/desktop` | Native Linux window, 2D map, controls, audio if needed and local file selection. Renders player observations. Uses the same session as the lab. |
 | `content/` and `scenarios/` | Original playable definitions versus deliberately small cases with expected outcomes. All rules content uses the [effects system](0002-content-effects.md). Keep stable identifiers independent of display names, list order and asset filenames. |

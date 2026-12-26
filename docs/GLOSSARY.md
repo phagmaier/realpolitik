@@ -36,4 +36,4 @@ An **effect** is one data-driven change to the rules from a technology, building
 
 ## Observation and order
 
-An **observation** is everything an actor is entitled to know now, including dated reports and public statistics. An **order** is a proposed change by that actor. A preview predicts consequences from the observation; only an accepted order changes the world. A rival's private reasoning is never part of another actor's observation.
+An **observation** is everything an actor is entitled to know now, including dated reports and public statistics. An **order** is a proposed change by that actor. A preview predicts consequences from the observation; only an accepted order changes the world. A **standing order** is an instruction the game carries out over several turns by giving ordinary orders for the player. A rival's private reasoning is never part of another actor's observation.
