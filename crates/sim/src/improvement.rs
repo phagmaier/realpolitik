@@ -1,9 +1,7 @@
-use std::collections::BTreeSet;
-use std::sync::Mutex;
-
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::Hex;
+use crate::interned::interned;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct Improvement(&'static str);
@@ -17,14 +15,7 @@ pub struct Improved {
 
 impl Improvement {
     pub fn named(id: &str) -> Self {
-        static NAMED: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
-        let mut named = NAMED.lock().unwrap();
-        if let Some(known) = named.get(id) {
-            return Self(known);
-        }
-        let id: &'static str = Box::leak(id.into());
-        named.insert(id);
-        Self(id)
+        Self(interned(id))
     }
 
     pub fn id(self) -> &'static str {

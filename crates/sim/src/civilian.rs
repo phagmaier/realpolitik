@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use crate::city::City;
 use crate::definition::Rules;
 use crate::{
-    Effects, Hex, Improved, Improvement, MapView, Observation, Refusal, Rulebook, TileDefinition,
-    Unit, UnitId, UnitKind,
+    CityId, Content, Effects, Hex, Improved, Improvement, MapView, Observation, Refusal, Rulebook,
+    TileDefinition, Unit, UnitId, UnitKind,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -14,6 +14,8 @@ pub struct Delivery {
     pub at: Hex,
     pub kind: UnitKind,
     pub count: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supplied_by: Option<CityId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,6 +81,26 @@ pub(crate) struct Civilians {
     next_id: u32,
 }
 
+fn open_places(view: &MapView, kind: UnitKind) -> Vec<Hex> {
+    let own = view.units.iter().filter(|unit| unit.kind.same_slot(kind));
+    let occupied: BTreeSet<_> = own
+        .map(|unit| unit.at)
+        .chain(view.contacts.iter().map(|unit| unit.at))
+        .collect();
+    let visible = view.visible.iter().copied();
+    visible
+        .filter(|at| !occupied.contains(at) && view.tiles[at].tile.terrain.land_cost().is_some())
+        .collect()
+}
+
+fn take_nearest(places: &mut Vec<Hex>, to: Hex) -> Option<Hex> {
+    let (index, _) = places
+        .iter()
+        .enumerate()
+        .min_by_key(|&(_, at)| (at.distance(to), *at))?;
+    Some(places.swap_remove(index))
+}
+
 impl Civilians {
     pub(crate) fn new(view: &MapView) -> Self {
         Self {
@@ -89,13 +111,25 @@ impl Civilians {
         }
     }
 
-    pub(crate) fn validate(&self, map: &MapView) -> Result<(), String> {
+    pub(crate) fn validate(
+        &self,
+        map: &MapView,
+        book: &Rulebook,
+        cities: &[City],
+    ) -> Result<(), String> {
+        let is_supplied = |kind, trained: bool, by: Option<CityId>| {
+            let needs_a_city = trained && book.content.needed_by(kind).is_some();
+            by.is_some() == needs_a_city
+                && by.is_none_or(|id| cities.iter().any(|city| city.id == id))
+        };
         let mut ids = BTreeSet::new();
         for unit in &map.units {
+            let trained = !self.starting_ids.contains(&unit.id);
             if !ids.insert(unit.id)
                 || !map.size.contains(unit.at)
                 || unit.movement > unit.kind.allowance()
-                || (unit.id.0 >= self.next_id && !self.starting_ids.contains(&unit.id))
+                || (unit.id.0 >= self.next_id && trained)
+                || !is_supplied(unit.kind, trained, unit.supplied_by)
             {
                 return Err(format!("invalid saved unit {}", unit.id.0));
             }
@@ -114,9 +148,12 @@ impl Civilians {
             }
         }
         for delivery in &self.pending {
+            let could_be_made = delivery.kind == UnitKind::Worker
+                || (delivery.count == 1 && book.content.trains(delivery.kind));
             if delivery.count == 0
+                || !could_be_made
                 || !map.size.contains(delivery.at)
-                || !delivery.kind.same_slot(UnitKind::Worker)
+                || !is_supplied(delivery.kind, true, delivery.supplied_by)
             {
                 return Err(format!("invalid saved delivery at {}", delivery.at));
             }
@@ -124,56 +161,60 @@ impl Civilians {
         Ok(())
     }
 
-    pub(crate) fn enqueue(&mut self, at: Hex, kind: UnitKind, count: u32) {
+    pub(crate) fn enqueue_workers(&mut self, at: Hex, count: u32) {
         if count > 0 {
-            self.pending.push_back(Delivery { at, kind, count });
+            self.pending.push_back(Delivery {
+                at,
+                kind: UnitKind::Worker,
+                count,
+                supplied_by: None,
+            });
         }
+    }
+
+    pub(crate) fn enqueue_trained(&mut self, city: &City, kind: UnitKind, content: &Content) {
+        self.pending.push_back(Delivery {
+            at: city.at,
+            kind,
+            count: 1,
+            supplied_by: content.needed_by(kind).map(|_| city.id),
+        });
     }
 
     pub(crate) fn deliver(&mut self, view: &MapView) -> Vec<Unit> {
         let mut spawned = Vec::new();
-        if self.pending.is_empty() {
-            return spawned;
-        }
-        let occupied: BTreeSet<_> = view
-            .units
-            .iter()
-            .filter(|u| u.kind.same_slot(UnitKind::Settler))
-            .map(|u| u.at)
-            .chain(view.contacts.iter().map(|u| u.at))
-            .collect();
-        let mut available: Vec<_> = view
-            .visible
-            .iter()
-            .copied()
-            .filter(|at| {
-                !occupied.contains(at) && view.tiles[at].tile.terrain.land_cost().is_some()
-            })
-            .collect();
-        while let Some(delivery) = self.pending.front_mut() {
-            let Some((index, _)) = available
+        let mut waiting = VecDeque::new();
+        let mut open = Vec::<(UnitKind, Vec<Hex>)>::new();
+        for mut delivery in std::mem::take(&mut self.pending) {
+            let slot = open
                 .iter()
-                .enumerate()
-                .min_by_key(|&(_, at)| (at.distance(delivery.at), *at))
-            else {
-                break;
-            };
-            let at = available.swap_remove(index);
-            while self.starting_ids.contains(&UnitId(self.next_id)) {
-                self.next_id += 1;
-            }
-            spawned.push(Unit {
-                id: UnitId(self.next_id),
-                at,
-                kind: delivery.kind,
-                movement: delivery.kind.allowance(),
+                .position(|(kind, _)| kind.same_slot(delivery.kind));
+            let slot = slot.unwrap_or_else(|| {
+                open.push((delivery.kind, open_places(view, delivery.kind)));
+                open.len() - 1
             });
-            self.next_id += 1;
-            delivery.count -= 1;
-            if delivery.count == 0 {
-                self.pending.pop_front();
+            let places = &mut open[slot].1;
+            while delivery.count > 0
+                && let Some(at) = take_nearest(places, delivery.at)
+            {
+                while self.starting_ids.contains(&UnitId(self.next_id)) {
+                    self.next_id += 1;
+                }
+                spawned.push(Unit {
+                    id: UnitId(self.next_id),
+                    at,
+                    kind: delivery.kind,
+                    movement: delivery.kind.allowance(),
+                    supplied_by: delivery.supplied_by,
+                });
+                self.next_id += 1;
+                delivery.count -= 1;
+            }
+            if delivery.count > 0 {
+                waiting.push_back(delivery);
             }
         }
+        self.pending = waiting;
         spawned
     }
 

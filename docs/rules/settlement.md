@@ -43,7 +43,7 @@ Locking or releasing moves at most one citizen. Preview either as the whole city
 
 A settlement's production goes to the first item in the queue. Each item keeps its own progress when the queue changes. A settlement completes at most one item; the remainder waits as overflow and joins the first item at the next settlement. With an empty queue, that settlement's production is lost, but existing progress and overflow stay. This stops a city from banking production without choosing what to build.
 
-A city needs four citizens to add a settler to its queue. One already queued may stay and move within the queue when the city has fewer, because training another settler takes a citizen. While it is first in too small a city it pauses: it keeps its progress and any overflow, but that settlement's production is lost, as with an empty queue. The player can put other work ahead of it. Checking the whole queue instead would refuse that change until the settler was removed.
+A city needs four citizens to add a settler to its queue. One already queued may stay and move within the queue when the city has fewer, because training another settler takes a citizen. While it is first in too small a city it pauses: it keeps its progress and any overflow, but that settlement's production is lost, as with an empty queue. The player can put other work ahead of it. Checking the whole queue instead would refuse that change until the settler was removed. A unit whose [strategic resource](resources.md#too-little) runs short pauses in the same way.
 
 A **process** turns production into another yield instead of making something. It never finishes, so it can only be last in the queue. While it is first, each settlement collects a share of that settlement's production as the other yield, rounded down to a hundredth. The city ledger shows the share as its own line. Stored overflow is not converted; it waits for the next item. Day labor pays 25% in gold: a city making 10 production and 2 gold with 4 overflow collects 4.50 gold and still has 4 overflow.
 
@@ -52,7 +52,7 @@ A **process** turns production into another yield instead of making something. I
 - A building is added to the city, with the governor free to move citizens. A free worker is promised only while the grant is unpaid.
 - A settler takes its citizen and releases surplus locks.
 - A process is compared with an empty queue, so its gain shows even while it runs.
-- Other units change nothing here and show only their time.
+- A unit that needs a [strategic resource](resources.md#who-can-use-it) shows the one it will occupy. Other units change nothing here and show only their time.
 
 The time is as if the item were next, with the progress and overflow it already has.
 

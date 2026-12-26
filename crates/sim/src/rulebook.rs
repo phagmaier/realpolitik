@@ -8,8 +8,10 @@ use crate::content::{Effect, Entry, Kind, Source, Yield};
 use crate::research::Discoveries;
 use crate::{
     Amount, CityId, CityView, Content, Effects, Hex, Improvement, Ledger, Quantity, Refusal,
-    Situation, TileDefinition, UnitKind, Yields,
+    Resource, ResourceKind, Situation, Stocks, TileDefinition, UnitKind, Yields,
 };
+
+const CITIZENS_FOR_A_SETTLER: u32 = 4;
 
 #[derive(Clone, Debug)]
 pub struct Rulebook {
@@ -31,6 +33,7 @@ pub struct Product<'a> {
     pub id: &'a str,
     pub kind: ProductKind,
     pub cost: Option<Quantity>,
+    pub needs: Option<Resource>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,11 +42,19 @@ pub enum Unlocked<'a> {
     Improvement(Improvement),
 }
 
+fn spare(resources: &Stocks, need: Resource) -> u32 {
+    resources.get(&need).map_or(0, |stock| stock.spare)
+}
+
 impl TileDefinition {
-    fn with(mut self, improvement: Improvement, gains: &[Effect]) -> Result<Self, Refusal> {
+    fn with<'a>(
+        mut self,
+        improvement: Improvement,
+        gains: impl IntoIterator<Item = &'a Effect>,
+    ) -> Result<Self, Refusal> {
         for gain in gains {
             let (Kind::Yield(kind), Amount::Flat(n)) = (&gain.kind, gain.amount) else {
-                unreachable!("validated improvement")
+                unreachable!("validated improvements and resources")
             };
             let value = match kind {
                 Yield::Food => &mut self.yields.food,
@@ -73,24 +84,48 @@ impl Rulebook {
 
     pub fn product(&self, id: &str) -> Option<Product<'_>> {
         let (id, entry) = self.content.entries.get_key_value(id)?;
-        let (kind, cost) = match &entry.source {
+        let (kind, cost, needs) = match &entry.source {
             Source::Building { cost, .. } => (
                 ProductKind::Building,
                 Some(self.building_costs.get(id).unwrap_or(cost)),
+                None,
             ),
-            Source::Training { unit, cost } => (ProductKind::Unit(*unit), Some(cost)),
-            Source::Process => (ProductKind::Process, None),
+            Source::Training { unit, cost, needs } => {
+                (ProductKind::Unit(*unit), Some(cost), *needs)
+            }
+            Source::Process => (ProductKind::Process, None, None),
             _ => return None,
         };
         Some(Product {
             id,
             kind,
             cost: cost.map(|cost| Quantity::whole(i64::from(cost.get()))),
+            needs,
         })
     }
 
-    pub(crate) fn can_train(population: u32, kind: ProductKind) -> bool {
-        population >= 4 || kind != ProductKind::Unit(UnitKind::Settler)
+    fn is_too_small(population: u32, kind: ProductKind) -> bool {
+        kind == ProductKind::Unit(UnitKind::Settler) && population < CITIZENS_FOR_A_SETTLER
+    }
+
+    pub(crate) fn stops_work(
+        product: &Product,
+        population: u32,
+        resources: &Stocks,
+    ) -> Option<Refusal> {
+        if Self::is_too_small(population, product.kind) {
+            return Some(Refusal::TooSmall);
+        }
+        let short = |need: &Resource| resources.get(need).is_some_and(|stock| stock.short > 0);
+        product.needs.filter(short).map(Refusal::NoResource)
+    }
+
+    pub fn obstacle(&self, city: &CityView, id: &str) -> Option<Refusal> {
+        let product = self.product(id)?;
+        let is_reserved = city.queue.iter().any(|queued| queued == id);
+        let has_none = |need: &Resource| !is_reserved && spare(&city.resources, *need) == 0;
+        Self::stops_work(&product, city.population, &city.resources)
+            .or(product.needs.filter(has_none).map(Refusal::NoResource))
     }
 
     pub(crate) fn check_queue(
@@ -100,14 +135,21 @@ impl Rulebook {
         population: u32,
         already_queued: &[String],
         effects: &Effects,
+        resources: &Stocks,
     ) -> Result<(), Refusal> {
         let copies = |queue: &[String], item| queue.iter().filter(|&other| other == item).count();
+        let users = |queue: &[String], need| {
+            let products = queue.iter().filter_map(|id| self.product(id));
+            products
+                .filter(|product| product.needs == Some(need))
+                .count()
+        };
         for (index, item) in queue.iter().enumerate() {
             let product = self
                 .product(item)
                 .ok_or_else(|| Refusal::NoSuchBuilding(item.clone()))?;
             let added = copies(&queue[..=index], item) > copies(already_queued, item);
-            if added && !Self::can_train(population, product.kind) {
+            if added && Self::is_too_small(population, product.kind) {
                 return Err(Refusal::TooSmall);
             }
             effects.require_unlock(&self.content, item)?;
@@ -119,6 +161,12 @@ impl Rulebook {
             }
             if product.kind == ProductKind::Process && index + 1 != queue.len() {
                 return Err(Refusal::NeverFinishes(item.clone()));
+            }
+            if let Some(need) = product.needs {
+                let allowed = users(already_queued, need) + spare(resources, need) as usize;
+                if users(&queue[..=index], need) > allowed {
+                    return Err(Refusal::NoResource(need));
+                }
             }
         }
         Ok(())
@@ -143,7 +191,14 @@ impl Rulebook {
             let product = self.product(id)?;
             let queue = std::slice::from_ref(id);
             let refusal = self
-                .check_queue(queue, city.city, city.population, &[], effects)
+                .check_queue(
+                    queue,
+                    city.city,
+                    city.population,
+                    &[],
+                    effects,
+                    &city.resources,
+                )
                 .err();
             Some((product, refusal))
         })
@@ -151,7 +206,7 @@ impl Rulebook {
 
     pub fn turns_to_finish(&self, city: &CityView, id: &str) -> Option<i128> {
         let product = self.product(id)?;
-        if !Self::can_train(city.population, product.kind) {
+        if self.obstacle(city, id).is_some() {
             return None;
         }
         let paid = city.progress.get(id).copied().unwrap_or_default() + city.production_overflow;
@@ -222,6 +277,46 @@ impl Rulebook {
         self.content.improvements.iter().copied()
     }
 
+    pub fn resources(&self) -> impl Iterator<Item = Resource> {
+        self.content.resources.keys().copied()
+    }
+
+    pub fn needed_by(&self, unit: UnitKind) -> Option<Resource> {
+        self.content.needed_by(unit)
+    }
+
+    pub fn connected_by(&self, resource: Resource) -> Option<Improvement> {
+        let deposit = self.content.resources.get(&resource)?;
+        Some(deposit.improvement)
+    }
+
+    pub fn resource_kind(&self, resource: Resource) -> Option<ResourceKind> {
+        let deposit = self.content.resources.get(&resource)?;
+        Some(deposit.kind)
+    }
+
+    pub(crate) fn check_resource(&self, tile: &TileDefinition) -> Result<(), String> {
+        let Some(resource) = tile.resource else {
+            return Ok(());
+        };
+        let Some(improvement) = self.connected_by(resource) else {
+            return Err(format!("there is no resource {:?}", resource.id()));
+        };
+        let bare = TileDefinition {
+            improvement: None,
+            ..*tile
+        };
+        self.fitting(&bare, improvement)
+            .map(|_| ())
+            .map_err(|refusal| {
+                format!(
+                    "{:?} cannot connect {:?}: {refusal}",
+                    improvement.id(),
+                    resource.id()
+                )
+            })
+    }
+
     pub(crate) fn check_improvement(&self, tile: &TileDefinition) -> Result<(), Refusal> {
         match tile.improvement {
             Some(unknown) if !self.content.improvements.contains(&unknown) => {
@@ -255,7 +350,7 @@ impl Rulebook {
         &self,
         tile: &TileDefinition,
         improvement: Improvement,
-    ) -> Result<(&[Effect], u16), Refusal> {
+    ) -> Result<(impl Iterator<Item = &Effect>, u16), Refusal> {
         if tile.improvement.is_some() {
             return Err(Refusal::AlreadyImproved(tile.at));
         }
@@ -269,7 +364,11 @@ impl Rulebook {
         if tile.terrain != *terrain {
             return Err(Refusal::WrongTerrain(tile.at));
         }
-        Ok((effects, rounds.get()))
+        let resource = tile
+            .resource
+            .filter(|&resource| self.connected_by(resource) == Some(improvement));
+        let extra = resource.map_or(&[][..], |resource| self.effects(resource.id()));
+        Ok((effects.iter().chain(extra), rounds.get()))
     }
 
     pub(crate) fn ledger(

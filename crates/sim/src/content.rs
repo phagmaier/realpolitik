@@ -6,13 +6,16 @@ use serde::de::{Error, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::naming::SECOND_CHOICE;
-use crate::{Improvement, Terrain, UnitKind};
+use crate::resource::Deposit;
+use crate::{Improvement, Resource, ResourceKind, Terrain, UnitKind};
 
 #[derive(Clone, Debug)]
 pub struct Content {
     pub(crate) entries: BTreeMap<String, Entry>,
     pub(crate) unlocked_by: BTreeMap<String, String>,
     pub(crate) improvements: BTreeSet<Improvement>,
+    pub(crate) resources: BTreeMap<Resource, Deposit>,
+    needs: Vec<(UnitKind, Resource)>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -33,11 +36,13 @@ pub(crate) enum Source {
     Training {
         unit: UnitKind,
         cost: NonZeroU32,
+        needs: Option<Resource>,
     },
     Improvement {
         terrain: Terrain,
         rounds: NonZeroU16,
     },
+    Resource(Deposit),
     Technology(Technology),
     Policy,
     Process,
@@ -175,10 +180,25 @@ impl Content {
             .filter(|(_, entry)| matches!(entry.source, Source::Improvement { .. }))
             .map(|(id, _)| Improvement::named(id))
             .collect();
+        let sources = || file.entries.iter().map(|(id, entry)| (id, &entry.source));
+        let resources = sources()
+            .filter_map(|(id, source)| match source {
+                Source::Resource(deposit) => Some((Resource::named(id), *deposit)),
+                _ => None,
+            })
+            .collect();
+        let needs = sources()
+            .filter_map(|(_, source)| match source {
+                Source::Training { unit, needs, .. } => Some((*unit, (*needs)?)),
+                _ => None,
+            })
+            .collect();
         let mut content = Self {
-            entries: file.entries,
             unlocked_by: BTreeMap::new(),
             improvements,
+            resources,
+            needs,
+            entries: file.entries,
         };
         let mut effect_count = 0;
         for (id, entry) in &content.entries {
@@ -212,13 +232,15 @@ impl Content {
                         ));
                     }
                 }
-                if matches!(entry.source, Source::Improvement { .. })
-                    && (!matches!(effect.kind, Kind::Yield(_))
-                        || !unconditional
-                        || !matches!(effect.amount, Amount::Flat(1..)))
+                if matches!(
+                    entry.source,
+                    Source::Improvement { .. } | Source::Resource(_)
+                ) && (!matches!(effect.kind, Kind::Yield(_))
+                    || !unconditional
+                    || !matches!(effect.amount, Amount::Flat(1..)))
                 {
                     return Err(format!(
-                        "{}: improvements need unconditional flat yields",
+                        "{}: improvements and resources need unconditional flat yields",
                         path()
                     ));
                 }
@@ -271,6 +293,19 @@ impl Content {
         content.validate_graph()?;
         content.validate_civilizations()?;
         Ok(content)
+    }
+
+    pub(crate) fn trains(&self, kind: UnitKind) -> bool {
+        self.entries
+            .values()
+            .any(|entry| matches!(&entry.source, Source::Training { unit, .. } if *unit == kind))
+    }
+
+    pub(crate) fn needed_by(&self, unit: UnitKind) -> Option<Resource> {
+        let mut needs = self.needs.iter();
+        needs
+            .find(|(kind, _)| *kind == unit)
+            .map(|&(_, resource)| resource)
     }
 
     pub(crate) fn is_building(&self, id: &str) -> bool {
@@ -350,6 +385,7 @@ impl Content {
     }
 
     fn validate_graph(&self) -> Result<(), String> {
+        let mut trained = BTreeSet::new();
         for (id, entry) in &self.entries {
             match &entry.source {
                 Source::Technology(tech) => {
@@ -392,12 +428,44 @@ impl Content {
                 Source::Process if entry.effects.is_empty() => {
                     return Err(format!("entries.{id}.effects: a process needs a yield"));
                 }
-                Source::Training { unit, .. }
-                    if !unit.same_slot(UnitKind::Settler) || !entry.effects.is_empty() =>
-                {
-                    return Err(format!(
-                        "entries.{id}: training must produce a civilian without effects"
-                    ));
+                Source::Resource(deposit) => {
+                    if !self.improvements.contains(&deposit.improvement) {
+                        return Err(format!(
+                            "entries.{id}.source.resource.improvement: no improvement {:?}",
+                            deposit.improvement.id()
+                        ));
+                    }
+                    if deposit.kind == ResourceKind::Bonus && entry.effects.is_empty() {
+                        return Err(format!(
+                            "entries.{id}.effects: a bonus resource needs a yield"
+                        ));
+                    }
+                }
+                Source::Training { .. } if !entry.effects.is_empty() => {
+                    return Err(format!("entries.{id}.effects: training has no effects"));
+                }
+                Source::Training { unit, needs, .. } => {
+                    if !trained.insert(*unit) {
+                        return Err(format!(
+                            "entries.{id}.source.training.unit: another entry trains it"
+                        ));
+                    }
+                    if needs.is_some() && *unit == UnitKind::Worker {
+                        return Err(format!(
+                            "entries.{id}.source.training.needs: a unit that effects grant cannot need a resource"
+                        ));
+                    }
+                    if let Some(resource) = needs
+                        && !self
+                            .resources
+                            .get(resource)
+                            .is_some_and(|deposit| deposit.kind == ResourceKind::Strategic)
+                    {
+                        return Err(format!(
+                            "entries.{id}.source.training.needs: no strategic resource {:?}",
+                            resource.id()
+                        ));
+                    }
                 }
                 _ => {}
             }

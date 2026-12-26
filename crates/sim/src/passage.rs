@@ -138,6 +138,10 @@ impl Connection {
         matches!(self, Self::Connected(route) if !route.links.is_empty())
     }
 
+    pub fn is_isolated(&self) -> bool {
+        matches!(self, Self::Isolated { .. })
+    }
+
     pub(crate) fn for_population(self, population: u32) -> Self {
         match self {
             Self::Isolated { blocked_by, .. } => Self::Isolated {
@@ -368,12 +372,18 @@ impl Observation {
         }
         let cities = self.cities.iter().map(|city| (city.at, city.population));
         let connections = connections(&links, self.round, cities);
+        let resources = self.stocks(book, &connections);
+        let after = connections.into_iter().zip(resources);
         Ok(self
             .cities
             .iter()
-            .zip(connections)
-            .filter(|(city, connection)| city.connection != *connection)
-            .map(|(city, connection)| self.with_connection(book, city, connection))
+            .zip(after)
+            .filter(|(city, (connection, resources))| {
+                city.connection != *connection || city.resources != *resources
+            })
+            .map(|(city, (connection, resources))| {
+                self.with_connection(book, city, connection, resources)
+            })
             .collect())
     }
 }

@@ -44,7 +44,7 @@ An empire always knows the present condition of a link it controls, holds a righ
 2. A closure, grant, expiry, repair, completed bypass, blockade or change of owner affects the next query and order, not just the next round. Simultaneous scheduled changes take effect together before recalculating. A grant ending at the start of round N is valid through round N − 1. Output already settled is never reversed.
 3. Preview a change using only the links and rights the asking empire knows about, without committing anything. Show affected cities, changed cost, lost or regained benefits and the known obstruction. Do not invent certainty about an unobserved road or reveal an unseen army. Using a link gives notice of its interruption, not sight of the surrounding area.
 
-**Previewing a change.** Ask what one link would do with passage given or withdrawn, or in another condition. The answer lists each of the asking empire's own cities whose connection would change, as the whole city would be afterwards: route and cost, yields and isolation. Anyone may ask about a link it knows, whoever controls it. A route that relies on a link out of sight is marked uncertain. A controller sees what closing a link does to its own cities, never what it does to others.
+**Previewing a change.** Ask what one link would do with passage given or withdrawn, or in another condition. The answer lists each of the asking empire's own cities whose connection or [resources](resources.md#example) would change, as the whole city would be afterwards: route and cost, yields and isolation. Anyone may ask about a link it knows, whoever controls it. A route that relies on a link out of sight is marked uncertain. A controller sees what closing a link does to its own cities, never what it does to others.
 
 **The known obstruction.** An isolated city names the links that stand in its way: those that cannot be used on the route with the fewest such links, ties going to the usual order. In the [fixture](#fixture-closed-pass) that is `p2` while the pass is closed, because `p1,p2` and `q1,q2` each lack one link and the first is shorter. If no known links lead to the city, it names none.
 
@@ -68,7 +68,8 @@ A connected city other than the capital earns 2 gold at each settlement, plus 1 
 | Existing units and buildings | Unaffected | Kept |
 
 - An order that needs a missing resource cannot start. One already started pauses with its progress and its reserved resource kept. The city can work on something else meanwhile.
-- Withholding resources can put the rest of the empire over its limit. The [shortage rule](../SPEC.md#resources-and-trade) then applies: nothing is disbanded, but affected units cannot heal or upgrade.
+- Withholding resources can put the rest of the empire over its limit. The [shortage rule](resources.md#too-little) then applies: nothing is disbanded, but unfinished units wait and affected units cannot heal or upgrade.
+- [Resources](resources.md) says which deposits count and how the pool is divided.
 - Isolation alone never removes citizens, units, buildings or ownership. Its unhappiness counts like any other, so a badly run empire can still suffer unrest.
 - Previews, saves, loads and repeated queries never pay income.
 - Count the unhappy citizens from the city's size when the settlement observes its connection, before it grows.

@@ -26,6 +26,10 @@ A **link** is physical infrastructure between two places. A **passage right** le
 
 A city is **connected** if a usable route reaches its own capital, and **isolated** if not. Isolation cuts access to shared resources, not ownership or local output. A **blockade** is one cause of isolation, not another word for it.
 
+## Yield, resource and deposit
+
+A **yield** is what a city makes each settlement: food, production, gold, science or culture. A **resource** is a thing found on the map, such as iron. A **deposit** is one hex that holds one. The **shared pool** is what connected cities supply together, and an isolated city draws on its own land instead.
+
 ## Effect, ledger and named rule
 
 An **effect** is one data-driven change to the rules from a technology, building, policy or other source. A **ledger** lists the effects behind a number. A **named rule** is an ability written in code because effects cannot express it.

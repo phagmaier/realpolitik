@@ -102,7 +102,10 @@ impl Alert {
                 blocked,
             } => {
                 let reason = match blocked {
-                    Some(id) => format!("{} needs four citizens", wording::title(id)),
+                    Some(blocked) => {
+                        let product = wording::title(&blocked.product);
+                        format!("{product} {}", wording::holds_up(&blocked.reason))
+                    }
                     None => "nothing was queued".into(),
                 };
                 let lost = wording::amount(*lost);

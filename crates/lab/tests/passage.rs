@@ -8,10 +8,11 @@ use common::{RULES, assert_rejected, lab, printed, run_text};
 use serde_json::{Value, json};
 use session::Session;
 use sim::{
-    ActorId, CityId, CityView, Connection, Event, LinkChange, LinkCondition, LinkId, Order,
-    Refusal, Settlement, WorldDefinition,
+    ActorId, Blocked, CityId, CityReport, CityView, Connection, Event, LinkChange, LinkCondition,
+    LinkId, Order, Refusal, Resource, Settlement, Stock, UnitKind, WorldDefinition,
 };
 
+const A: CityId = CityId(1);
 const B: CityId = CityId(2);
 
 fn fixture_path() -> PathBuf {
@@ -87,6 +88,66 @@ fn isolated(unhappy: u32, blocked_by: &[&str]) -> Value {
     json!({"isolated": {"unhappy": unhappy, "blocked_by": blocked_by}})
 }
 
+fn iron() -> Resource {
+    Resource::named("iron")
+}
+
+fn stock([supply, used, spare, short]: [u32; 4]) -> Stock {
+    Stock {
+        supply,
+        used,
+        spare,
+        short,
+    }
+}
+
+fn iron_of(game: &Session) -> [Stock; 2] {
+    [A, B].map(|city| game.world().inspect_city(city).unwrap().resources[&iron()])
+}
+
+fn make(city: CityId, queue: &[&str]) -> Value {
+    json!({"set_production": {"city": city, "queue": queue}})
+}
+
+fn mine_at_b(world: &mut Value) {
+    let tiles = world["map"]["tiles"].as_array_mut().unwrap();
+    let hill = json!({"column": 9, "row": 2});
+    let tile = tiles.iter_mut().find(|tile| tile["at"] == hill).unwrap();
+    tile["terrain"] = json!("hill");
+    tile["improvement"] = json!("mine");
+    tile["resource"] = json!("iron");
+}
+
+fn swordsmen_at_a(world: &mut Value, count: u16) {
+    let units = world["units"].as_array_mut().unwrap();
+    for number in 0..count {
+        let at = json!({"column": 1 + number, "row": 4});
+        units.push(json!({"owner": 1, "id": 20 + number, "kind": "swordsman", "at": at}));
+    }
+}
+
+fn swordsmen(game: &Session) -> usize {
+    let units = &game.world().map().units;
+    let swordsmen = units.iter().filter(|unit| unit.kind == UnitKind::Swordsman);
+    swordsmen.count()
+}
+
+fn short_of_iron() -> Option<Blocked> {
+    Some(Blocked {
+        product: "swordsman".into(),
+        reason: Refusal::NoResource(iron()),
+    })
+}
+
+fn made(report: &CityReport) -> [i128; 3] {
+    let quantities = [
+        report.production_added,
+        report.production_lost,
+        report.production_stored,
+    ];
+    quantities.map(|quantity| quantity.hundredths() / 100)
+}
+
 fn everything(game: &Session) -> [Value; 2] {
     let world = game.world();
     [json!(world.observe()), json!(world.position())]
@@ -112,16 +173,17 @@ fn every_step_matches_the_table() {
                 settlement["gold"].as_i64().unwrap(),
             ];
             assert_eq!(settlement["cities"][0]["connection"], connected(0, &[]));
-            (city["connection"].clone(), totals)
+            let iron = city["resources"]["iron"]["supply"].as_u64().unwrap();
+            (city["connection"].clone(), iron, totals)
         })
         .collect();
     assert_eq!(
         rows,
         [
-            (connected(2, &["p1", "p2"]), [3, 2, 4]),
-            (isolated(2, &["p2"]), [6, 4, 4]),
-            (connected(4, &["q1", "q2"]), [9, 6, 8]),
-            (connected(2, &["p1", "p2"]), [12, 8, 12]),
+            (connected(2, &["p1", "p2"]), 2, [3, 2, 4]),
+            (isolated(2, &["p2"]), 0, [6, 4, 4]),
+            (connected(4, &["q1", "q2"]), 2, [9, 6, 8]),
+            (connected(2, &["p1", "p2"]), 2, [12, 8, 12]),
         ]
     );
     let last = &results.last().unwrap()["outcome"]["observed"];
@@ -241,6 +303,138 @@ fn a_bypass_finished_before_the_closure_misses_and_repeats_no_payment() {
             (pass, 16, 0)
         ]
     );
+}
+
+#[test]
+fn a_unit_cut_off_from_its_iron_waits_with_it_and_finishes_once() {
+    let mut game = opened(&fixture()["world"]);
+    let refused = Err(Refusal::NoResource(iron()));
+    let three = ["swordsman"; 3];
+    assert_eq!(give(&mut game, &make(B, &three)), refused);
+    give(&mut game, &make(B, &["swordsman", "storehouse"])).unwrap();
+    assert_eq!(iron_of(&game), [stock([2, 1, 1, 0]); 2]);
+    for stored in [3, 6] {
+        let report = &next_round(&mut game, &[]).cities[1];
+        assert_eq!((made(report), &report.blocked), ([3, 0, stored], &None));
+    }
+
+    let cut = next_round(&mut game, &[withdraw()]);
+    assert_eq!(made(&cut.cities[1]), [0, 3, 0]);
+    assert_eq!(cut.cities[1].blocked, short_of_iron());
+    assert_eq!(iron_of(&game), [stock([2, 1, 1, 0]), stock([0, 0, 0, 1])]);
+    let city = game.world().inspect_city(B).unwrap();
+    let book = game.world().rulebook();
+    assert_eq!(city.progress["swordsman"].hundredths(), 600);
+    assert_eq!(book.turns_to_finish(&city, "swordsman"), None);
+    assert_eq!(give(&mut game, &make(A, &three[..2])), refused);
+
+    give(&mut game, &make(B, &["storehouse", "swordsman"])).unwrap();
+    let elsewhere = next_round(&mut game, &[]);
+    assert_eq!(made(&elsewhere.cities[1]), [3, 0, 3]);
+    assert_eq!(iron_of(&game)[0], stock([2, 1, 1, 0]));
+
+    let save = path("waiting");
+    game.save(&save).unwrap();
+    let mut resumed = Session::load(&save, RULES).unwrap();
+    assert_eq!(resumed.replay(RULES).unwrap(), game.world().observe());
+    for game in [&mut game, &mut resumed] {
+        next_round(game, &[grant()]);
+        give(game, &make(B, &["swordsman", "storehouse"])).unwrap();
+        for stored in (9..30).step_by(3) {
+            assert_eq!(made(&next_round(game, &[]).cities[1]), [3, 0, stored]);
+        }
+        let done = next_round(game, &[]);
+        assert_eq!(done.cities[1].completed.as_deref(), Some("swordsman"));
+        let [soldier] = &done.spawned[..] else {
+            panic!("one swordsman: {:?}", done.spawned)
+        };
+        assert_eq!(
+            (soldier.kind, soldier.supplied_by),
+            (UnitKind::Swordsman, Some(B))
+        );
+        for _ in 0..3 {
+            assert_eq!(next_round(game, &[]).spawned, []);
+        }
+        assert_eq!(swordsmen(game), 1);
+        assert_eq!(iron_of(game), [stock([2, 1, 1, 0]); 2]);
+    }
+    assert_eq!(everything(&game), everything(&resumed));
+}
+
+#[test]
+fn taking_a_unit_out_of_the_queue_frees_its_iron_and_keeps_its_progress() {
+    let mut game = opened(&fixture()["world"]);
+    give(&mut game, &make(B, &["swordsman"; 2])).unwrap();
+    assert_eq!(iron_of(&game)[0], stock([2, 2, 0, 0]));
+    let refused = Err(Refusal::NoResource(iron()));
+    assert_eq!(give(&mut game, &make(A, &["swordsman"])), refused);
+    next_round(&mut game, &[]);
+    give(&mut game, &make(B, &[])).unwrap();
+    assert_eq!(iron_of(&game)[0], stock([2, 0, 2, 0]));
+    give(&mut game, &make(A, &["swordsman"; 2])).unwrap();
+    assert_eq!(give(&mut game, &make(B, &["swordsman"])), refused);
+    let city = game.world().inspect_city(B).unwrap();
+    assert_eq!(city.progress["swordsman"].hundredths(), 300);
+}
+
+#[test]
+fn a_mine_of_its_own_serves_a_city_that_is_cut_off_and_nobody_else() {
+    let mut world = fixture()["world"].clone();
+    mine_at_b(&mut world);
+    swordsmen_at_a(&mut world, 1);
+    let mut game = opened(&world);
+    assert_eq!(iron_of(&game), [stock([3, 1, 2, 0]); 2]);
+    let closed = preview(&game, "p2", LinkChange::Passage(false)).unwrap();
+    let now = [stock([2, 1, 1, 0]), stock([1, 0, 1, 0])];
+    let promised: Vec<_> = closed.iter().map(|city| city.resources[&iron()]).collect();
+    assert_eq!(promised, now);
+
+    next_round(&mut game, &[withdraw()]);
+    assert_eq!(iron_of(&game), now);
+    let refused = Err(Refusal::NoResource(iron()));
+    let two = ["swordsman"; 2];
+    for city in [A, B] {
+        assert_eq!(give(&mut game, &make(city, &two)), refused);
+        give(&mut game, &make(city, &two[..1])).unwrap();
+    }
+    assert_eq!(iron_of(&game), [stock([2, 2, 0, 0]), stock([1, 1, 0, 0])]);
+    let working = next_round(&mut game, &[]);
+    assert_eq!(made(&working.cities[1]), [3, 0, 3]);
+    next_round(&mut game, &[grant()]);
+    assert_eq!(iron_of(&game), [stock([3, 3, 0, 0]); 2]);
+}
+
+#[test]
+fn a_withheld_mine_leaves_the_rest_short_without_promising_its_iron_twice() {
+    let mut world = fixture()["world"].clone();
+    mine_at_b(&mut world);
+    swordsmen_at_a(&mut world, 2);
+    world["cities"][0]["buildings"] = json!(["workshop"]);
+    let mut game = opened(&world);
+    give(&mut game, &make(A, &["swordsman"])).unwrap();
+    assert_eq!(made(&next_round(&mut game, &[]).cities[0]), [3, 0, 3]);
+
+    let forecast = preview(&game, "p2", LinkChange::Passage(false)).unwrap();
+    let cut = next_round(&mut game, &[withdraw()]);
+    let short = [stock([2, 3, 0, 1]), stock([1, 0, 0, 0])];
+    assert_eq!(iron_of(&game), short);
+    let forecast: Vec<_> = forecast
+        .iter()
+        .map(|city| city.resources[&iron()])
+        .collect();
+    assert_eq!(forecast, short);
+    assert_eq!(cut.cities[0].blocked, short_of_iron());
+    assert_eq!(made(&cut.cities[0]), [0, 3, 0]);
+    assert_eq!(swordsmen(&game), 2);
+    let refused = Err(Refusal::NoResource(iron()));
+    assert_eq!(give(&mut game, &make(B, &["swordsman"])), refused);
+
+    give(&mut game, &make(A, &["storehouse", "swordsman"])).unwrap();
+    assert_eq!(made(&next_round(&mut game, &[]).cities[0]), [3, 0, 3]);
+    next_round(&mut game, &[grant()]);
+    assert_eq!(iron_of(&game), [stock([3, 3, 0, 0]); 2]);
+    give(&mut game, &make(A, &["swordsman"])).unwrap();
+    assert_eq!(made(&next_round(&mut game, &[]).cities[0]), [3, 0, 6]);
 }
 
 #[test]

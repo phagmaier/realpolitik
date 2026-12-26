@@ -176,6 +176,9 @@ fn expected_changes(world: &World, city: &CityView, product: Product) -> Vec<(St
     if with.citizens < without.citizens {
         changes.push(("−1".to_owned(), "citizen".to_owned()));
     }
+    if let Some(resource) = product.needs {
+        changes.push(("−1".to_owned(), resource.id().to_owned()));
+    }
     let names = ["food", "production", "gold", "science", "culture"];
     for (index, name) in names.into_iter().enumerate() {
         let change = with.hundredths[index] - without.hundredths[index];

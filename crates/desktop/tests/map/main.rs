@@ -6,6 +6,7 @@ mod measure;
 #[path = "../cities/names.rs"]
 mod names;
 mod real_window;
+mod resources;
 #[allow(dead_code)]
 #[path = "../first_cities/table.rs"]
 mod table;

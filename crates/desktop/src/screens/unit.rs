@@ -30,6 +30,11 @@ pub(super) fn show(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
         UnitKind::Settler => found(app, ui, unit, actions),
         UnitKind::Worker => improve(app, ui, unit, actions),
         UnitKind::Scout | UnitKind::Warrior => explore(app, ui, unit, actions),
+        UnitKind::Swordsman => {}
+    }
+    if let Some(resource) = app.view.book.needed_by(unit.kind) {
+        let name = wording::name(resource.id());
+        ui.label(theme::quiet(format!("Occupies 1 {name} while it exists.")));
     }
     let standing = app.standing();
     if let Some(walk) = &app.walk {
@@ -127,6 +132,17 @@ fn improve(app: &App, ui: &mut Ui, unit: &Unit, actions: &mut Vec<Action>) {
                 key = "";
                 for effect in app.view.book.effects(improvement.id()) {
                     ui.label(theme::quiet(wording::effect(effect, false)));
+                }
+                let book = &app.view.book;
+                let deposit = observation.map.tiles[&unit.at].tile.resource;
+                if let Some(deposit) = deposit
+                    && book.connected_by(deposit) == Some(improvement)
+                {
+                    let from = wording::name(deposit.id());
+                    for effect in book.effects(deposit.id()) {
+                        let gain = wording::effect(effect, false);
+                        ui.label(theme::quiet(format!("{gain} from {from}")));
+                    }
                 }
             }
             Err(refusal) => {

@@ -140,7 +140,7 @@ An empire's *influence* over another is its accumulated tourism toward them as a
 ## Resources and trade
 
 - **Resources.** Bonus resources improve a tile. Luxuries add happiness; duplicates are worth trading. Strategic resources are a stock that units and some buildings occupy while they exist. The same unit of a resource cannot be promised twice. An empire over its limit keeps its units, but those using the missing resource cannot heal or upgrade.
-- **Shared pool.** Connected cities share resources; an isolated city uses only its own. This is the game's main departure from Vox Populi. [Passage and isolation](rules/passage.md) owns the rule.
+- **Shared pool.** Connected cities share resources; an isolated city uses only its own. This is the game's main departure from Vox Populi. [Resources](rules/resources.md) says what counts as supply and use, and [passage and isolation](rules/passage.md) when a city is cut off.
 - **Trade routes.** A limited number of land and sea routes run for a set term. Foreign routes pay gold and exchange science and culture. Internal routes carry food or production. Routes are visible, can be plundered and expose both ends to religion and tourism.
 - **Monopolies and corporations.** Controlling more than half the world's supply of a luxury grants a bonus; strategic resources have a lower first threshold. From the modern era, one corporation of each kind can be founded worldwide by an empire with a matching monopoly. It opens franchises abroad through trade routes and pays more as it spreads.
 - **Treasury.** Units, buildings and routes cost upkeep. At zero gold, suspend optional spending in the displayed order, then disband one unit per round until solvent. No debt and no state that prevents ending the turn.

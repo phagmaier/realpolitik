@@ -94,6 +94,7 @@ fn random_tile(at: Hex, barrier: u64, dice: &mut Dice) -> TileDefinition {
         terrain,
         yields,
         improvement: None,
+        resource: None,
     }
 }
 
@@ -193,6 +194,7 @@ fn uniform(terrain: Terrain, yields: Yields) -> BTreeMap<Hex, TileDefinition> {
         terrain,
         yields,
         improvement: None,
+        resource: None,
     };
     whole_map().map(|at| (at, tile(at))).collect()
 }

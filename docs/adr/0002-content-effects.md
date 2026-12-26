@@ -54,6 +54,8 @@ The result is (10 + 3 + 2) × 130% = **19.50**. Multiplying percentages in seque
 
 A technology names its era, science cost and ordered prerequisites. Each `unlock` is an unconditional flat one, targeting an improvement or a building marked `requires_unlock`. Each such target needs exactly one unlocking technology. For the [opening](../SPEC.md#first-expansion), improvement entries specify terrain, work time and flat yields. A scenario, an order and a save name an improvement by its entry ID; a new one needs a content change only. The map draws any without a symbol of their own as a small building. An effect counts the worked tiles with one improvement through `"per": {"worked_improvement": "mine"}`.
 
+A `resource` entry names its kind (`bonus`, `luxury` or `strategic`) and the improvement that connects it. Its flat yields join that improvement's own when the work finishes on a deposit. A training entry may name one strategic resource as `needs`, and each unit kind has at most one training entry, so the unit's kind says [what it occupies](../rules/resources.md#who-can-use-it).
+
 A `connection` entry applies to each city that [reaches its capital over links](../rules/passage.md#what-a-connection-pays). It may only change yields. An effect counts the city's citizens in whole groups through `"per": {"citizens": 3}`.
 
 A project records its worker, hex, improvement and rounds left. On completion add the entry's yields to the tile as it is then, once. A save lists each finished improvement as a hex and an ID, never the resulting yields, so a road or feature that changed the same hex survives. A fixture tile's yields already include any listed `improvement`; it belongs to the setup and is not saved as a change.

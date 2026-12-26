@@ -16,10 +16,11 @@ use crate::hex::Hex;
 use crate::naming::Naming;
 use crate::passage::{Links, SeenLink, connections};
 use crate::research::{Discoveries, Research};
+use crate::resource::Holder;
 use crate::{
     ActorId, Connection, Content, Effects, Improved, Improvement, KnownLink, Ledger, LinkCondition,
-    LinkId, PassageRight, ProductKind, Project, Quantity, ResearchReport, Rulebook, Unit,
-    UnitDefinition,
+    LinkId, PassageRight, ProductKind, Project, Quantity, ResearchReport, Resource, Rulebook,
+    Stocks, Unit, UnitDefinition,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,6 +175,7 @@ pub enum Refusal {
     NotLocked(Hex),
     TooClose,
     TooSmall,
+    NoResource(Resource),
     NotWorkable(Hex),
     NotOnBorder(Hex),
     InsufficientGold,
@@ -238,6 +240,9 @@ impl fmt::Display for Refusal {
             Refusal::NotLocked(tile) => write!(formatter, "{tile} is not locked"),
             Refusal::TooClose => write!(formatter, "cities must be at least four hexes apart"),
             Refusal::TooSmall => write!(formatter, "training a settler requires four citizens"),
+            Refusal::NoResource(resource) => {
+                write!(formatter, "this city has no {:?} to spare", resource.id())
+            }
             Refusal::NotWorkable(at) => write!(
                 formatter,
                 "{at} must be an owned tile outside the city center"
@@ -317,6 +322,12 @@ struct Empire {
     civilians: Civilians,
 }
 
+struct ConnectedCity<'a> {
+    city: &'a City,
+    connection: Connection,
+    resources: Stocks,
+}
+
 impl World {
     pub fn new(definition: &WorldDefinition, content: Content) -> Result<Self, InvalidDefinition> {
         let rules = definition.rules(content)?;
@@ -350,7 +361,7 @@ impl World {
                         })?
                         .at
                 };
-                civilians.enqueue(start, UnitKind::Worker, effects.workers_granted());
+                civilians.enqueue_workers(start, effects.workers_granted());
             }
             actors.push(Actor {
                 empire: Empire {
@@ -447,7 +458,9 @@ impl World {
             empire
                 .research
                 .validate(&rules.book.content, &empire.effects)?;
-            empire.civilians.validate(map)?;
+            empire
+                .civilians
+                .validate(map, &rules.book, &empire.cities)?;
             for unit in &map.units {
                 let stack = stacks.entry(unit.at).or_default();
                 if stack
@@ -478,6 +491,12 @@ impl World {
                     .book
                     .check_improvement(&seen.tile)
                     .map_err(|e| format!("invalid saved memory of {}: {e}", seen.tile.at))?;
+                if seen.tile.resource != rules.tile(seen.tile.at).resource {
+                    return Err(format!(
+                        "invalid saved memory of {}: wrong resource",
+                        seen.tile.at
+                    ));
+                }
             }
             for (index, city) in empire.cities.iter().enumerate() {
                 if city.id.0 as usize != index + 1 || !city.territory.contains(&city.at) {
@@ -502,6 +521,7 @@ impl World {
                         city.population(),
                         &city.queue,
                         &empire.effects,
+                        &Stocks::new(),
                     )
                     .map_err(|e| format!("invalid saved queue in city {}: {e}", city.id.0))?;
             }
@@ -696,7 +716,9 @@ impl World {
                 Ok(events)
             }
             Order::SetProduction { city, queue } => {
-                actor.set_production(*city, queue, &self.rules.book)
+                let resources = self.connected_city(*city)?.resources;
+                let actor = &mut self.actors[self.seat];
+                actor.set_production(*city, queue, &self.rules.book, &resources)
             }
             Order::LockCitizen { city, tile } => actor.lock_citizen(*city, *tile),
             Order::ReleaseCitizen { city, tile } => actor.release_citizen(*city, *tile),
@@ -828,12 +850,21 @@ impl World {
     pub fn observe(&self) -> Observation {
         let empire = &self.actors[self.seat].empire;
         let discoveries = self.discoveries();
+        let connections = self.connections(self.round);
+        let resources = empire.stocks(&self.rules, self.map(), &connections);
         let cities: Vec<_> = empire
             .cities
             .iter()
-            .zip(self.connections(self.round))
-            .map(|(city, connection)| {
-                city.view(&self.rules, &empire.effects, connection, self.round)
+            .zip(connections)
+            .zip(resources)
+            .map(|((city, connection), resources)| {
+                city.view(
+                    &self.rules,
+                    &empire.effects,
+                    connection,
+                    resources,
+                    self.round,
+                )
             })
             .collect();
         let science = cities
@@ -868,21 +899,38 @@ impl World {
         &self.actors[self.seat].empire.effects
     }
 
-    fn connected_city(&self, id: CityId) -> Result<(&City, Connection), Refusal> {
-        let cities = self.actors[self.seat].empire.cities.iter();
-        cities
-            .zip(self.connections(self.round))
-            .find(|(city, _)| city.id == id)
-            .ok_or(Refusal::NoSuchCity(id))
+    fn connected_city(&self, id: CityId) -> Result<ConnectedCity<'_>, Refusal> {
+        let empire = &self.actors[self.seat].empire;
+        let mut connections = self.connections(self.round);
+        let mut resources = empire.stocks(&self.rules, self.map(), &connections);
+        let index = empire.cities.iter().position(|city| city.id == id);
+        let index = index.ok_or(Refusal::NoSuchCity(id))?;
+        Ok(ConnectedCity {
+            city: &empire.cities[index],
+            connection: connections.swap_remove(index),
+            resources: resources.swap_remove(index),
+        })
     }
 
     pub fn inspect_city(&self, id: CityId) -> Result<CityView, Refusal> {
-        let (city, connection) = self.connected_city(id)?;
-        Ok(city.view(&self.rules, self.effects(), connection, self.round))
+        let ConnectedCity {
+            city,
+            connection,
+            resources,
+        } = self.connected_city(id)?;
+        Ok(city.view(
+            &self.rules,
+            self.effects(),
+            connection,
+            resources,
+            self.round,
+        ))
     }
 
     pub fn explain_city(&self, id: CityId) -> Result<Ledger, Refusal> {
-        let (city, connection) = self.connected_city(id)?;
+        let ConnectedCity {
+            city, connection, ..
+        } = self.connected_city(id)?;
         Ok(city
             .output(&self.rules, self.effects(), &connection, self.round)
             .0)
@@ -1004,10 +1052,12 @@ impl Actor {
         id: CityId,
         queue: &[String],
         book: &Rulebook,
+        resources: &Stocks,
     ) -> Result<Vec<Event>, Refusal> {
         let city = city_mut(&mut self.empire.cities, id)?;
         let effects = &self.empire.effects;
-        book.check_queue(queue, id, city.population(), &city.queue, effects)?;
+        let population = city.population();
+        book.check_queue(queue, id, population, &city.queue, effects, resources)?;
         city.queue = queue.to_vec();
         Ok(vec![Event::ProductionSet {
             city: id,
@@ -1048,6 +1098,24 @@ fn city_mut(cities: &mut [City], id: CityId) -> Result<&mut City, Refusal> {
 }
 
 impl Empire {
+    fn stocks(&self, rules: &Rules, view: &MapView, connections: &[Connection]) -> Vec<Stocks> {
+        let cities = self.cities.iter().zip(connections);
+        let holders = cities.map(|(city, connection)| Holder {
+            city: city.id,
+            at: city.at,
+            territory: &city.territory,
+            queue: &city.queue,
+            connection,
+        });
+        rules.book.stocks(
+            &self.effects,
+            &holders.collect::<Vec<_>>(),
+            &view.units,
+            &self.civilians.pending,
+            |at| Some(rules.tile(at)),
+        )
+    }
+
     fn settle(
         &mut self,
         rules: &Rules,
@@ -1068,21 +1136,26 @@ impl Empire {
         self.gold = self.gold + gold_added;
         let mut science = Quantity::ZERO;
         let mut cities = Vec::with_capacity(self.cities.len());
-        for (index, (ledger, connection)) in ledgers.into_iter().zip(connections).enumerate() {
+        let resources = self.stocks(rules, view, &connections);
+        let accounts = ledgers.into_iter().zip(connections).zip(resources);
+        for (index, ((ledger, connection), resources)) in accounts.enumerate() {
             science = science + ledger.total.science;
             let claim =
                 self.cities[index].next_claim(ledger.total.culture, rules, view, &self.cities);
             let city = &mut self.cities[index];
-            let report = city.settle(connection, ledger, rules, claim);
+            let report = city.settle(connection, ledger, rules, claim, resources);
             if let Some(id) = &report.completed {
                 match rules.book.product(id).map(|product| product.kind) {
-                    Some(ProductKind::Unit(unit)) => self.civilians.enqueue(city.at, unit, 1),
+                    Some(ProductKind::Unit(unit)) => {
+                        let content = &rules.book.content;
+                        self.civilians.enqueue_trained(city, unit, content);
+                    }
                     _ => {
                         let grants = self
                             .effects
                             .acquire(&rules.book.content, id, Some(city.id), round)
                             .expect("validated building");
-                        self.civilians.enqueue(city.at, UnitKind::Worker, grants);
+                        self.civilians.enqueue_workers(city.at, grants);
                     }
                 }
             }
@@ -1096,8 +1169,7 @@ impl Empire {
                 .effects
                 .acquire(&rules.book.content, id, None, round)
                 .expect("validated technology");
-            self.civilians
-                .enqueue(self.cities[0].at, UnitKind::Worker, grants);
+            self.civilians.enqueue_workers(self.cities[0].at, grants);
         }
         let improved = self.civilians.advance_projects();
         let spawned = self.civilians.deliver(view);

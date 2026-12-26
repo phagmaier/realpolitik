@@ -1,5 +1,5 @@
 use eframe::egui::{Button, ProgressBar, Ui};
-use sim::{CityView, ProductKind, Quantity, Yield};
+use sim::{CityView, ProductKind, Quantity, Refusal, Yield};
 
 use super::{choices, overview, parts};
 use crate::app::{Action, App};
@@ -82,8 +82,13 @@ fn growth_time(city: &CityView, lead: &str) -> String {
 fn work_time(view: &View, city: &CityView, id: &str, lead: &str) -> String {
     match view.book.turns_to_finish(city, id) {
         Some(turns) => format!("{lead}{}", wording::turns(turns)),
-        None if city.output.production > Quantity::default() => "waiting for four citizens".into(),
-        None => "stalled".into(),
+        None => match view.book.obstacle(city, id) {
+            Some(Refusal::TooSmall) => "waiting for four citizens".into(),
+            Some(Refusal::NoResource(resource)) => {
+                format!("waiting for {}", wording::name(resource.id()))
+            }
+            _ => "stalled".into(),
+        },
     }
 }
 

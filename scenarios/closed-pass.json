@@ -4,6 +4,8 @@
       "columns": 11,
       "rows": 5,
       "tiles": [
+        {"at": {"column": 1, "row": 1}, "terrain": "hill", "improvement": "mine", "resource": "iron"},
+        {"at": {"column": 2, "row": 1}, "terrain": "hill", "improvement": "mine", "resource": "iron"},
         {"at": {"column": 1, "row": 2}, "yields": {"food": 2}},
         {"at": {"column": 7, "row": 1}, "yields": {"food": 2}},
         {"at": {"column": 8, "row": 1}, "yields": {"food": 2}},

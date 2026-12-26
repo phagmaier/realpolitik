@@ -14,7 +14,7 @@ pub(crate) const YIELDS: [Yield; 5] = [
 pub(crate) struct Figure {
     pub(crate) amount: String,
     pub(crate) symbol: Symbol,
-    pub(crate) name: &'static str,
+    pub(crate) name: String,
 }
 
 impl Figure {
@@ -50,7 +50,7 @@ pub(crate) fn yields(before: &CityView, after: &CityView) -> Vec<Figure> {
         .map(|(kind, change)| Figure {
             amount: wording::signed(change),
             symbol: symbols::of_yield(kind),
-            name: wording::yield_name(kind),
+            name: wording::yield_name(kind).into(),
         })
         .collect()
 }
@@ -65,14 +65,23 @@ pub(crate) fn promised(prospect: &Prospect) -> Vec<Figure> {
     let citizens = (lost > 0).then(|| Figure {
         amount: format!("−{lost}"),
         symbol: symbols::CITIZEN,
-        name: "citizen",
+        name: "citizen".into(),
     });
     let workers = (*free_workers > 0).then(|| Figure {
         amount: format!("+{free_workers}"),
         symbol: symbols::of_unit(UnitKind::Worker),
-        name: "free worker",
+        name: "free worker".into(),
     });
-    let mut figures: Vec<_> = citizens.into_iter().collect();
+    let reserved = with.resources.iter().filter_map(|(&resource, after)| {
+        let spare = without.resources.get(&resource)?.spare;
+        let taken = spare.checked_sub(after.spare).filter(|&taken| taken > 0)?;
+        Some(Figure {
+            amount: format!("−{taken}"),
+            symbol: symbols::of_resource(resource),
+            name: wording::name(resource.id()),
+        })
+    });
+    let mut figures: Vec<_> = citizens.into_iter().chain(reserved).collect();
     figures.extend(yields(without, with));
     figures.extend(workers);
     figures

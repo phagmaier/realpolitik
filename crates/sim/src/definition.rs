@@ -10,7 +10,7 @@ use crate::naming::Naming;
 use crate::passage::check_rights;
 use crate::{
     CITY_SPACING, CityId, Content, Effects, Improved, Improvement, LinkDefinition, LinkId,
-    PassageRight, Refusal, Rulebook,
+    PassageRight, Refusal, Resource, Rulebook,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,6 +86,8 @@ pub struct TileDefinition {
     #[serde(default)]
     pub yields: Yields,
     pub improvement: Option<Improvement>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource: Option<Resource>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -171,6 +173,7 @@ impl Rules {
             terrain: Terrain::Plain,
             yields: Yields::default(),
             improvement: None,
+            resource: None,
         })
     }
 
@@ -213,6 +216,10 @@ impl WorldDefinition {
                     refusal.to_string(),
                 )
             })?;
+            rules
+                .book
+                .check_resource(&tile)
+                .map_err(|problem| invalid(format!("map.tiles[{index}].resource"), problem))?;
         }
 
         for (index, mut edge) in self.map.rivers.iter().copied().enumerate() {
@@ -437,6 +444,7 @@ impl WorldDefinition {
                 kind: unit.kind,
                 at: unit.at,
                 movement: unit.kind.allowance(),
+                supplied_by: None,
             });
         }
         for (exploration, _) in &mut starts {

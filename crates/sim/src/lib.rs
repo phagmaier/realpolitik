@@ -6,17 +6,19 @@ mod effects;
 mod exploration;
 mod hex;
 mod improvement;
+mod interned;
 mod movement;
 mod naming;
 mod passage;
 mod quantity;
 mod research;
+mod resource;
 mod rulebook;
 mod world;
 
 pub use city::{
-    CITY_SPACING, CityId, CityReport, CityView, FOOD_PER_CITIZEN, PopulationChange, Prospect,
-    WORK_RADIUS,
+    Blocked, CITY_SPACING, CityId, CityReport, CityView, FOOD_PER_CITIZEN, PopulationChange,
+    Prospect, WORK_RADIUS,
 };
 pub use civilian::{Delivery, Project};
 pub use content::{Amount, Condition, Content, Count, Effect, Era, Granted, Kind, Yield};
@@ -34,6 +36,7 @@ pub use passage::{
 };
 pub use quantity::Quantity;
 pub use research::{Discoveries, ResearchReport, ResearchView};
+pub use resource::{Resource, ResourceKind, Stock, Stocks};
 pub use rulebook::{Product, ProductKind, Rulebook, Unlocked};
 pub use world::{
     Checkpoint, Event, Order, Position, Refusal, Settlement, Unresolved, World, fingerprint,

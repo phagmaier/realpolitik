@@ -124,24 +124,37 @@ impl Atlas<'_> {
     }
 
     pub(super) fn improvement(&self, hex: Hex) {
-        let seen = self.map().tiles.get(&hex);
-        let improvement = seen.and_then(|seen| seen.tile.improvement);
-        let Some(improvement) = improvement.filter(|_| self.shows_glyphs()) else {
+        let Some(seen) = self.map().tiles.get(&hex) else {
             return;
+        };
+        if !self.shows_glyphs() {
+            return;
+        }
+        let improvement = seen.tile.improvement;
+        let resource = seen.tile.resource.filter(|_| !self.has_city(hex));
+        let book = &self.scene.view.book;
+        let (symbol, fill, ink) = match (resource, improvement) {
+            (Some(resource), Some(_)) if book.connected_by(resource) == improvement => {
+                (symbols::of_resource(resource), theme::INK, theme::PAPER)
+            }
+            (Some(resource), None) => (symbols::of_resource(resource), theme::PAPER, theme::INK),
+            (_, Some(improvement)) => (
+                symbols::of_improvement(improvement),
+                theme::PAPER,
+                theme::INK,
+            ),
+            (None, None) => return,
         };
         let visible = self.map().visible.contains(&hex);
         let shade = |color: Color32| if visible { color } else { faded(color) };
         let at = self.place.offset(hex, 0.0, FOOT_ROW);
         let radius = self.place.radius * 0.18;
-        self.painter
-            .circle_filled(at, radius * 1.35, shade(theme::PAPER));
-        symbols::draw(
-            self.painter,
-            symbols::of_improvement(improvement),
-            at,
-            radius,
-            shade(theme::INK),
-        );
+        let edge = match resource {
+            Some(_) => Stroke::new((radius * 0.2).max(1.0), shade(theme::INK)),
+            None => Stroke::NONE,
+        };
+        self.painter.circle(at, radius * 1.35, shade(fill), edge);
+        symbols::draw(self.painter, symbol, at, radius, shade(ink));
     }
 
     fn hatch(&self, hex: Hex) {

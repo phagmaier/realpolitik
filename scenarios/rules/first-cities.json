@@ -9,6 +9,28 @@
       "source": { "training": { "unit": "worker", "cost": 18 } },
       "effects": []
     },
+    "swordsman": {
+      "source": { "training": { "unit": "swordsman", "cost": 30, "needs": "iron" } },
+      "effects": []
+    },
+    "wheat": {
+      "source": { "resource": { "kind": "bonus", "improvement": "farm" } },
+      "effects": [
+        { "kind": { "yield": "food" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "silver": {
+      "source": { "resource": { "kind": "luxury", "improvement": "mine" } },
+      "effects": [
+        { "kind": { "yield": "gold" }, "amount": { "flat": 2 } }
+      ]
+    },
+    "iron": {
+      "source": { "resource": { "kind": "strategic", "improvement": "mine" } },
+      "effects": [
+        { "kind": { "yield": "production" }, "amount": { "flat": 1 } }
+      ]
+    },
     "storehouse": {
       "source": { "building": { "cost": 16 } },
       "effects": [

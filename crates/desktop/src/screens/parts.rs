@@ -1,6 +1,7 @@
-use eframe::egui::{Align, Button, Color32, Layout, Response, Sense, Ui, WidgetText, vec2};
-use sim::{Amount, LedgerLine, Quantity, Yield};
+use eframe::egui::{Align, Button, Color32, Label, Layout, Response, Sense, Ui, WidgetText, vec2};
+use sim::{Amount, CityView, LedgerLine, Quantity, Resource, ResourceKind, Stock, Yield};
 
+use crate::desk::View;
 use crate::symbols::{self, Symbol};
 use crate::{theme, wording};
 
@@ -25,6 +26,56 @@ pub(super) fn row(ui: &mut Ui, label: impl Into<WidgetText>, value: impl Into<Wi
     ui.horizontal(|ui| {
         ui.label(label);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(value));
+    });
+}
+
+fn is_strategic(view: &View, resource: Resource) -> bool {
+    view.book.resource_kind(resource) == Some(ResourceKind::Strategic)
+}
+
+fn stock(ui: &mut Ui, resource: Resource, stock: &Stock, is_occupied: bool) {
+    let name = wording::name(resource.id());
+    let text = match stock.short {
+        _ if !is_occupied => WidgetText::from(format!("{} {name}", stock.supply)),
+        0 => format!("{} of {} {name} spare", stock.spare, stock.supply).into(),
+        short => theme::warning(format!("{short} {name} too few")).into(),
+    };
+    icon(ui, symbols::of_resource(resource), 6.0, theme::INK);
+    ui.add(Label::new(text).extend());
+}
+
+pub(super) fn empire_stocks(view: &View, ui: &mut Ui) {
+    for (index, city) in view.observation.cities.iter().enumerate() {
+        let pool = match index {
+            0 => "Shared".into(),
+            _ if city.connection.is_isolated() => format!("Only in {}", city.name),
+            _ => continue,
+        };
+        let held = city.resources.iter();
+        let mut held = held
+            .filter(|(_, amounts)| amounts.supply + amounts.short > 0)
+            .peekable();
+        if held.peek().is_none() {
+            continue;
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.add(Label::new(theme::quiet(pool)).extend());
+            for (&resource, amounts) in held {
+                ui.add_space(8.0);
+                stock(ui, resource, amounts, is_strategic(view, resource));
+            }
+        });
+    }
+}
+
+pub(super) fn city_stocks(view: &View, ui: &mut Ui, city: &CityView) {
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        ui.horizontal(|ui| {
+            let resources = city.resources.iter();
+            for (&resource, amounts) in resources.filter(|(kind, _)| is_strategic(view, **kind)) {
+                stock(ui, resource, amounts, true);
+            }
+        });
     });
 }
 

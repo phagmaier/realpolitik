@@ -58,7 +58,7 @@ pub(crate) fn show(book: &Rulebook, ui: &mut Ui) {
             ui.label("Round marks are your units, filled while they can still act. Red diamonds are rivals. A flag marks the end of a long walk.");
             ui.label("With a city open, a yellow square marks a citizen you placed. + and − show where one would come and leave.");
             ui.label("A dotted route or outline crosses land out of sight, where a unit may have to stop early.");
-            ui.label("Hatched land is out of sight, drawn as you last saw it. Dotted gray land is unexplored.");
+            ui.label("Hatched land is out of sight, drawn as you last saw it. Dotted gray land is unexplored. Ringed marks are resources, dark once improved.");
         });
     });
 }
@@ -74,6 +74,7 @@ fn legend(book: &Rulebook, ui: &mut Ui) {
     let units = [
         UnitKind::Scout,
         UnitKind::Warrior,
+        UnitKind::Swordsman,
         UnitKind::Settler,
         UnitKind::Worker,
     ];
@@ -84,23 +85,22 @@ fn legend(book: &Rulebook, ui: &mut Ui) {
         Yield::Science,
         Yield::Culture,
     ];
-    entries(
-        ui,
-        terrain.map(|kind| (symbols::of_terrain(kind), wording::terrain(kind).into())),
-    );
     let improvements = book
         .improvements()
         .map(|kind| (symbols::of_improvement(kind), wording::title(kind.id())));
+    let resources = book
+        .resources()
+        .map(|kind| (symbols::of_resource(kind), wording::title(kind.id())));
+    let terrain = terrain.map(|kind| (symbols::of_terrain(kind), wording::terrain(kind).into()));
+    entries(ui, terrain.into_iter().chain(improvements));
     let units = units.map(|kind| (symbols::of_unit(kind), wording::unit(kind).into()));
     let citizen = (symbols::CITIZEN, "Citizen".into());
-    entries(ui, units.into_iter().chain(improvements).chain([citizen]));
-    entries(
-        ui,
-        yields.map(|kind| {
-            let name = wording::capitalized(wording::yield_name(kind));
-            (symbols::of_yield(kind), name)
-        }),
-    );
+    entries(ui, units.into_iter().chain([citizen]));
+    let yields = yields.map(|kind| {
+        let name = wording::capitalized(wording::yield_name(kind));
+        (symbols::of_yield(kind), name)
+    });
+    entries(ui, yields.into_iter().chain(resources));
 }
 
 fn entries(ui: &mut Ui, entries: impl IntoIterator<Item = (Symbol, String)>) {

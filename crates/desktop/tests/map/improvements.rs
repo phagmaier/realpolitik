@@ -87,7 +87,7 @@ fn opened(name: &str, rules: &str) -> Table {
     table
 }
 
-fn disc_on(table: &Table, at: Hex) -> Rect {
+pub(crate) fn disc_on(table: &Table, at: Hex) -> Rect {
     let place = table.app().projection();
     let land = Rect::from_points(&place.corners(at));
     let discs = table.shapes().into_iter().filter_map(|(shape, _)| {
@@ -103,7 +103,7 @@ fn disc_on(table: &Table, at: Hex) -> Rect {
     discs[0]
 }
 
-fn symbol_on(table: &Table, at: Hex) -> Vec<Vec<[i32; 2]>> {
+pub(crate) fn symbol_on(table: &Table, at: Hex) -> Vec<Vec<[i32; 2]>> {
     let disc = disc_on(table, at);
     let paths = table.shapes().into_iter().filter_map(|(shape, _)| {
         let Shape::Path(path) = shape else {
@@ -200,7 +200,7 @@ fn the_guide_shows_every_improvement_inside_the_window() {
     }
 }
 
-fn darkness(capture: &Capture, disc: Rect) -> Vec<bool> {
+pub(crate) fn darkness(capture: &Capture, disc: Rect) -> Vec<bool> {
     const STEPS: usize = 24;
     let reach = disc.width() / 2.0;
     let along = |step: usize| (step as f32 + 0.5) / STEPS as f32 * 2.0 - 1.0;

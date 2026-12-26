@@ -99,6 +99,7 @@ pub(crate) fn unit(kind: UnitKind) -> &'static str {
     match kind {
         UnitKind::Scout => "Scout",
         UnitKind::Warrior => "Warrior",
+        UnitKind::Swordsman => "Swordsman",
         UnitKind::Settler => "Settler",
         UnitKind::Worker => "Worker",
     }
@@ -160,6 +161,14 @@ pub(crate) fn effect(effect: &Effect, converts: bool) -> String {
     format!("{main}{per}{conditions}")
 }
 
+pub(crate) fn holds_up(reason: &Refusal) -> String {
+    match reason {
+        Refusal::TooSmall => "needs four citizens".into(),
+        Refusal::NoResource(resource) => format!("is short of {}", name(resource.id())),
+        other => format!("waits: {other}"),
+    }
+}
+
 pub(crate) fn refusal(refusal: &Refusal) -> String {
     let text = match refusal {
         Refusal::Locked(id) => format!("needs {}", title(id)),
@@ -167,6 +176,7 @@ pub(crate) fn refusal(refusal: &Refusal) -> String {
         Refusal::QueuedTwice(id) => format!("{} is already in the queue", title(id)),
         Refusal::NeverFinishes(id) => format!("{} never finishes, so queue it last", title(id)),
         Refusal::TooSmall => "needs four citizens".into(),
+        Refusal::NoResource(resource) => format!("no {} to spare here", name(resource.id())),
         Refusal::InsufficientGold => "not enough gold".into(),
         other => other.to_string(),
     };

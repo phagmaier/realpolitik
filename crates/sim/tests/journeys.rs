@@ -108,6 +108,7 @@ fn random_map(seed: u64) -> (MapView, BTreeSet<Hex>) {
         at: start,
         kind,
         movement: roll(4, u64::from(kind.allowance() + 1)) as u8,
+        supplied_by: None,
     };
     let mut map = empty_map(size, unit);
     let mut closed = BTreeSet::new();
@@ -134,6 +135,7 @@ fn random_map(seed: u64) -> (MapView, BTreeSet<Hex>) {
                     terrain,
                     yields: Yields::default(),
                     improvement: None,
+                    resource: None,
                 },
                 last_seen: if visible { 2 } else { 1 },
                 foreign_owner: None,
@@ -155,6 +157,7 @@ fn random_map(seed: u64) -> (MapView, BTreeSet<Hex>) {
                 kind,
                 at,
                 movement: kind.allowance(),
+                supplied_by: None,
             }),
             1 if visible => map.contacts.push(UnitDefinition {
                 id: UnitId(map.contacts.len() as u32 + 1),
@@ -186,6 +189,7 @@ fn a_small_island_on_a_large_map_does_not_wrap_across_columns() {
         kind: UnitKind::Warrior,
         at: start,
         movement: 3,
+        supplied_by: None,
     };
     let map = empty_map(size, unit);
     let east = Hex {

@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 use sim::{
-    ActorId, CityId, CityReport, Event, Hex, Improvement, MapView, Order, PopulationChange,
-    Quantity, Refusal, Settlement, Unit, UnitId, UnitKind, World,
+    ActorId, Blocked, CityId, CityReport, Event, Hex, Improvement, MapView, Order,
+    PopulationChange, Quantity, Refusal, Settlement, Unit, UnitId, UnitKind, World,
 };
 
 use crate::Session;
@@ -41,7 +41,7 @@ pub enum News {
     LostProduction {
         city: CityId,
         lost: Quantity,
-        blocked: Option<String>,
+        blocked: Option<Blocked>,
     },
     Discovered(String),
     Ready {

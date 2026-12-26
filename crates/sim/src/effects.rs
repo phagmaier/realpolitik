@@ -72,6 +72,7 @@ impl Effects {
                     entry.source,
                     Source::Training { .. }
                         | Source::Improvement { .. }
+                        | Source::Resource(_)
                         | Source::Process
                         | Source::Connection
                         | Source::Civilization(_)
@@ -132,6 +133,7 @@ impl Effects {
             (
                 Source::Training { .. }
                 | Source::Improvement { .. }
+                | Source::Resource(_)
                 | Source::Process
                 | Source::Connection
                 | Source::Civilization(_),
@@ -203,6 +205,7 @@ impl Effects {
             Source::Connection => situation.connected,
             Source::Training { .. }
             | Source::Improvement { .. }
+            | Source::Resource(_)
             | Source::Process
             | Source::Civilization(_) => false,
             Source::Building { .. } => self.buildings(city).contains(id),

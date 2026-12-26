@@ -1,5 +1,5 @@
 use eframe::egui::Ui;
-use sim::Hex;
+use sim::{Hex, ResourceKind, TileDefinition};
 
 use super::parts;
 use crate::app::{Action, App, Selection};
@@ -37,6 +37,7 @@ pub(super) fn show(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
             actions.push(Action::Visit(Place::Unit(unit.id)));
         }
     }
+    parts::empire_stocks(&app.view, ui);
     ui.separator();
     hex(app, ui);
 }
@@ -67,6 +68,17 @@ pub(super) fn hex(app: &App, ui: &mut Ui) {
             }
         });
     });
+    if let Some(resource) = seen.tile.resource {
+        ui.horizontal(|ui| {
+            parts::icon(ui, symbols::of_resource(resource), 7.0, theme::INK);
+            let missing = missing_for(app, &seen.tile, seen.foreign_city.is_some());
+            let name = wording::title(resource.id());
+            ui.label(match missing {
+                Some(missing) => format!("{name}, needs {missing}"),
+                None => name,
+            });
+        });
+    }
     match seen.tile.terrain.land_cost() {
         Some(1) => ui.label("1 move to enter"),
         Some(cost) => ui.label(format!("{cost} moves to enter")),
@@ -101,6 +113,21 @@ pub(super) fn hex(app: &App, ui: &mut Ui) {
             seen.last_seen
         )));
     }
+}
+
+fn missing_for(app: &App, tile: &TileDefinition, is_foreign_city: bool) -> Option<String> {
+    let resource = tile.resource?;
+    let book = &app.view.book;
+    let observation = &app.view.observation;
+    if observation.cities.iter().any(|city| city.at == tile.at) {
+        if book.resource_kind(resource) == Some(ResourceKind::Bonus) {
+            return None;
+        }
+        let technology = book.missing_technology(resource, &observation.effects)?;
+        return Some(wording::title(technology));
+    }
+    let needed = book.connected_by(resource)?;
+    (tile.improvement != Some(needed) && !is_foreign_city).then(|| wording::one(needed.id()))
 }
 
 fn position(at: Hex) -> String {

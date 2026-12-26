@@ -8,9 +8,9 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use session::{News, Notice, Session};
 use sim::{
-    ActorId, Hex, Improvement, MapDefinition, MapSize, Order, RivalDefinition, Settler, Terrain,
-    TileDefinition, UnitDefinition, UnitId, UnitKind, WORK_RADIUS, WorldDefinition, Yields,
-    fingerprint,
+    ActorId, Hex, Improvement, MapDefinition, MapSize, Order, Resource, RivalDefinition, Settler,
+    Terrain, TileDefinition, UnitDefinition, UnitId, UnitKind, WORK_RADIUS, WorldDefinition,
+    Yields, fingerprint,
 };
 
 pub const SEED: u64 = 16;
@@ -23,6 +23,17 @@ pub const SIZE: MapSize = MapSize {
 };
 pub const HUMAN: ActorId = ActorId(1);
 const FIRST_CITIES_RULES: &str = include_str!("../../../../scenarios/rules/first-cities.json");
+const KEPT_ENTRIES: [&str; 9] = [
+    "settler",
+    "worker",
+    "swordsman",
+    "farm",
+    "mine",
+    "wheat",
+    "silver",
+    "iron",
+    "day_labor",
+];
 const IMPROVEMENTS: [&str; 2] = ["farm", "mine"];
 const CITY_CENTER: Yields = Yields {
     food: 3,
@@ -88,8 +99,7 @@ impl Holdings {
         let mut entries: Value = serde_json::from_str(FIRST_CITIES_RULES).unwrap();
         let entries = entries["entries"].as_object_mut().unwrap();
         entries.retain(|id, entry| {
-            ["settler", "worker", "farm", "mine", "day_labor"].contains(&&**id)
-                || entry["source"].get("civilization").is_some()
+            KEPT_ENTRIES.contains(&&**id) || entry["source"].get("civilization").is_some()
         });
         for (index, target) in unlocked.iter().enumerate() {
             let first_era = index < TECHNOLOGIES_PER_ERA;
@@ -383,7 +393,18 @@ fn tile(at: Hex, owned: bool, center: bool) -> TileDefinition {
         terrain,
         yields,
         improvement,
+        resource: improvement.and_then(|_| deposit(at, terrain)),
     }
+}
+
+fn deposit(at: Hex, terrain: Terrain) -> Option<Resource> {
+    let found = match (terrain, roll((at, "deposit"), 6)) {
+        (Terrain::Plain, 0) => "wheat",
+        (Terrain::Hill, 0) => "silver",
+        (Terrain::Hill, 1) => "iron",
+        _ => return None,
+    };
+    Some(Resource::named(found))
 }
 
 pub fn definition(land: &Land) -> WorldDefinition {

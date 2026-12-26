@@ -17,6 +17,10 @@ struct Worth {
     openings: Vec<Vec<Job>>,
 }
 
+fn is_soldier(product: ProductKind) -> bool {
+    matches!(product, ProductKind::Unit(kind) if !kind.same_slot(UnitKind::Settler))
+}
+
 impl Outlook<'_> {
     fn technology_worth(&self, technology: &str) -> Worth {
         let seen = self.observation;
@@ -193,6 +197,7 @@ impl Turn<'_> {
                 continue;
             }
             let products = outlook.book.products(city, outlook.effects());
+            let products = products.filter(|product| !is_soldier(product.kind));
             let options = ranked(products.map(|product| {
                 let (gain, cost) = outlook.product_worth(self.memory, city, product);
                 Candidate {

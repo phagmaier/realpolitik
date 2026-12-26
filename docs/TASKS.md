@@ -4,13 +4,13 @@
 
 ## Pickup
 
-- **Next: RP-021.** RP-024 and RP-031 are also unblocked. IDs name tasks; the order on this page is the order of work.
-- **Last done: RP-020** on 2026-12-26. A scenario can [list links and passage rights](evidence/rp-020.md). Each city reports its route or why it is isolated, and a connected city earns gold. Existing scenarios and rival openings play as before.
-- **Still valid:** the [turn wait](evidence/rp-020.md#turn-wait) and the [moving-unit measurements](evidence/rp-020.md#moving-units) until the scale fixture, `scenarios/rules/`, `crates/*/src` or the toolchain changes. The window figures also depend on the fonts and locked shell.
+- **Next: RP-022.** RP-024 and RP-031 are also unblocked. IDs name tasks; the order on this page is the order of work.
+- **Last done: RP-021** on 2026-12-26. Deposits of [wheat, silver and iron](rules/resources.md) lie on the map. Connected cities share them, a city that is cut off has only its own, and a swordsman occupies iron from the queue onward. The [evidence](evidence/rp-021.md) lists the checks.
+- **Still valid:** the [turn wait](evidence/rp-021.md#turn-wait) and the [moving-unit measurements](evidence/rp-021.md#moving-units) until the scale fixture, `scenarios/rules/`, `crates/*/src` or the toolchain changes. The window figures also depend on the fonts and locked shell.
 - **Owner build 1 is answered.** The [record](evidence/owner-build-1.md) traces every point to a task. Turn rhythm, city management and the map are the owner's high priorities; the atlas stays, but the world in it should come alive. The owner noticed nothing wrong.
 - **Known limit from RP-014:** a wider probe of seeds 200 to 299 passed the same checks except seed 206. There the other seat held 20 cities, and the rival stopped at two: its settler spent rounds 77 to 99 walking to better sites that proved taken, and never tried the one poor hill still open. Judge this with the rival's later strategy work, not by tuning to one seed.
 - **Known limit from RP-041:** a computer rival's scout does not [remember units that blocked it](evidence/rp-041.md#why-a-scout-remembers-rivals), so one unit parked in a pass can keep it walking to and fro. The player's scouts do remember. Give rivals the same memory with their later strategy work.
-- **Saves are format 8.** Older saves are refused.
+- **Saves are format 9.** Older saves are refused.
 - **Tests use frozen rules.** Tune [the shipped rules](../content/rules.json) freely; [the copy](../scenarios/rules/first-cities.json) keeps M1's examples as they were. A task that adds a rule extends the copy only if its tests need it there.
 - **Retired unstarted:** RP-001 to RP-008 on 2026-12-25, when the owner redirected the game toward Vox Populi. Their route fixture became RP-020. Do not reuse those IDs.
 - **Review boundary:** M1 is reviewed through `898a8b6a3c65b79e55914a251210dd4fbbca8aff`. M2's review starts after it, so it also covers the RP-017 fixes. Review to a fixed end revision, never a moving branch.
@@ -52,11 +52,7 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
 
 ### The network
 
-- [ ] **RP-021 — Share iron only while connected.** No dependency. [Resources](SPEC.md#resources-and-trade), [isolation](rules/passage.md#what-isolation-changes).
-  - Add bonus, luxury and strategic resources as content, one of each for now. An improvement connects a resource, connected cities pool theirs, and an isolated city keeps its own. Users of a strategic resource occupy the stock. Let cities train one unit that needs iron; it cannot fight until M3.
-  - Check `passage`: the fixture's iron column; a paused unit that keeps its iron and finishes exactly once; B's own mine; and an empire pushed over its limit when a mine is withheld. The same iron is never promised twice.
-
-- [ ] **RP-022 — Build roads that become links.** Depends on RP-021. [Links](rules/passage.md#links).
+- [ ] **RP-022 — Build roads that become links.** No dependency. [Links](rules/passage.md#links).
   - Workers lay roads hex by hex, beside any improvement, and roads speed movement. Derive links again only when a road, city, junction or border changes. Rivals value a road by what the joined city gains. Replace the stand-in roads in the scale world with real ones. Laying and repairing roads takes over from the scripted `set_link` order and [listed links](rules/passage.md#listed-links).
   - Check `cargo test -p lab --test roads`: a hex map of the closed pass, with its own table, goes through the same four steps. After each of 500 random changes the links match a full derivation. A foreign road built out of sight changes no preview and no rival decision. Across the 20 seeds, rivals connect every city that land allows.
 
@@ -70,7 +66,7 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
   - From one seed, make 80 × 52 hexes of continents, coast, rivers, mountains, climates and features, with starts for eight empires and 16 city-states. Bound the attempts. `lab generate --seed <n>` prints a summary and a text map.
   - Check `cargo test -p lab --test generate`: 200 seeds each meet every start rule in the spec except the one on luxuries, and the same seed gives the same world. Report land share, continents and attempts. A layout that cannot be solved stops within its bound and names the seed and the rule it broke.
 
-- [ ] **RP-025 — Fill the world with things to find.** Depends on RP-021 and RP-024. [Content targets](SPEC.md#content-targets).
+- [ ] **RP-025 — Fill the world with things to find.** Depends on RP-024. [Content targets](SPEC.md#content-targets).
   - Add all 40 resources with the improvements they need, 12 natural wonders, and ruins that reward the first visitor. Rivals explore for them and value sites by them. A find should give a reason to settle somewhere else.
   - Check `generate` again on 200 seeds: two different luxuries within reach of every start, and every resource placed somewhere. A ruin pays one seat once, across saves and replays. Report how often a find in the first 50 rounds changes the best known city site; if it rarely does, change what there is to find. Nothing out of sight shows in a yield, preview or refusal.
 
@@ -96,7 +92,7 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
   - Units, buildings and roads cost upkeep, and an empty treasury follows the shortfall rule. Gold buys civilians, who arrive with no movement, and invests in a building once. Rivals keep a reserve before spending.
   - Check `cargo test -p lab --test treasury`: a shortfall suspends spending in the displayed order, then disbands one unit a round until solvent, never blocks the end of a turn and never leaves a debt. An investment cannot be made twice, even across a save or a changed queue.
 
-- [ ] **RP-028 — Give citizens reasons to be unhappy.** Depends on RP-021 and RP-027. [Happiness](SPEC.md#happiness).
+- [ ] **RP-028 — Give citizens reasons to be unhappy.** Depends on RP-027. [Happiness](SPEC.md#happiness).
   - Compare each city with public world medians. Add isolation and starvation, and let luxuries and buildings answer them. Name a cause and a remedy for every unhappy citizen. Rebels and defecting cities wait for combat in M3.
   - Check `cargo test -p lab --test happiness`: every row of the spec's table; each need and local cause alone; and the closed pass, which moves the score only while it is closed. All seats see the same medians. A rival below 50 changes what it builds or where it settles.
 

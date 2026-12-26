@@ -3,6 +3,7 @@ use std::sync::Arc;
 use eframe::egui::{Button, Color32, FontId, Galley, Response, Ui, pos2, vec2};
 use sim::{CityView, Product, ProductKind, Refusal};
 
+use super::parts;
 use crate::app::{Action, App};
 use crate::changes::{self, Figure};
 use crate::desk::View;
@@ -43,7 +44,10 @@ pub(crate) fn options<'a>(
 }
 
 pub(super) fn show(app: &App, ui: &mut Ui, city: &CityView, actions: &mut Vec<Action>) {
-    ui.label(theme::strong("Add to the queue"));
+    ui.horizontal(|ui| {
+        ui.label(theme::strong("Add to the queue"));
+        parts::city_stocks(&app.view, ui, city);
+    });
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = ROW_GAP;
         rows(app, ui, city, actions);
@@ -82,9 +86,13 @@ fn rules(view: &View, product: Product) -> String {
     let cost = product
         .cost
         .map(|cost| format!("Costs {} production", wording::amount(cost)));
+    let needs = product.needs.map(|resource| {
+        let name = wording::name(resource.id());
+        format!("Occupies 1 {name} from when it is queued until it is gone")
+    });
     let effects = view.book.effects(product.id).iter();
     let effects = effects.map(|effect| wording::effect(effect, converts));
-    let lines: Vec<_> = cost.into_iter().chain(effects).collect();
+    let lines: Vec<_> = cost.into_iter().chain(needs).chain(effects).collect();
     lines.join("\n")
 }
 

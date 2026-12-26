@@ -7,7 +7,7 @@ use crate::definition::Rules;
 use crate::hex::{Hex, MapSize};
 use crate::{
     Connection, Effects, Ledger, LedgerLine, MapView, Observation, Output, ProductKind, Quantity,
-    Refusal, Rulebook, Situation, TileDefinition, UnitKind,
+    Refusal, Rulebook, Situation, Stocks, TileDefinition, UnitKind,
 };
 
 pub const WORK_RADIUS: u16 = 3;
@@ -23,6 +23,13 @@ pub enum PopulationChange {
     Starved(u32),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Blocked {
+    pub product: String,
+    pub reason: Refusal,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct CityReport {
     pub city: CityId,
@@ -31,8 +38,10 @@ pub struct CityReport {
     #[serde(skip)]
     pub population_change: Option<PopulationChange>,
     #[serde(skip)]
-    pub blocked: Option<String>,
+    pub blocked: Option<Blocked>,
     pub connection: Connection,
+    #[serde(skip_serializing_if = "Stocks::is_empty")]
+    pub resources: Stocks,
     pub ledger: Ledger,
     pub food_surplus: Quantity,
     pub food_stored: Quantity,
@@ -52,6 +61,8 @@ pub struct CityView {
     pub at: Hex,
     pub population: u32,
     pub connection: Connection,
+    #[serde(skip_serializing_if = "Stocks::is_empty")]
+    pub resources: Stocks,
     pub output: Output,
     pub sources: Vec<LedgerLine>,
     pub food_surplus: Quantity,
@@ -98,6 +109,7 @@ struct ProductionResult {
     lost: Quantity,
     stored: Quantity,
     completed: Option<String>,
+    blocked: Option<Blocked>,
 }
 
 fn unclaimed<'a>(
@@ -265,9 +277,11 @@ impl Observation {
         book: &Rulebook,
         city: &CityView,
         connection: Connection,
+        resources: Stocks,
     ) -> CityView {
         let city = CityView {
             connection,
+            resources,
             ..city.clone()
         };
         self.recounted(book, &self.effects, city)
@@ -275,7 +289,7 @@ impl Observation {
 
     pub fn preview_product(&self, book: &Rulebook, city: &CityView, id: &str) -> Option<Prospect> {
         let product = book.product(id)?;
-        if !Rulebook::can_train(city.population, product.kind) {
+        if book.obstacle(city, id).is_some() {
             return None;
         }
         let mut without = city.clone();
@@ -303,6 +317,11 @@ impl Observation {
                 with.queue = vec![id.to_owned()];
                 with = self.recounted(book, &self.effects, with);
             }
+        }
+        let stock = product.needs.and_then(|need| with.resources.get_mut(&need));
+        if let Some(stock) = stock.filter(|stock| stock.spare > 0) {
+            stock.used += 1;
+            stock.spare -= 1;
         }
         Some(Prospect {
             without,
@@ -453,10 +472,11 @@ impl City {
         ledger: Ledger,
         rules: &Rules,
         claimed: Option<Hex>,
+        resources: Stocks,
     ) -> CityReport {
         let food_surplus = food_surplus(ledger.total, self.population);
         let population_change = self.feed(food_surplus);
-        let production = self.produce(ledger.total.production, &rules.book);
+        let production = self.produce(ledger.total.production, &rules.book, &resources);
         self.culture_stored = self.culture_stored + ledger.total.culture;
         if let Some(tile) = claimed {
             self.culture_stored = self.culture_stored - self.claim_cost();
@@ -466,14 +486,11 @@ impl City {
             city: self.id,
             at: self.at,
             population_change,
-            blocked: if production.lost > Quantity::ZERO {
-                self.queue.first().cloned()
-            } else {
-                None
-            },
+            blocked: production.blocked,
             claimed,
             culture_stored: self.culture_stored,
             connection,
+            resources,
             ledger,
             food_surplus,
             food_stored: self.food_stored,
@@ -490,6 +507,7 @@ impl City {
         rules: &Rules,
         effects: &Effects,
         connection: Connection,
+        resources: Stocks,
         round: u32,
     ) -> CityView {
         let (ledger, worked_tiles) = self.output(rules, effects, &connection, round);
@@ -499,6 +517,7 @@ impl City {
             at: self.at,
             population: self.population,
             connection,
+            resources,
             output: ledger.total,
             sources: ledger.lines,
             food_surplus: food_surplus(ledger.total, self.population),
@@ -540,18 +559,26 @@ impl City {
         release_surplus(&mut self.locked_tiles, self.population);
     }
 
-    fn produce(&mut self, production: Quantity, book: &Rulebook) -> ProductionResult {
-        let current = self
-            .queue
-            .first()
-            .and_then(|id| book.product(id))
-            .filter(|product| Rulebook::can_train(self.population, product.kind));
-        let Some(product) = current else {
+    fn produce(
+        &mut self,
+        production: Quantity,
+        book: &Rulebook,
+        resources: &Stocks,
+    ) -> ProductionResult {
+        let first = self.queue.first().and_then(|id| book.product(id));
+        let blocked = first.and_then(|product| {
+            Some(Blocked {
+                product: product.id.to_owned(),
+                reason: Rulebook::stops_work(&product, self.population, resources)?,
+            })
+        });
+        let Some(product) = first.filter(|_| blocked.is_none()) else {
             return ProductionResult {
                 added: Quantity::ZERO,
                 lost: production,
                 stored: self.production_overflow,
                 completed: None,
+                blocked,
             };
         };
 
@@ -561,6 +588,7 @@ impl City {
                 lost: Quantity::ZERO,
                 stored: self.production_overflow,
                 completed: None,
+                blocked: None,
             };
         };
 
@@ -574,6 +602,7 @@ impl City {
                 lost: Quantity::ZERO,
                 stored: progress,
                 completed: None,
+                blocked: None,
             };
         }
 
@@ -589,6 +618,7 @@ impl City {
             lost: Quantity::ZERO,
             stored: self.production_overflow,
             completed: Some(item),
+            blocked: None,
         }
     }
 }

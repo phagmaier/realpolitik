@@ -7,8 +7,8 @@ use crate::definition::Rules;
 use crate::passage::SeenLink;
 use crate::research::Discoveries;
 use crate::{
-    CityView, Delivery, Effects, Hex, KnownLink, LinkId, MapSize, PassageRight, Project, Quantity,
-    ResearchView, TileDefinition, UnitId,
+    CityId, CityView, Delivery, Effects, Hex, KnownLink, LinkId, MapSize, PassageRight, Project,
+    Quantity, ResearchView, TileDefinition, UnitId,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -20,11 +20,12 @@ impl Default for ActorId {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UnitKind {
     Scout,
     Warrior,
+    Swordsman,
     Settler,
     Worker,
 }
@@ -35,14 +36,14 @@ impl UnitKind {
     pub fn allowance(self) -> u8 {
         match self {
             Self::Scout => 4,
-            Self::Warrior | Self::Settler | Self::Worker => 3,
+            Self::Warrior | Self::Swordsman | Self::Settler | Self::Worker => 3,
         }
     }
 
     fn sight(self) -> u16 {
         match self {
             Self::Scout => 2,
-            Self::Warrior | Self::Settler | Self::Worker => 1,
+            Self::Warrior | Self::Swordsman | Self::Settler | Self::Worker => 1,
         }
     }
 
@@ -67,6 +68,8 @@ pub struct Unit {
     pub kind: UnitKind,
     pub at: Hex,
     pub movement: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supplied_by: Option<CityId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

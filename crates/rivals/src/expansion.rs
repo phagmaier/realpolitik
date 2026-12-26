@@ -142,6 +142,7 @@ impl Outlook<'_> {
             kind: UnitKind::Settler,
             at: from,
             movement: 0,
+            supplied_by: None,
         };
         let journeys = self.observation.map.journeys(traveler);
         let mut apart: Vec<Site> = Vec::new();
