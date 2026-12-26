@@ -15,6 +15,7 @@ use sim::{
 use crate::alerts::{self, Alert};
 use crate::atlas::{self, Scene};
 use crate::camera::{Camera, Projection};
+use crate::citizens::Change;
 use crate::decisions::{self, Place};
 use crate::desk::{Command, Desk, Link, Outcome, Reply, View};
 use crate::pacing::OnePressPerFrame;
@@ -67,6 +68,7 @@ pub(crate) enum Action {
     Sleep,
     StopMoving,
     Work,
+    WorkAsShown { locked: Vec<Hex> },
     Buy,
     Build(usize),
     Proceed,
@@ -267,6 +269,10 @@ impl App {
             Selection::City(id) => self.view.city(id),
             _ => None,
         }
+    }
+
+    pub(crate) fn citizen_change(&self) -> Option<Change> {
+        Change::at(self.cursor, self.selected_city()?, &self.view)
     }
 
     pub(crate) fn waiting(&self) -> Vec<Place> {
@@ -673,6 +679,10 @@ impl App {
     }
 
     fn as_seen(&self, action: Action) -> Action {
+        if let Action::Work = action {
+            let locked = self.locked_tiles();
+            return Action::WorkAsShown { locked };
+        }
         if let Action::Build(index) = action
             && let Some(city) = self.selected_city()
             && let Some((product, None)) = screens::city::options(&self.view, city).get(index)
@@ -680,6 +690,22 @@ impl App {
             return Action::Enqueue(product.id.to_owned());
         }
         action
+    }
+
+    fn locked_tiles(&self) -> Vec<Hex> {
+        let cities = self.view.observation.cities.iter();
+        cities.flat_map(|city| city.locked_tiles.clone()).collect()
+    }
+
+    fn work(&mut self, locked: &[Hex]) {
+        if let Selection::City(city) = self.selection {
+            let tile = self.cursor;
+            self.send(Command::Play(if locked.contains(&tile) {
+                Order::ReleaseCitizen { city, tile }
+            } else {
+                Order::LockCitizen { city, tile }
+            }));
+        }
     }
 
     fn resume(&mut self, ctx: &Context) {
@@ -769,12 +795,8 @@ impl App {
             Action::Explore => self.explore(),
             Action::Sleep => self.sleep(),
             Action::StopMoving => self.stop_moving(),
-            Action::Work => {
-                if let Selection::City(city) = self.selection {
-                    let tile = self.cursor;
-                    self.send(Command::Play(Order::LockCitizen { city, tile }));
-                }
-            }
+            Action::Work => self.work(&self.locked_tiles()),
+            Action::WorkAsShown { locked } => self.work(&locked),
             Action::Buy => {
                 if let Selection::City(city) = self.selection {
                     let tile = self.cursor;
@@ -942,6 +964,7 @@ impl App {
             unit,
             journeys: self.journeys.as_ref(),
             city: self.selected_city(),
+            citizen: self.citizen_change().and_then(|change| change.moves),
             skipped: &self.skipped,
             walk: self.walk.as_ref(),
             show_yields: self.show_yields,

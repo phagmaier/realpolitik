@@ -143,9 +143,34 @@ fn lock_tile(
     Ok(())
 }
 
+fn release_tile(tile: Hex, locked: &mut Vec<Hex>) -> Result<(), Refusal> {
+    let index = locked.iter().position(|&at| at == tile);
+    locked.remove(index.ok_or(Refusal::NotLocked(tile))?);
+    Ok(())
+}
+
 fn release_surplus(locked: &mut Vec<Hex>, population: u32) {
     let surplus = locked.len().saturating_sub(population as usize);
     locked.drain(..surplus);
+}
+
+fn ledger_of(
+    book: &Rulebook,
+    effects: &Effects,
+    city: CityId,
+    round: u32,
+    worked: &[TileDefinition],
+    queue: &[String],
+) -> Ledger {
+    let ledger = book.ledger(effects, city, round, worked);
+    match queue.first() {
+        Some(product) => book.convert(ledger, product),
+        None => ledger,
+    }
+}
+
+fn food_surplus(output: Output, population: u32) -> Quantity {
+    output.food - Quantity::whole(FOOD_PER_CITIZEN * i64::from(population))
 }
 
 impl CityView {
@@ -172,7 +197,7 @@ impl Observation {
         book: &Rulebook,
         city: &CityView,
         tile: Hex,
-    ) -> Result<Ledger, Refusal> {
+    ) -> Result<CityView, Refusal> {
         let mut locked = city.locked_tiles.clone();
         lock_tile(
             tile,
@@ -182,20 +207,40 @@ impl Observation {
             city.population,
             self.map.size,
         )?;
+        Ok(self.with_locks(book, city, locked))
+    }
+
+    pub fn preview_release(
+        &self,
+        book: &Rulebook,
+        city: &CityView,
+        tile: Hex,
+    ) -> Result<CityView, Refusal> {
+        let mut locked = city.locked_tiles.clone();
+        release_tile(tile, &mut locked)?;
+        Ok(self.with_locks(book, city, locked))
+    }
+
+    fn with_locks(&self, book: &Rulebook, city: &CityView, locked: Vec<Hex>) -> CityView {
         let land = city.territory.iter().filter(|&&at| at != city.at);
-        let ledger = book.forecast(
+        let land = land.filter_map(|at| self.map.tiles.get(at));
+        let worked = assign_citizens(land.map(|seen| seen.tile), &locked, city.population);
+        let ledger = ledger_of(
+            book,
             &self.effects,
             city.city,
             self.round,
-            city.population,
-            &locked,
-            land.filter_map(|at| self.map.tiles.get(at))
-                .map(|seen| seen.tile),
+            &worked,
+            &city.queue,
         );
-        Ok(match city.queue.first() {
-            Some(product) => book.convert(ledger, product),
-            None => ledger,
-        })
+        CityView {
+            output: ledger.total,
+            sources: ledger.lines,
+            food_surplus: food_surplus(ledger.total, city.population),
+            worked_tiles: worked.iter().map(|tile| tile.at).collect(),
+            locked_tiles: locked,
+            ..city.clone()
+        }
     }
 
     pub fn claimable<'a>(&'a self, city: &'a CityView) -> impl Iterator<Item = Hex> + 'a {
@@ -281,6 +326,10 @@ impl City {
         )
     }
 
+    pub(crate) fn release(&mut self, tile: Hex) -> Result<(), Refusal> {
+        release_tile(tile, &mut self.locked_tiles)
+    }
+
     pub(crate) fn output(
         &self,
         rules: &Rules,
@@ -293,10 +342,7 @@ impl City {
             .filter(|&&tile| tile != self.at)
             .map(|&tile| rules.tile(tile));
         let worked = assign_citizens(land, &self.locked_tiles, self.population);
-        let mut ledger = rules.book.ledger(effects, self.id, round, &worked);
-        if let Some(product) = self.queue.first() {
-            ledger = rules.book.convert(ledger, product);
-        }
+        let ledger = ledger_of(&rules.book, effects, self.id, round, &worked, &self.queue);
         (ledger, worked.iter().map(|tile| tile.at).collect())
     }
 
@@ -306,7 +352,7 @@ impl City {
         rules: &Rules,
         claimed: Option<Hex>,
     ) -> CityReport {
-        let food_surplus = self.food_surplus(ledger.total);
+        let food_surplus = food_surplus(ledger.total, self.population);
         self.feed(food_surplus);
         let production = self.produce(ledger.total.production, &rules.book);
         self.culture_stored = self.culture_stored + ledger.total.culture;
@@ -337,7 +383,7 @@ impl City {
             population: self.population,
             output: ledger.total,
             sources: ledger.lines,
-            food_surplus: self.food_surplus(ledger.total),
+            food_surplus: food_surplus(ledger.total, self.population),
             food_stored: self.food_stored,
             food_to_grow: Quantity::whole(food_to_grow(self.population)),
             worked_tiles,
@@ -351,10 +397,6 @@ impl City {
             claim_cost: self.claim_cost(),
             purchase_cost: self.purchase_cost(),
         }
-    }
-
-    fn food_surplus(&self, output: Output) -> Quantity {
-        output.food - Quantity::whole(FOOD_PER_CITIZEN * i64::from(self.population))
     }
 
     fn feed(&mut self, surplus: Quantity) {

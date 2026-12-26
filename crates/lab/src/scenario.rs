@@ -24,6 +24,8 @@ enum Step {
     Observe,
     PreviewMove { unit: UnitId, path: Vec<Hex> },
     Reachable { unit: UnitId },
+    PreviewLock { city: CityId, tile: Hex },
+    PreviewRelease { city: CityId, tile: Hex },
     PreviewSettlement,
 }
 
@@ -37,6 +39,7 @@ enum Outcome {
     Observed(Box<Observation>),
     PreviewedMove(MovePreview),
     Reachable(Vec<MovePreview>),
+    PreviewedCity(Box<CityView>),
     Previewed(Settlement),
 }
 
@@ -153,6 +156,16 @@ fn perform_step(session: &mut Session, step: &Step) -> Result<(Outcome, Vec<Halt
             Outcome::PreviewedMove(world.map().preview_move(*unit, path)?)
         }
         Step::Reachable { unit } => Outcome::Reachable(world.map().reachable(*unit)?),
+        Step::PreviewLock { city, tile } => {
+            let (seen, city) = (world.observe(), world.inspect_city(*city)?);
+            let preview = seen.preview_lock(world.rulebook(), &city, *tile)?;
+            Outcome::PreviewedCity(Box::new(preview))
+        }
+        Step::PreviewRelease { city, tile } => {
+            let (seen, city) = (world.observe(), world.inspect_city(*city)?);
+            let preview = seen.preview_release(world.rulebook(), &city, *tile)?;
+            Outcome::PreviewedCity(Box::new(preview))
+        }
         Step::PreviewSettlement => Outcome::Previewed(world.preview_settlement()),
     };
     Ok((outcome, Vec::new()))

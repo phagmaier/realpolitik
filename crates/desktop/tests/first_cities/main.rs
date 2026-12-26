@@ -7,7 +7,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use desktop::{Command, Selection};
-use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2, vec2};
+use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use rivals::{Memory, Turn};
 use serde::Deserialize;
@@ -97,6 +97,14 @@ fn land_to_lock(table: &Table) -> Option<Order> {
     Some(Order::LockCitizen { city, tile })
 }
 
+fn land_to_release(table: &Table) -> Option<Order> {
+    let mut cities = table.app().view().observation.cities.iter();
+    cities.find_map(|city| {
+        let (city, &tile) = (city.city, city.locked_tiles.first()?);
+        Some(Order::ReleaseCitizen { city, tile })
+    })
+}
+
 fn previews_match_outcomes(table: &Table) {
     let view = table.app().view();
     let seen = &view.observation;
@@ -121,13 +129,13 @@ fn previews_match_outcomes(table: &Table) {
             });
             let price = bought.map(|after| seen.gold - after.gold);
             assert_eq!(seen.preview_purchase(&before, tile), price, "buy {tile}");
-            let locked = play(Order::LockCitizen {
-                city: before.city,
-                tile,
-            });
-            let output = locked.map(|after| city(&after.cities).output);
+            let id = before.city;
+            let locked = play(Order::LockCitizen { city: id, tile });
             let preview = seen.preview_lock(&view.book, &before, tile);
-            assert_eq!(preview.map(|ledger| ledger.total), output, "lock {tile}");
+            assert_eq!(preview, locked.map(|after| city(&after.cities)));
+            let released = play(Order::ReleaseCitizen { city: id, tile });
+            let preview = seen.preview_release(&view.book, &before, tile);
+            assert_eq!(preview, released.map(|after| city(&after.cities)));
         }
     }
     for city in &seen.cities {
@@ -157,6 +165,29 @@ fn previews_match_outcomes(table: &Table) {
     }
 }
 
+fn consequences_need_no_scrolling(table: &Table) {
+    let height = |rect: &Rect| rect.height();
+    let buttons = table.buttons().into_iter().map(|(_, rect)| rect);
+    let next = buttons.max_by(|a, b| height(a).total_cmp(&height(b)));
+    let next = next.unwrap();
+    let mut texts = table.texts();
+    texts.retain(|(text, _)| {
+        let starts = [
+            "Takes the",
+            "Sends the",
+            "Keeps the",
+            "The governor",
+            "Growth: ",
+        ];
+        starts.iter().any(|start| text.starts_with(start)) || text.contains(", was ")
+    });
+    assert!(!texts.is_empty(), "nothing says what the citizen does");
+    for (text, rect) in texts {
+        assert!(rect.bottom() < next.top(), "{text} at {rect}, {next}");
+        assert!(rect.height() < 17.0 || !text.contains("column"), "{text}");
+    }
+}
+
 fn every_screen_fits(table: &mut Table) {
     let cities: Vec<_> = table.app().view().observation.cities.clone();
     let window = table.harness.ctx.content_rect();
@@ -169,6 +200,12 @@ fn every_screen_fits(table: &mut Table) {
     for city in cities {
         table.select(Hands::Keyboard, city.at, Selection::City(city.city));
         fits(table, "city");
+        let idle = |tile: &&Hex| **tile != city.at && !city.worked_tiles.contains(tile);
+        let idle = city.territory.iter().find(idle);
+        for &tile in idle.into_iter().chain(&city.locked_tiles) {
+            table.point(Hands::Keyboard, tile);
+            consequences_need_no_scrolling(table);
+        }
     }
     for (screen, key) in [
         ("technology", Key::T),
@@ -200,8 +237,10 @@ fn plays_like_the_headless_game(name: &str, hands: Hands, size: Vec2) {
         if round(&table).is_multiple_of(15) {
             previews_match_outcomes(&table);
             every_screen_fits(&mut table);
-            if let Some(order) = land_to_lock(&table) {
-                carry_out(&mut table, &order);
+            for next in [land_to_release, land_to_lock] {
+                if let Some(order) = next(&table) {
+                    carry_out(&mut table, &order);
+                }
             }
         }
         plan_turn(&mut table, &mut memory, &mut carry_out);
@@ -1099,6 +1138,84 @@ fn a_number_adds_what_it_stood_for_when_it_was_pressed() {
     table.settle();
     let queue = &table.app().view().city(CityId(1)).unwrap().queue;
     assert_eq!(*queue, ["storehouse", "workshop"]);
+}
+
+#[test]
+fn a_citizen_is_placed_and_given_back_by_the_same_key_and_the_same_button() {
+    let (city, tile) = (CityId(1), Hex { column: 3, row: 4 });
+    let home = Hex { column: 4, row: 2 };
+    let place = Order::LockCitizen { city, tile };
+    let give_back = Order::ReleaseCitizen { city, tile };
+    for hands in [Hands::Pointer, Hands::Keyboard] {
+        let mut table = with_capital(&format!("citizen-{hands:?}"));
+        table.push("Add Storehouse");
+        table.select(Hands::Keyboard, START, CAPITAL);
+        let reads = |table: &Table, lines: &[&str]| {
+            for line in lines {
+                assert!(table.reads(line), "{hands:?}: {line}");
+            }
+        };
+        let worked = |table: &Table| table.app().view().city(city).unwrap().worked_tiles.clone();
+        let act = |table: &mut Table, button: &str| match hands {
+            Hands::Pointer => table.push(button),
+            Hands::Keyboard => table.key(Key::W),
+        };
+        assert_eq!(worked(&table), [home]);
+
+        table.point(hands, home);
+        reads(&table, &["Keeps the citizen here. Yields stay the same."]);
+        table.point(hands, tile);
+        let before = [
+            "Takes the citizen from column 4, row 2.",
+            "−1 food, +1 production.",
+            "Growth: 4 turns, was 3 turns.",
+            "Storehouse: 6 turns, was 8 turns.",
+        ];
+        reads(&table, &before);
+        let answered = act(&mut table, "Work this hex");
+        assert_eq!(answered, [Command::Play(place.clone())]);
+        assert_eq!(worked(&table), [tile]);
+        let after = [
+            "0 of 12 food, grows in 4 turns",
+            "Storehouse: 0 of 16, done in 6 turns",
+            "Sends the citizen to column 4, row 2.",
+            "+1 food, −1 production.",
+            "Growth: 3 turns, was 4 turns.",
+            "Storehouse: 8 turns, was 6 turns.",
+        ];
+        reads(&table, &after);
+        assert!(!table.has_button("Work this hex"));
+        let answered = act(&mut table, "Release this citizen");
+        assert_eq!(answered, [Command::Play(give_back.clone())]);
+        assert_eq!(worked(&table), [home]);
+        reads(&table, &before);
+
+        table.point(hands, home);
+        act(&mut table, "Work this hex");
+        let stays = "The governor keeps the citizen here for now. Yields stay the same.";
+        reads(&table, &[stays]);
+    }
+}
+
+#[test]
+fn a_hurried_second_press_never_undoes_the_first() {
+    let mut table = with_capital("press-twice");
+    let (city, tile) = (CityId(1), Hex { column: 3, row: 4 });
+    table.point(Hands::Keyboard, tile);
+    let twice = |table: &mut Table| {
+        for _ in 0..2 {
+            table.gesture(Gesture::Key(Modifiers::NONE, Key::W));
+        }
+        table.settle()
+    };
+    let locked = Command::Play(Order::LockCitizen { city, tile });
+    assert_eq!(twice(&mut table), [locked.clone(), locked]);
+    let notice = "Column 3, row 4 is already locked.";
+    assert_eq!(table.app().notice(), Some(notice));
+    let released = Command::Play(Order::ReleaseCitizen { city, tile });
+    assert_eq!(twice(&mut table), [released.clone(), released]);
+    let notice = "Column 3, row 4 is not locked.";
+    assert_eq!(table.app().notice(), Some(notice));
 }
 
 #[test]

@@ -37,6 +37,10 @@ pub enum Order {
         city: CityId,
         tile: Hex,
     },
+    ReleaseCitizen {
+        city: CityId,
+        tile: Hex,
+    },
     BuyTile {
         city: CityId,
         tile: Hex,
@@ -70,6 +74,10 @@ pub enum Event {
         queue: Vec<String>,
     },
     CitizenLocked {
+        city: CityId,
+        tile: Hex,
+    },
+    CitizenReleased {
         city: CityId,
         tile: Hex,
     },
@@ -135,6 +143,7 @@ pub enum Refusal {
     CityCenter,
     TooFarToWork { tile: Hex, distance: u32 },
     AlreadyLocked(Hex),
+    NotLocked(Hex),
     TooClose,
     TooSmall,
     NotWorkable(Hex),
@@ -185,6 +194,7 @@ impl fmt::Display for Refusal {
                 "{tile} is {distance} hexes from the city; citizens work within {WORK_RADIUS}"
             ),
             Refusal::AlreadyLocked(tile) => write!(formatter, "{tile} is already locked"),
+            Refusal::NotLocked(tile) => write!(formatter, "{tile} is not locked"),
             Refusal::TooClose => write!(formatter, "cities must be at least four hexes apart"),
             Refusal::TooSmall => write!(formatter, "training a settler requires four citizens"),
             Refusal::NotWorkable(at) => write!(
@@ -485,6 +495,7 @@ impl World {
                 actor.set_production(*city, queue, &self.rules.book)
             }
             Order::LockCitizen { city, tile } => actor.lock_citizen(*city, *tile),
+            Order::ReleaseCitizen { city, tile } => actor.release_citizen(*city, *tile),
             Order::BuyTile { city, tile } => actor.buy_tile(*city, *tile),
             Order::Improve {
                 worker,
@@ -694,6 +705,11 @@ impl Actor {
         let city = city_mut(&mut self.empire.cities, id)?;
         city.lock(tile, self.exploration.view.size)?;
         Ok(vec![Event::CitizenLocked { city: id, tile }])
+    }
+
+    fn release_citizen(&mut self, id: CityId, tile: Hex) -> Result<Vec<Event>, Refusal> {
+        city_mut(&mut self.empire.cities, id)?.release(tile)?;
+        Ok(vec![Event::CitizenReleased { city: id, tile }])
     }
 
     fn buy_tile(&mut self, id: CityId, tile: Hex) -> Result<Vec<Event>, Refusal> {

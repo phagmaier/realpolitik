@@ -129,6 +129,60 @@ fn measure_flag(capture: &Capture, table: &Table, hex: Hex) {
     );
 }
 
+fn measure_citizen(capture: &Capture, table: &Table, from: Hex, to: Hex) {
+    let place = table.app().projection();
+    let radius = place.radius * 0.24;
+    let arm = radius * 0.6;
+    for (hex, name, upright) in [(from, "−", false), (to, "+", true)] {
+        let middle = place.center_of(hex) + vec2(0.0, place.radius * 0.12);
+        let is = |away: Vec2, color| near(capture.at(middle + away), color, 24);
+        let (left, right) = (vec2(-arm, 0.0), vec2(arm, 0.0));
+        let (above, below) = (vec2(0.0, -arm), vec2(0.0, arm));
+        assert!(is(left, Color32::WHITE) && is(right, Color32::WHITE));
+        let stem = if upright { Color32::WHITE } else { OWN };
+        assert!(is(above, stem) && is(below, stem), "{name} at {hex}");
+        let corner = vec2(arm, arm);
+        assert!(is(corner, OWN) && is(-corner, OWN), "{name} at {hex}");
+        println!(
+            "citizen: {name} at {hex}, {:.0} px wide",
+            radius * 1.6 * PIXELS_PER_POINT
+        );
+    }
+}
+
+fn place_and_release(stage: &Stage, table: &mut Table) {
+    let city = |table: &Table| table.app().view().observation.cities[0].clone();
+    let before = city(table);
+    let mut land = before.territory.iter().copied();
+    let idle = |tile: &Hex| *tile != before.at && !before.worked_tiles.contains(tile);
+    let tile = land.find(idle).unwrap();
+    let moved = |from: &[Hex], to: &[Hex]| {
+        let mut left = from.iter().copied();
+        left.find(|hex| !to.contains(hex)).unwrap()
+    };
+    let mark = |table: &mut Table, name: &str, from, to| {
+        assert!(table.reads("Growth: "));
+        measure(stage, table, name);
+        measure_citizen(&stage.capture(), table, from, to);
+    };
+    table.point(Hands::Pointer, tile);
+    let id = before.city;
+    let mut world = table.desk.session().world().clone();
+    world.apply(&Order::LockCitizen { city: id, tile }).unwrap();
+    let from = moved(
+        &before.worked_tiles,
+        &world.inspect_city(id).unwrap().worked_tiles,
+    );
+    mark(table, "work", from, tile);
+    table.key(Key::W);
+    sleep(REPLY_PAUSE);
+    assert_eq!(city(table).locked_tiles, [tile]);
+    mark(table, "release", tile, from);
+    table.push("Release this citizen");
+    sleep(REPLY_PAUSE);
+    assert_eq!(city(table), before);
+}
+
 struct Pair {
     stage: Stage,
     table: Table,
@@ -320,6 +374,7 @@ fn tour(stage: &Stage, table: &mut Table) {
     let city = sim::CityId(1);
     table.select(Hands::Pointer, capital, Selection::City(city));
     measure(stage, table, "city");
+    place_and_release(stage, table);
     for (name, key) in [
         ("overview", Key::Escape),
         ("yields", Key::Y),

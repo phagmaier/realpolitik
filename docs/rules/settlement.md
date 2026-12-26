@@ -33,7 +33,11 @@ which is 12, 21, 32, 45 and 60 for the first five sizes, 165 at size 10 and 525 
 
 A new city has one citizen. Each citizen works one available tile in the city's [territory](../SPEC.md#first-expansion) within three hexes, and the city center is always worked as well. Hexes are addressed by column and row from zero, and odd rows sit half a hex to the right.
 
-By default the governor fills the tiles with the highest total yield first. Ties go to more food, then more production, then the lowest column, then the lowest row. Locking a tile puts a citizen there ahead of the governor's choice. A city never holds more locks than citizens and releases the oldest first, so locking a second tile moves an only citizen. Releasing a lock hands that citizen back to the governor at once, who may well leave it where it is.
+By default the governor fills the tiles with the highest total yield first. Ties go to more food, then more production, then the lowest column, then the lowest row. Locking a tile puts a citizen there ahead of the governor's choice. A city never holds more locks than citizens and releases the oldest first, so locking a second tile moves an only citizen. Releasing a lock hands that citizen back to the governor at once, who may well leave it where it is. Only a locked tile can be released.
+
+Locking or releasing moves at most one citizen. Preview either as the whole city as it would be afterwards, worked out by the same rule: which tile gains the citizen, which loses it, and the yields, growth and current work that follow. Looking changes nothing, and every figure shown is the one the next settlement uses.
+
+**Example.** The capital of [the rival opening](../../scenarios/rival.json) is making a storehouse. Its one citizen works column 4, row 2 for 3 food. Locking column 3, row 4, worth 2 food and 1 production, takes the citizen from there. The city makes 1 food less and 1 production more, so it grows in 4 turns instead of 3 and finishes the storehouse in 6 instead of 8. Releasing the tile sends the citizen back and reverses every figure.
 
 ## Production
 
@@ -67,5 +71,5 @@ Also exercise these variants:
 
 - Inspect the city and preview the next settlement repeatedly. Nothing changes.
 - Empty the queue. Production converts to nothing, and End Turn reports the empty queue as an unresolved decision.
-- Move the only citizen to the hill. The surplus is 3 − 2 = 1 food and production rises to 4.
+- Move the only citizen to the hill. The surplus is 3 − 2 = 1 food and production rises to 4. Release the hill, and the citizen returns to the river tile: 4 food and 2 production again.
 - Replace the river tile with a 0-food tile and remove the center's food. The store never goes below zero and the last citizen survives.

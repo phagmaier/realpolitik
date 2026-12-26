@@ -2,6 +2,7 @@ mod alerts;
 mod app;
 mod atlas;
 mod camera;
+mod citizens;
 mod decisions;
 mod desk;
 mod pacing;

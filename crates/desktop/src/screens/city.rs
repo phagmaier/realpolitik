@@ -3,6 +3,7 @@ use sim::{CityView, Output, Product, ProductKind, Quantity, Refusal, Resource};
 
 use super::{overview, parts};
 use crate::app::{Action, App};
+use crate::citizens::Change;
 use crate::desk::View;
 use crate::{symbols, theme, wording};
 
@@ -77,12 +78,24 @@ fn progress(ui: &mut Ui, stored: Quantity, goal: Quantity, text: String) {
     );
 }
 
-fn growth(ui: &mut Ui, city: &CityView) {
-    let when = match city.turns_to_grow() {
-        Some(turns) => format!("grows in {}", wording::turns(turns)),
+fn growth_time(city: &CityView, lead: &str) -> String {
+    match city.turns_to_grow() {
+        Some(turns) => format!("{lead}{}", wording::turns(turns)),
         None if city.food_surplus < Quantity::default() => "losing food".into(),
         None => "not growing".into(),
-    };
+    }
+}
+
+fn work_time(view: &View, city: &CityView, id: &str, lead: &str) -> String {
+    match view.book.turns_to_finish(city, id) {
+        Some(turns) => format!("{lead}{}", wording::turns(turns)),
+        None if city.output.production > Quantity::default() => "waiting for four citizens".into(),
+        None => "stalled".into(),
+    }
+}
+
+fn growth(ui: &mut Ui, city: &CityView) {
+    let when = growth_time(city, "grows in ");
     let stored = wording::amount(city.food_stored);
     let goal = wording::amount(city.food_to_grow);
     let text = format!("{stored} of {goal} food, {when}");
@@ -214,11 +227,7 @@ fn current_work(view: &View, ui: &mut Ui, city: &CityView, id: &str) {
         return;
     };
     let stored = city.progress.get(id).copied().unwrap_or_default() + city.production_overflow;
-    let when = match view.book.turns_to_finish(city, id) {
-        Some(turns) => format!("done in {}", wording::turns(turns)),
-        None if city.output.production > Quantity::default() => "waiting for four citizens".into(),
-        None => "stalled".into(),
-    };
+    let when = work_time(view, city, id, "done in ");
     let text = format!(
         "{name}: {} of {}, {when}",
         wording::amount(stored),
@@ -240,13 +249,18 @@ fn land(app: &App, ui: &mut Ui, city: &CityView, actions: &mut Vec<Action>) {
         wording::amount(city.claim_cost)
     ));
     let tile = app.cursor;
-    if let Ok(ledger) = observation.preview_lock(&app.view.book, city, tile) {
-        if parts::command(ui, app.accepts_orders(), "Work this hex", "W").clicked() {
+    if let Some(change) = app.citizen_change() {
+        let label = if change.releases {
+            "Release this citizen"
+        } else {
+            "Work this hex"
+        };
+        if parts::command(ui, app.accepts_orders(), label, "W").clicked() {
             actions.push(Action::Work);
         }
-        ui.label(theme::quiet(change(&city.output, &ledger.total)));
-    } else if city.locked_tiles.contains(&tile) {
-        ui.label(theme::quiet("A citizen always works this hex."));
+        for line in consequences(&app.view, city, &change) {
+            ui.label(theme::quiet(line));
+        }
     } else if observation.claimable(city).any(|at| at == tile) {
         let price = observation.preview_purchase(city, tile);
         let cost = wording::amount(city.purchase_cost);
@@ -266,7 +280,44 @@ fn land(app: &App, ui: &mut Ui, city: &CityView, actions: &mut Vec<Action>) {
     overview::hex(app, ui);
 }
 
-fn change(before: &Output, after: &Output) -> String {
+fn consequences(view: &View, city: &CityView, change: &Change) -> Vec<String> {
+    let after = &change.after;
+    let yields = yield_changes(&city.output, &after.output);
+    let Some(moves) = &change.moves else {
+        let stays = if change.releases {
+            "The governor keeps the citizen here for now."
+        } else {
+            "Keeps the citizen here."
+        };
+        return vec![format!("{stays} {yields}")];
+    };
+    let (verb, other) = if change.releases {
+        ("Sends the citizen to", moves.to)
+    } else {
+        ("Takes the citizen from", moves.from)
+    };
+    let mut lines = vec![format!("{verb} {other}."), yields];
+    let mut compare = |name: &str, before: String, after: String| {
+        lines.push(if before == after {
+            format!("{name}: still {after}.")
+        } else {
+            format!("{name}: {after}, was {before}.")
+        });
+    };
+    if after.food_surplus != city.food_surplus {
+        compare("Growth", growth_time(city, ""), growth_time(after, ""));
+    }
+    if after.output.production != city.output.production
+        && let Some(id) = city.queue.first()
+        && !is_process(view, id)
+    {
+        let [now, then] = [city, after].map(|city| work_time(view, city, id, ""));
+        compare(&wording::title(id), now, then);
+    }
+    lines
+}
+
+fn yield_changes(before: &Output, after: &Output) -> String {
     let changes: Vec<_> = RESOURCES
         .into_iter()
         .map(|resource| {
@@ -283,8 +334,8 @@ fn change(before: &Output, after: &Output) -> String {
         })
         .collect();
     if changes.is_empty() {
-        "Keeps a citizen here. Yields stay the same.".into()
+        "Yields stay the same.".into()
     } else {
-        format!("Changes the city by {}.", changes.join(", "))
+        format!("{}.", changes.join(", "))
     }
 }

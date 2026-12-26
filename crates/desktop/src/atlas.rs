@@ -8,8 +8,10 @@ use sim::{ActorId, CityView, Hex, Journeys, MapView, Resource, Unit, UnitId, Uni
 
 use crate::app::Walk;
 use crate::camera::{Projection, SIDES, neighbor};
+use crate::citizens::Move;
 use crate::desk::View;
-use crate::{symbols, theme, wording};
+use crate::symbols::{self, Symbol};
+use crate::{theme, wording};
 
 const FOG: f32 = 0.6;
 const SMALLEST_LABEL: f32 = 13.0;
@@ -32,6 +34,7 @@ pub(crate) struct Scene<'a> {
     pub(crate) unit: Option<&'a Unit>,
     pub(crate) journeys: Option<&'a Journeys>,
     pub(crate) city: Option<&'a CityView>,
+    pub(crate) citizen: Option<Move>,
     pub(crate) skipped: &'a BTreeSet<UnitId>,
     pub(crate) walk: Option<&'a Walk>,
     pub(crate) show_yields: bool,
@@ -409,21 +412,33 @@ impl<'a> Atlas<'a> {
                 ));
             }
         }
+        let stays = |tile: Hex| {
+            let moved = self.scene.citizen.as_ref();
+            moved.is_none_or(|citizen| citizen.from != tile)
+        };
+        let radius = self.place.radius * 0.24;
         for &tile in &city.worked_tiles {
-            let at = self.place.offset(tile, 0.0, MIDDLE_ROW);
-            let radius = self.place.radius * 0.24;
-            self.painter.circle(
-                at,
-                radius * 1.35,
-                theme::PAPER,
-                Stroke::new(1.5, theme::OWN),
-            );
-            symbols::draw(self.painter, symbols::CITIZEN, at, radius * 0.8, theme::OWN);
+            if stays(tile) {
+                self.token(tile, symbols::CITIZEN, theme::PAPER, theme::OWN);
+            }
             if city.locked_tiles.contains(&tile) {
+                let at = self.place.offset(tile, 0.0, MIDDLE_ROW);
                 self.painter
                     .circle_stroke(at, radius * 1.75, Stroke::new(2.0, theme::MARKED));
             }
         }
+        if let Some(citizen) = &self.scene.citizen {
+            self.token(citizen.from, symbols::LEAVES, theme::OWN, Color32::WHITE);
+            self.token(citizen.to, symbols::COMES, theme::OWN, Color32::WHITE);
+        }
+    }
+
+    fn token(&self, tile: Hex, symbol: Symbol, fill: Color32, ink: Color32) {
+        let at = self.place.offset(tile, 0.0, MIDDLE_ROW);
+        let radius = self.place.radius * 0.24;
+        self.painter
+            .circle(at, radius * 1.35, fill, Stroke::new(1.5, theme::OWN));
+        symbols::draw(self.painter, symbol, at, radius * 0.8, ink);
     }
 
     fn cities(&self) {

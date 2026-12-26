@@ -4,9 +4,9 @@
 
 ## Pickup
 
-- **Next: RP-042.** RP-043, RP-044, RP-046, RP-018, RP-019, RP-024 and RP-031 depend on nothing and can go ahead at any time. IDs name tasks; the order on this page is the order of work.
-- **Last done: RP-041** on 2026-12-25. The player's scouts and warriors can [explore by themselves](SPEC.md#standing-orders), going [where a rival's would](evidence/rp-041.md#same-rule-as-the-rivals). A scripted 60 rounds takes [442 presses instead of 462](evidence/rp-041.md#presses). The lab's `standing`, `rival_opening`, `resume` and `explore`, all desktop and session checks, Clippy and formatting passed.
-- **Still valid:** the [real-window evidence](evidence/rp-041.md#real-window), until `content/`, `crates/*/src`, the opening scenario, the fonts or the locked shell change.
+- **Next: RP-043.** RP-044, RP-046, RP-018, RP-019, RP-024 and RP-031 depend on nothing and can go ahead at any time. IDs name tasks; the order on this page is the order of work.
+- **Last done: RP-042** on 2026-12-25. The key and button that lock a citizen to a tile now also [give it back](rules/settlement.md#citizens). Before either, the map marks the tile that gains the citizen and the one that loses it, and the city panel shows [what changes](evidence/rp-042.md#what-the-player-sees). All lab, desktop, session and simulation checks, Clippy and formatting passed.
+- **Still valid:** the [real-window evidence](evidence/rp-042.md#real-window), until `content/`, `crates/*/src`, the opening scenario, the fonts or the locked shell change.
 - **Out of date:** the RP-016 [timings](evidence/rp-016.md), last [rerun for RP-017](evidence/rp-017.md#reruns). RP-039 changed `crates/session`, path searches in `crates/sim` and the map drawing, and the laptop was on battery, so they were not repeated. Rivals follow the same rules as before. RP-018 needs a fresh baseline anyway; take it on AC power before changing anything.
 - **Owner build 1 is answered.** The [record](evidence/owner-build-1.md) traces every point to a task. Turn rhythm, city management and the map are the owner's high priorities; the atlas stays, but the world in it should come alive. The owner noticed nothing wrong.
 - **Known limit from RP-016:** zoomed all the way out with yields shown, the figures of neighboring hexes [run into each other](evidence/rp-016.md#limits). The owner wants it fixed; RP-045 does.
@@ -49,11 +49,6 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
 
 ### What build 1 asked for
 
-- [ ] **RP-042 — Give a citizen back.** No dependency. [Citizens](rules/settlement.md#citizens).
-  - The player can lock a tile but not release it. Add the order, on the same key and click that locks. Before either, show which tile gains a citizen, which loses one, and the change in yields, growth and current work.
-  - Rivals never lock tiles, so they need nothing new.
-  - Check `cargo test -p lab --test first_city`: a release returns the citizen to the governor, survives a save and replay, and is refused with a reason on a tile that is not locked. Every previewed figure matches the next ledger.
-
 - [ ] **RP-043 — See what a city is doing and could do.** No dependency. [Production and banners](SPEC.md#interface).
   - Show the time and the change to this city beside every choice, without hovering. The rival planner already works out a city with one building added; share that rather than writing it twice. Put growth, current work and turns left on the player's banners.
   - Check `cargo test -p desktop --test cities`: each figure equals the difference between the city's ledgers without and with the building. A foreign banner never shows what was not observed. Measure both in a real window at the reference sizes.
@@ -63,7 +58,7 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
   - Check `cargo test -p lab --test names`: names never repeat in a game, even when a list runs out, and survive a save. The same seed gives the same names. Seeing one foreign city says nothing about how many there are.
 
 - [ ] **RP-045 — Read the map at every zoom.** Depends on RP-043 and RP-044. [Camera and zoom](SPEC.md#interface).
-  - Stop the camera from showing mostly blank paper, choose what to draw at each zoom, and tint territory. Make unexplored land look unexplored rather than missing, and tell it apart from land out of sight.
+  - Stop the camera from showing mostly blank paper, choose what to draw at each zoom, and tint territory. Make unexplored land look unexplored rather than missing, and tell it apart from land out of sight. The yellow ring around a placed citizen [touches the yields above it](evidence/rp-042.md#limits); keep them apart.
   - Check `cargo test -p desktop --test map`: from every hex and at five zooms, no text touches another or falls below 13 points, and the view never passes the spec's edge. Own, foreign and unclaimed land differ in a grayscale capture. Then rerun `full_size`, because this redraws the map.
 
 - [ ] **RP-046 — Notice what changed.** No dependency. [Motion and log](SPEC.md#interface).
@@ -144,8 +139,8 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
   - Surplus happiness fills the golden age meter, and each age makes the next cost more. A city asks for a luxury and celebrates when it arrives through the shared pool.
   - Check `cargo test -p lab --test celebration`: an age lasts ten rounds and pays in its last one, including when a second starts early. An isolated city does not celebrate what it cannot receive, and reopening the pass never pays twice.
 
-- [ ] **RP-030 — Let cities run themselves.** Depends on RP-028 and RP-042. [Citizens and workers](SPEC.md#cities).
-  - Add governor focuses, and workers that [improve land by themselves](SPEC.md#standing-orders).
+- [ ] **RP-030 — Let cities run themselves.** Depends on RP-028. [Citizens and workers](SPEC.md#cities).
+  - Add governor focuses, and workers that [improve land by themselves](SPEC.md#standing-orders). Let choosing the city center release every placed citizen at once, as its [parity row](PARITY.md#playing-the-turn) says; RP-042 releases one tile at a time.
   - Check `cargo test -p lab --test governor`: each focus changes the right yield without starving the city and leaves locked tiles alone, and automation uses only the player's own observation. Report how often a 60-round game asks the player to reopen a city that has not changed.
 
 - [ ] **RP-050 — Run every city from one screen.** Depends on RP-030 and RP-043. [Screens](SPEC.md#interface).

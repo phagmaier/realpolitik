@@ -327,16 +327,24 @@ impl Table {
                 self.select(hands, at, Selection::City(*city));
                 self.requeue(hands, *city, queue)
             }
-            Order::BuyTile { city, tile } | Order::LockCitizen { city, tile } => {
+            Order::BuyTile { city, tile }
+            | Order::LockCitizen { city, tile }
+            | Order::ReleaseCitizen { city, tile } => {
                 let at = self.app().view().city(*city).unwrap().at;
                 self.select(hands, at, Selection::City(*city));
-                self.point(hands, *tile);
-                if matches!(order, Order::LockCitizen { .. }) {
-                    self.press_or(hands, "Work this hex", Key::W)
-                } else {
-                    let price = self.app().view().city(*city).unwrap().purchase_cost;
-                    let name = format!("Buy this hex for {} gold", price.hundredths() / 100);
-                    self.press_or(hands, &name, Key::B)
+                if self.app().cursor() != *tile {
+                    self.point(hands, *tile);
+                }
+                match order {
+                    Order::LockCitizen { .. } => self.press_or(hands, "Work this hex", Key::W),
+                    Order::ReleaseCitizen { .. } => {
+                        self.press_or(hands, "Release this citizen", Key::W)
+                    }
+                    _ => {
+                        let price = self.app().view().city(*city).unwrap().purchase_cost;
+                        let name = format!("Buy this hex for {} gold", price.hundredths() / 100);
+                        self.press_or(hands, &name, Key::B)
+                    }
                 }
             }
             Order::SetResearch { queue } => {

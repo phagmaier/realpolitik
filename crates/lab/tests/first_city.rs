@@ -47,6 +47,25 @@ fn lock((column, row): (u16, u16)) -> Value {
     json!({ "order": { "lock_citizen": { "city": 1, "tile": { "column": column, "row": row } } } })
 }
 
+fn release((column, row): (u16, u16)) -> Value {
+    json!({ "order": { "release_citizen": { "city": 1, "tile": { "column": column, "row": row } } } })
+}
+
+fn previewed(step: &Value) -> Value {
+    let (name, order) = step["order"].as_object().unwrap().iter().next().unwrap();
+    let preview = match name.as_str() {
+        "lock_citizen" => "preview_lock",
+        "release_citizen" => "preview_release",
+        other => panic!("{other} has no city preview"),
+    };
+    json!({ preview: order })
+}
+
+fn hexes(tiles: &[(u16, u16)]) -> Value {
+    let hex = |&(column, row): &(u16, u16)| json!({ "column": column, "row": row });
+    tiles.iter().map(hex).collect()
+}
+
 fn end_turn() -> Value {
     json!({ "order": "end_turn" })
 }
@@ -228,6 +247,101 @@ fn locking_the_hill_moves_the_only_citizen() {
     let on_river = &settlements[1]["cities"][0];
     assert_eq!(on_river["food_surplus"], 4);
     assert_eq!(on_river["production_added"], 2);
+}
+
+#[test]
+fn every_figure_shown_before_a_citizen_moves_comes_true() {
+    let moves = [
+        (lock(HILL), [HILL], &[HILL][..], [1, 4]),
+        (release(HILL), [RIVER], &[], [4, 2]),
+        (lock(RIVER), [RIVER], &[RIVER], [4, 2]),
+        (release(RIVER), [RIVER], &[], [4, 2]),
+    ];
+    for (index, (order, worked, locked, figures)) in moves.iter().enumerate() {
+        let mut steps = vec![found(), queue(&["storehouse"])];
+        steps.extend(moves[..index].iter().map(|(order, ..)| order.clone()));
+        let at = steps.len();
+        steps.extend([inspect(), previewed(order), inspect(), order.clone()]);
+        steps.extend([inspect(), end_turn()]);
+        let results = results(&format!("citizen-{index}"), &fixture_with_steps(steps));
+        let inspected = |step: usize| &results[step]["outcome"]["inspected"];
+
+        let shown = &results[at + 1]["outcome"]["previewed_city"];
+        assert_eq!(shown["worked_tiles"], hexes(worked), "{order}");
+        assert_eq!(shown["locked_tiles"], hexes(locked), "{order}");
+        let shown_figures = [&shown["food_surplus"], &shown["output"]["production"]];
+        assert_eq!(
+            shown_figures,
+            figures.map(Value::from).each_ref(),
+            "{order}"
+        );
+
+        assert_eq!(inspected(at), inspected(at + 2), "looking moved a citizen");
+        assert_eq!(shown, inspected(at + 4), "{order}");
+        let settlement = &settlements(&results)[0]["cities"][0];
+        assert_eq!(settlement["ledger"]["total"], shown["output"], "{order}");
+        assert_eq!(settlement["ledger"]["lines"], shown["sources"], "{order}");
+        assert_eq!(settlement["food_surplus"], shown["food_surplus"]);
+    }
+}
+
+#[test]
+fn a_released_citizen_stays_released_after_a_save_and_a_replay() {
+    let file = |name: &str| Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let lab = |args: &[&Path]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_lab")).args(args).output();
+        let output = output.unwrap();
+        let problem = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{problem}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let scenario = file("released.json");
+    let steps = vec![
+        found(),
+        queue(&["storehouse"]),
+        lock(HILL),
+        end_turn(),
+        release(HILL),
+        end_turn(),
+        inspect(),
+    ];
+    fs::write(&scenario, fixture_with_steps(steps).to_string()).unwrap();
+    let [run, replay, resume] = ["run", "replay", "resume"].map(Path::new);
+    let whole = lab(&[run, &scenario]);
+    let save = file("released-save.json");
+    lab(&[run, &scenario, Path::new("--save"), &save]);
+
+    let resumed = lab(&[resume, &save]);
+    assert_eq!(resumed["cities"][0], whole[6]["outcome"]["inspected"]);
+    assert_eq!(resumed["cities"][0]["worked_tiles"], hexes(&[RIVER]));
+    assert_eq!(resumed["cities"][0]["locked_tiles"], hexes(&[]));
+    assert_eq!(resumed["cities"][0]["food_stored"], 1 + 4);
+    assert_eq!(lab(&[replay, &save, &scenario]), resumed);
+}
+
+#[test]
+fn only_a_locked_tile_can_be_released() {
+    let steps = vec![
+        found(),
+        lock(HILL),
+        inspect(),
+        release(RIVER),
+        previewed(&release(RIVER)),
+        release((2, 2)),
+        release((7, 2)),
+        inspect(),
+        release(HILL),
+        release(HILL),
+    ];
+    let results = results("not-locked", &fixture_with_steps(steps));
+    for step in [3, 4] {
+        let reason = "column 2, row 1 is not locked";
+        assert_eq!(refusal(&results[step]), reason);
+    }
+    assert_eq!(refusal(&results[5]), "column 2, row 2 is not locked");
+    assert_eq!(refusal(&results[6]), "column 7, row 2 is not locked");
+    assert_eq!(results[2]["outcome"], results[7]["outcome"]);
+    assert_eq!(refusal(&results[9]), "column 3, row 2 is not locked");
 }
 
 #[test]

@@ -47,6 +47,7 @@ fn subject(order: &Order) -> Subject {
         | Order::Improve { worker: unit, .. } => Subject::Unit(unit),
         Order::SetProduction { city, .. }
         | Order::LockCitizen { city, .. }
+        | Order::ReleaseCitizen { city, .. }
         | Order::BuyTile { city, .. } => Subject::City(city),
         Order::SetResearch { .. } => Subject::Research,
         Order::EndTurn => unreachable!("ending the turn is nobody's order"),
