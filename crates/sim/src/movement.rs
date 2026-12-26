@@ -1,9 +1,9 @@
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
+use std::collections::{BTreeSet, BinaryHeap};
 
 use serde::Serialize;
 
-use crate::{Event, Hex, MapView, Refusal, Unit, UnitId, World};
+use crate::{Event, Hex, MapSize, MapView, Refusal, Terrain, Unit, UnitId, World};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct MovePreview {
@@ -29,26 +29,136 @@ struct Arrival {
     uncertain: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+struct Cell {
+    arrival: Option<(Arrival, Hex)>,
+    entry: Option<u8>,
+    visible: bool,
+    crowded: bool,
+    crossings: u8,
+}
+
+const PAGE_LEN: usize = 8192;
+
 #[derive(Clone, Debug)]
 pub struct Journeys {
     start: Hex,
-    arrivals: BTreeMap<Hex, (Arrival, Hex)>,
+    size: MapSize,
+    pages: Vec<Vec<Cell>>,
 }
 
 impl Journeys {
+    fn new(map: &MapView, unit: Unit, last_turn: u32, closed: &BTreeSet<Hex>) -> Self {
+        let size = map.size;
+        let area = usize::from(size.columns.get()) * usize::from(size.rows.get());
+        let mut paths = Self {
+            start: unit.at,
+            size,
+            pages: vec![Vec::new(); area.div_ceil(PAGE_LEN)],
+        };
+        let radius = if last_turn == 0 {
+            u16::from(unit.movement)
+        } else {
+            u16::MAX
+        };
+        let first = Hex {
+            column: unit.at.column.saturating_sub(radius),
+            row: 0,
+        };
+        let last = Hex {
+            column: unit.at.column.saturating_add(radius),
+            row: u16::MAX,
+        };
+        for (&at, seen) in map.tiles.range(first..=last) {
+            if size.contains(at) {
+                paths.cell_mut(at).entry = seen.tile.terrain.land_cost();
+            }
+        }
+        for &at in map.visible.range(first..=last) {
+            paths.cell_mut(at).visible = true;
+        }
+        for other in &map.units {
+            if other.id != unit.id && other.kind.same_slot(unit.kind) {
+                paths.cell_mut(other.at).crowded = true;
+            }
+        }
+        let foreign = map.contacts.iter().map(|other| other.at);
+        for at in foreign.chain(closed.iter().copied()) {
+            if size.contains(at) {
+                paths.cell_mut(at).entry = None;
+            }
+        }
+        for &[a, b] in map.rivers.range([first, first]..=[last, last]) {
+            for (from, to) in [(a, b), (b, a)] {
+                if size.contains(from)
+                    && let Some(side) = size.neighbors(from).position(|at| at == to)
+                {
+                    paths.cell_mut(from).crossings |= 1 << side;
+                }
+            }
+        }
+        paths
+    }
+
+    fn index(&self, at: Hex) -> usize {
+        usize::from(at.column) * usize::from(self.size.rows.get()) + usize::from(at.row)
+    }
+
+    fn cell_mut(&mut self, at: Hex) -> &mut Cell {
+        let index = self.index(at);
+        let page = &mut self.pages[index / PAGE_LEN];
+        if page.is_empty() {
+            let area = usize::from(self.size.columns.get()) * usize::from(self.size.rows.get());
+            let plain = Cell {
+                entry: Terrain::default().land_cost(),
+                ..Cell::default()
+            };
+            page.resize(PAGE_LEN.min(area - index / PAGE_LEN * PAGE_LEN), plain);
+        }
+        &mut page[index % PAGE_LEN]
+    }
+
+    fn arrival(&self, at: Hex) -> Option<(Arrival, Hex)> {
+        if !self.size.contains(at) {
+            return None;
+        }
+        let index = self.index(at);
+        self.pages[index / PAGE_LEN].get(index % PAGE_LEN)?.arrival
+    }
+
+    fn reached(&self) -> impl Iterator<Item = (Hex, Arrival)> {
+        let rows = usize::from(self.size.rows.get());
+        self.pages
+            .iter()
+            .enumerate()
+            .flat_map(move |(page, cells)| {
+                cells.iter().enumerate().filter_map(move |(offset, cell)| {
+                    let (arrival, _) = cell.arrival?;
+                    let index = page * PAGE_LEN + offset;
+                    let at = Hex {
+                        column: (index / rows) as u16,
+                        row: (index % rows) as u16,
+                    };
+                    Some((at, arrival))
+                })
+            })
+    }
+
     pub fn turns(&self, to: Hex) -> Option<u32> {
-        self.arrivals.get(&to).map(|(arrival, _)| arrival.turns)
+        self.arrival(to).map(|(arrival, _)| arrival.turns)
+    }
+
+    pub fn spent_on_arrival(&self, to: Hex) -> Option<u8> {
+        self.arrival(to).map(|(arrival, _)| arrival.spent)
     }
 
     pub fn is_uncertain(&self, to: Hex) -> bool {
-        let arrival = self.arrivals.get(&to);
-        arrival.is_some_and(|(arrival, _)| arrival.uncertain)
+        self.arrival(to)
+            .is_some_and(|(arrival, _)| arrival.uncertain)
     }
 
     pub fn destinations(&self) -> impl Iterator<Item = (Hex, u32)> {
-        self.arrivals
-            .iter()
-            .map(|(&at, (arrival, _))| (at, arrival.turns))
+        self.reached().map(|(at, arrival)| (at, arrival.turns))
     }
 
     pub fn route(&self, to: Hex) -> Vec<Hex> {
@@ -63,7 +173,7 @@ impl Journeys {
         let mut steps = Vec::new();
         let mut at = to;
         while at != self.start {
-            let Some(&(arrival, from)) = self.arrivals.get(&at) else {
+            let Some((arrival, from)) = self.arrival(at) else {
                 return Vec::new();
             };
             if arrival.turns <= last_turn {
@@ -138,10 +248,9 @@ impl MapView {
         let unit = self.units[self.unit_index(id)?];
         Ok(self
             .search(unit, 0, &BTreeSet::new())
-            .arrivals
-            .into_iter()
+            .reached()
             .filter(|&(at, _)| at != unit.at)
-            .map(|(at, (arrival, _))| MovePreview {
+            .map(|(at, arrival)| MovePreview {
                 at,
                 cost: arrival.spent,
                 uncertain: arrival.uncertain,
@@ -196,56 +305,47 @@ impl MapView {
     }
 
     fn search(&self, unit: Unit, last_turn: u32, closed: &BTreeSet<Hex>) -> Journeys {
-        let foreign = self.contacts.iter().map(|other| other.at);
-        let foreign: BTreeSet<_> = foreign.chain(closed.iter().copied()).collect();
-        let crowded: BTreeSet<_> = self
-            .units
-            .iter()
-            .filter(|other| other.id != unit.id && other.kind.same_slot(unit.kind))
-            .map(|other| other.at)
-            .collect();
+        let mut paths = Journeys::new(self, unit, last_turn, closed);
         let start = Arrival {
             turns: 0,
             spent: 0,
             uncertain: false,
         };
-        let mut arrivals = BTreeMap::from([(unit.at, (start, unit.at))]);
+        paths.cell_mut(unit.at).arrival = Some((start, unit.at));
         let mut pending = BinaryHeap::from([Reverse((start, unit.at))]);
         while let Some(Reverse((now, from))) = pending.pop() {
-            if arrivals[&from].0 != now {
+            let source = paths.cell_mut(from);
+            if source.arrival.unwrap().0 != now {
                 continue;
             }
-            for to in self.size.neighbors(from) {
-                let Ok(cost) = self.entry_cost(from, to) else {
+            let crossings = source.crossings;
+            let first_turn = now.turns == 0;
+            let allowance = if first_turn {
+                unit.movement
+            } else {
+                unit.kind.allowance()
+            };
+            for (side, to) in self.size.neighbors(from).enumerate() {
+                let cell = paths.cell_mut(to);
+                let Some(entry) = cell.entry else {
                     continue;
                 };
-                let first_turn = now.turns == 0;
-                let allowance = if first_turn {
-                    unit.movement
-                } else {
-                    unit.kind.allowance()
-                };
+                let cost = entry + ((crossings >> side) & 1);
                 let spent = now.spent + cost;
-                let continues = spent <= allowance && !(first_turn && crowded.contains(&to));
+                let continues = spent <= allowance && !(first_turn && cell.crowded);
                 let next = Arrival {
                     turns: now.turns + u32::from(!continues),
                     spent: if continues { spent } else { cost },
-                    uncertain: now.uncertain || !self.visible.contains(&to),
+                    uncertain: now.uncertain || !cell.visible,
                 };
-                if next.turns > last_turn
-                    || foreign.contains(&to)
-                    || arrivals.get(&to).is_some_and(|&(known, _)| known <= next)
-                {
+                if next.turns > last_turn || cell.arrival.is_some_and(|(known, _)| known <= next) {
                     continue;
                 }
-                arrivals.insert(to, (next, from));
+                cell.arrival = Some((next, from));
                 pending.push(Reverse((next, to)));
             }
         }
-        Journeys {
-            start: unit.at,
-            arrivals,
-        }
+        paths
     }
 }
 

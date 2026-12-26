@@ -354,6 +354,10 @@ fn twenty_seeds_play_a_hundred_rounds_without_refusals_stalls_or_empty_queues() 
                     let end = campaign
                         .run(LAST_ROUND)
                         .unwrap_or_else(|problem| campaign.fail(&name, &problem));
+                    println!(
+                        "opening {seed:02} {:016x}",
+                        sim::fingerprint(&campaign.game.world().position())
+                    );
                     let founded = centers(&end, 1);
                     let empire = &end["actors"][1]["empire"];
                     let sites = open_sites(&campaign.definition, &end, founded[0]);

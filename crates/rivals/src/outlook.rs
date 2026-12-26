@@ -93,7 +93,11 @@ impl<'a> Outlook<'a> {
         let land = self.land(city);
         let gain =
             worth(self.next_size(city, &with, &land)) - worth(self.next_size(city, effects, &land));
-        gain + Points::from(workers) * self.worker_gain(effects)
+        if workers == 0 {
+            gain
+        } else {
+            gain + Points::from(workers) * self.worker_gain(effects)
+        }
     }
 
     pub(crate) fn worker_gain(&self, effects: &Effects) -> Points {

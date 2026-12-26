@@ -4,13 +4,12 @@
 
 ## Pickup
 
-- **Next: RP-018.** Take the baseline on AC power before changing anything. RP-019, RP-024 and RP-031 also depend on nothing. IDs name tasks; the order on this page is the order of work.
-- **Last done: RP-046** on 2026-12-26. Units travel along visible paths, events mark the map and the log keeps them by round. [Evidence](evidence/rp-046.md) · [Owner's second look](#what-build-1-asked-for).
-- **Still valid:** the [real-window evidence](evidence/rp-046.md#real-window), until `content/`, `crates/*/src`, the opening scenario, the fonts or the locked shell change. The moving-unit run was on battery, not an AC certification.
-- **Out of date:** the RP-016 turn [timings](evidence/rp-016.md), last [rerun for RP-017](evidence/rp-017.md#reruns). Standing orders and the event log now run before the autosave. The rival planner still uses the same rules.
+- **Next: RP-019.** RP-024 and RP-031 also depend on nothing. IDs name tasks; the order on this page is the order of work.
+- **Last done: RP-018** on 2026-12-26. Rival turns are faster: [20 synthetic waits](evidence/rp-018.md) fell from 3.071 s to 1.672 s at p95 on AC. All 21 position fingerprints matched.
+- **Still valid:** the [turn and moving-unit measurements](evidence/rp-018.md) until the scale fixture, `content/`, `crates/*/src` or the toolchain changes. The window figures also depend on the fonts and locked shell. The [opening and log window checks](evidence/rp-046.md#real-window) predate the new search.
 - **Owner build 1 is answered.** The [record](evidence/owner-build-1.md) traces every point to a task. Turn rhythm, city management and the map are the owner's high priorities; the atlas stays, but the world in it should come alive. The owner noticed nothing wrong.
 - **Known limit from RP-014:** a wider probe of seeds 200 to 299 passed the same checks except seed 206. There the other seat held 20 cities, and the rival stopped at two: its settler spent rounds 77 to 99 walking to better sites that proved taken, and never tried the one poor hill still open. Judge this with the rival's later strategy work, not by tuning to one seed.
-- **Known limit from RP-041:** a computer rival's scout does not [remember units that blocked it](evidence/rp-041.md#why-a-scout-remembers-rivals), so one unit parked in a pass can keep it walking to and fro. The player's scouts do remember. Give rivals the same memory with their later strategy work, not before RP-018, which has to show that their decisions stay the same.
+- **Known limit from RP-041:** a computer rival's scout does not [remember units that blocked it](evidence/rp-041.md#why-a-scout-remembers-rivals), so one unit parked in a pass can keep it walking to and fro. The player's scouts do remember. Give rivals the same memory with their later strategy work.
 - **Saves are format 6.** Older saves are refused. RP-019 takes the next number for improvements, including the ones recorded in the event log.
 - **Retired unstarted:** RP-001 to RP-008 on 2026-12-25, when the owner redirected the game toward Vox Populi. Their route fixture is now RP-020. Do not reuse those IDs.
 - **Review boundary:** M1 is reviewed through `898a8b6a3c65b79e55914a251210dd4fbbca8aff`. M2's review starts after it, so it also covers the RP-017 fixes. Review to a fixed end revision, never a moving branch.
@@ -42,20 +41,15 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
 **Why this order.**
 
 - What the owner asked for in [build 1](evidence/owner-build-1.md) comes first. It makes every later build pleasanter to judge, and later screens reuse it. It changes no rule a computer rival follows.
-- Speed comes before new rules. A wait already takes three fifths of its target. Identical decisions are easy to prove while no rule is changing, and every later check plays whole campaigns, so the gain pays back at once.
+- Speed came before new rules so we could [compare positions](evidence/rp-018.md#same-decisions) before changing what rivals do. The synthetic wait now takes a third of its target.
 - The network comes next because it is the signature and the least proven rule. Then the world it runs on, then the systems that pay into both, then the civilizations that bend them.
-- Fingerprints are third in the [measured order](evidence/rp-016.md#what-to-cache) but wait for RP-037. A new scheme changes what every save records, and the state it covers grows with each task here.
+- [Recording orders and observing](evidence/rp-018.md#turn-wait) now cost the most. Fingerprints wait for RP-037 because a new scheme changes what every save records, and the state it covers grows with each task here.
 
 ### What build 1 asked for
 
 **A second look at build 1.** The owner played [the opening after RP-046](evidence/rp-046.md#the-opening). Everything seemed to work as intended, but it was too early to judge repeated decisions or how the map felt. No new tasks came out of this playtest. The [original feedback](evidence/owner-build-1.md) also names the work that needs a generated world first.
 
 ### Speed and groundwork
-
-- [ ] **RP-018 — Plan rival turns faster.** No dependency. [Measured order](evidence/rp-016.md#what-to-cache), steps 1 and 2.
-  - Search paths over flat arrays and step straight to the six neighbors. Work out what a free worker is worth only for a building that grants one. Keep the present search in the tests as an oracle.
-  - Before changing anything, record the fingerprint of the final position for the 20 `rival_opening` seeds and for one round of the scale world. They must be the same afterwards.
-  - Check `cargo test -p sim --test journeys`: on 200 random maps both searches agree on every hex's turns, cost, certainty and route. Then repeat the timed scale run. Aim for a p95 under 2.3 s, and record where the time went if it misses.
 
 - [ ] **RP-019 — Let content add an improvement.** No dependency. [Effects](adr/0002-content-effects.md#decision).
   - Farm and mine are a Rust enum today, and only mines can be counted by an effect. Make improvements content entries and count any of them by ID. The log must still name a finished improvement after loading.
@@ -163,7 +157,7 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
   - Check `cargo test -p desktop --test sound`: each event asks for its cue once, a busy turn does not pile them up, and a missing sound device leaves the game playable and silent. Whether they sound right is for the owner to judge.
 
 - [ ] **RP-037 — Measure the early empire.** Depends on every other M2 task except RP-038. [Performance](SPEC.md#hardware-and-performance).
-  - Replace the remaining stand-ins in the scale world with the real systems and time 20 waits again, along with waits from round 100 of generated worlds. Then make fingerprints cost only what changed, and cache city ledgers if the measurement still points there. Compare any cache with the naive evaluator.
+  - Replace the remaining stand-ins in the [scale world](evidence/rp-018.md#turn-wait) with the real systems and time 20 waits again, along with waits from round 100 of generated worlds. Then make fingerprints cost only what changed, and cache city ledgers if the measurement still points there. Compare any cache with the naive evaluator.
   - Check the timed scale run and `full_size` on the [reference laptop](SPEC.md#hardware-and-performance). A late p95 above 4 s leaves too little for war and trade, so cut it before M3.
   - **Owner build 2.** Question: did you face a real choice about settling, policies and happiness by round 100? Bring the figures for the [questions every build answers](SPEC.md#owner-builds).
 

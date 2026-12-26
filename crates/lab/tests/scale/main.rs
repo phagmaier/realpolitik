@@ -73,6 +73,11 @@ fn every_seat_ends_its_own_turn_and_a_resumed_game_plays_the_same_round() {
     let (save, mut game) = opened("resume", &holdings);
     game.start_trace();
     game.play(HUMAN, &Order::EndTurn).unwrap();
+    println!(
+        "scale {} {:016x}",
+        game.world().round(),
+        fingerprint(&game.world().position())
+    );
     let turns = game.take_trace();
     assert_eq!(turns.len(), (EMPIRES + CITY_STATES) as usize - 1);
     for turn in turns {

@@ -48,7 +48,34 @@ impl MapSize {
     }
 
     pub fn neighbors(self, center: Hex) -> impl Iterator<Item = Hex> {
-        self.hexes_within(center, 1).filter(move |&at| at != center)
+        let Hex { column, row } = center;
+        let west = column.wrapping_sub(1);
+        let east = column.saturating_add(1);
+        let north = row.wrapping_sub(1);
+        let south = row.saturating_add(1);
+        let adjacent = if row.is_multiple_of(2) {
+            [
+                (west, north),
+                (west, row),
+                (west, south),
+                (column, north),
+                (column, south),
+                (east, row),
+            ]
+        } else {
+            [
+                (west, row),
+                (column, north),
+                (column, south),
+                (east, north),
+                (east, row),
+                (east, south),
+            ]
+        };
+        adjacent
+            .into_iter()
+            .map(|(column, row)| Hex { column, row })
+            .filter(move |&at| self.contains(at))
     }
 }
 
