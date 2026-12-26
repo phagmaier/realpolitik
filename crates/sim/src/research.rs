@@ -135,17 +135,9 @@ impl Research {
     ) -> ResearchView {
         let current = self.queue.front();
         let cost = current.and_then(|id| book.research_cost(id, cities, discoveries));
-        let remaining = current.zip(cost).map(|(id, cost)| {
-            cost - self.progress.get(id).copied().unwrap_or_default() - self.overflow
-        });
-        let turns = remaining.and_then(|left| {
-            if left <= Quantity::ZERO {
-                Some(1)
-            } else if science == Quantity::ZERO {
-                None
-            } else {
-                Some((left.0 + science.0 - 1) / science.0)
-            }
+        let turns = current.zip(cost).and_then(|(id, cost)| {
+            let paid = self.progress.get(id).copied().unwrap_or_default() + self.overflow;
+            paid.settlements_to(cost, science)
         });
         ResearchView {
             known: book

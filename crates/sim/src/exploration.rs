@@ -29,7 +29,7 @@ pub enum UnitKind {
 }
 
 impl UnitKind {
-    pub(crate) fn allowance(self) -> u8 {
+    pub fn allowance(self) -> u8 {
         match self {
             Self::Scout => 4,
             Self::Warrior | Self::Settler | Self::Worker => 3,
@@ -72,6 +72,8 @@ pub struct SeenTile {
     pub last_seen: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub foreign_owner: Option<ActorId>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub foreign_city: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -232,6 +234,7 @@ impl Exploration {
                     tile: rules.tile(at),
                     last_seen: round,
                     foreign_owner: None,
+                    foreign_city: false,
                 },
             );
             for other in rules.size.neighbors(at) {

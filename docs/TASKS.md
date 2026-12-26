@@ -4,10 +4,12 @@
 
 ## Pickup
 
-- **Next: RP-015.**
-- **Last done: RP-014** on 2026-12-25. `cargo test -p lab --test rival_opening` (10) played 20 seeds for 100 rounds with the planner in both seats: no refused orders, no empty queues, no research stopped short of the last technology, and no settler waiting ten rounds while a legal site was in reach. The rival founded at least three cities wherever sites stayed open, and in at least 18 seeds. Concealed armies, treasuries and land left 100 rounds of decisions unchanged, and on open maps nothing changed before a legitimate sighting. Saves resumed with the same decisions. Leaking hidden units or losing the saved memory made these checks fail. `first_city`, `explore`, `expand` and `resume` (51), `session` (1), `sim` (11), Clippy and formatting passed. An independent review's five minor findings are fixed. Changes to `content/`, `crates/`, the scenarios or the dev profile invalidate this evidence.
+- **Next: RP-016.**
+- **Last done: RP-015** on 2026-12-25. `cargo test -p desktop --test first_cities` (35) plays 60 rounds by pointer and by keyboard against the headless game. It also covers input during rival turns, saves and loads, autosaves kept apart, estimates checked against outcomes and layout at both sizes. In a real full-screen window, 60 rounds left every autosave identical, 114 clicks near hex edges picked the right hex and every text on seven screens was readable; see the [evidence](evidence/rp-015.md). `lab`, `session` and `sim` (76), Clippy and formatting passed. An independent review found one critical, three major and five minor defects, all fixed; a second review of those fixes found two major and four minor ones, also fixed and each covered by a test. Changes to `content/`, `crates/`, the opening scenario, the fonts or the locked shell invalidate this evidence.
+- **Owner build 1 is ready.** Run `nix develop -c cargo run --release -p desktop`. Question: is the turn rhythm pleasant, and can you read the map at a glance? The window has not been seen on the laptop's own panel or under Hyprland yet. Record the answers here as tasks before M2 starts.
 - **Known limit from RP-014:** a wider probe of seeds 200 to 299 passed the same checks except seed 206. There the other seat held 20 cities, and the rival stopped at two: its settler spent rounds 77 to 99 walking to better sites that proved taken, and never tried the one poor hill still open. Judge this with the rival's later strategy work, not by tuning to one seed.
-- **Added for RP-014:** a [conversion process](rules/settlement.md#production), because cities run out of M1 buildings well before round 100. Saves are now format 2; format 1 saves are refused.
+- **Added for RP-014:** a [conversion process](rules/settlement.md#production), because cities run out of M1 buildings well before round 100.
+- **Saves are now format 3** because observations remember foreign city centers; older saves are refused.
 - **Retired unstarted:** RP-001 to RP-008 on 2026-12-25, when the owner redirected the game toward Vox Populi. Their route fixture is now the first outcome of M2. Do not reuse those IDs.
 - **Review boundary:** M1 starts after `3e9a9ef2171097ed062260821563fcbbcfef582f`. RP-017 reviews from there to a fixed end revision, never a moving branch.
 - **Checks:** commands below are targets that each task creates; [Commands](../AGENTS.md#commands) lists the ones that exist. Run them from the workspace root and keep the reproduced outcome or failing input.
@@ -35,18 +37,12 @@ Each system lands complete in its milestone. That means rivals use it, ledgers e
 
 Prove the whole path once, small: content data → rules → rival → save → window. A fresh session should finish each task.
 
-- [ ] **RP-015 — Play it in a window.** [Interface](SPEC.md#interface).
-  - Open on [the rival opening](../scenarios/rival.json); generated worlds arrive in M2. `Session::play` returns only after the rival has finished, so run it off the interface thread. City and technology screens can read legal choices, costs and forecasts from `World::rulebook`.
-  - Add `crates/desktop` and the locked Nix development shell. Show the map, fog, city screen, technology tree, next-decision button, alerts, ledgers, save and load. Set the atlas style here with a few original symbols, because every later screen inherits it.
-  - Check `cargo test -p desktop --test first_cities` for selection, keyboard and pointer parity, and blocked input during the rival's turn. Then play 60 rounds full screen on the [reference laptop](SPEC.md#hardware-and-performance), measure labels and hex picking at 1128 × 752 points, and keep the capture and driver details.
-  - **Owner build 1.** Question: is the turn rhythm pleasant, and can you read the map at a glance?
-
-- [ ] **RP-016 — Measure a full-size world early.** Depends on RP-015. [Performance](SPEC.md#hardware-and-performance).
+- [ ] **RP-016 — Measure a full-size world early.** [Performance](SPEC.md#hardware-and-performance).
   - Build a synthetic 80 × 52 late-game world: eight empires with 12 cities each, 16 city-states, 400 units, 200 effect sources per empire and dense roads.
   - Check `cargo test -p lab --test scale` compares any cached result with the naive evaluator. Record release-mode time for settlement, visibility, connections, rival decisions, frame time and memory on the [reference laptop](SPEC.md#hardware-and-performance). Name the dominant cost and decide what to cache. This is an early warning, not the release gate.
 
 - [ ] **RP-017 — Review M1 and expand M2.** Depends on RP-016. Review the recorded range against [A2, A4 and A7](SPEC.md#acceptance).
-  - Look for hidden information reaching rivals or refusals, double payment, unguarded changes, saved derived state and content logic outside the effects system. Fix defects or record the blocker. Record the end revision, then write M2's tasks.
+  - Look for hidden information reaching rivals or refusals, double payment, unguarded changes, saved derived state and content logic outside the effects system. Also settle one known edge: `replace` in `crates/session/src/save.rs` reports a failed save when only the last folder sync fails, although the new file is already in place. Fix defects or record the blocker. Record the end revision, then write M2's tasks.
 
 ## M2 — Early empire (outline)
 

@@ -73,7 +73,7 @@ impl Source {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Effect {
+pub struct Effect {
     pub kind: Kind,
     pub amount: Amount<u16>,
     pub per: Option<Count>,
@@ -83,9 +83,9 @@ pub(crate) struct Effect {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum Kind {
+pub enum Kind {
     Yield(Resource),
-    Grant(Unit),
+    Grant(Granted),
     Unlock(String),
 }
 
@@ -101,7 +101,7 @@ pub enum Resource {
 
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum Unit {
+pub enum Granted {
     Worker,
 }
 
@@ -114,13 +114,13 @@ pub enum Amount<T> {
 
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum Count {
+pub enum Count {
     WorkedMine,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum Condition {
+pub enum Condition {
     Building(String),
     GoldenAge,
 }
@@ -130,7 +130,7 @@ impl Entry {
         self.effects
             .iter()
             .filter_map(|effect| match (&effect.kind, effect.amount) {
-                (Kind::Grant(Unit::Worker), Amount::Flat(n)) => Some(u32::from(n)),
+                (Kind::Grant(Granted::Worker), Amount::Flat(n)) => Some(u32::from(n)),
                 _ => None,
             })
             .sum()

@@ -4,10 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::definition::Rules;
-use crate::hex::Hex;
+use crate::hex::{Hex, MapSize};
 use crate::{
-    Effects, Ledger, LedgerLine, MapView, Observation, Output, ProductKind, Quantity, Rulebook,
-    TileDefinition, UnitKind,
+    Effects, Ledger, LedgerLine, MapView, Observation, Output, ProductKind, Quantity, Refusal,
+    Rulebook, TileDefinition, UnitKind,
 };
 
 pub const WORK_RADIUS: u16 = 3;
@@ -99,7 +99,105 @@ fn claimable<'a>(
         && view.size.neighbors(tile).any(|at| territory.contains(&at))
 }
 
+pub(crate) fn check_purchase(
+    tile: Hex,
+    borders: bool,
+    cost: Quantity,
+    gold: Quantity,
+) -> Result<Quantity, Refusal> {
+    if !borders {
+        Err(Refusal::NotOnBorder(tile))
+    } else if gold < cost {
+        Err(Refusal::InsufficientGold)
+    } else {
+        Ok(cost)
+    }
+}
+
+fn lock_tile(
+    tile: Hex,
+    center: Hex,
+    territory: &BTreeSet<Hex>,
+    locked: &mut Vec<Hex>,
+    population: u32,
+    size: MapSize,
+) -> Result<(), Refusal> {
+    if !size.contains(tile) {
+        return Err(Refusal::OffTheMap(tile));
+    }
+    if tile == center {
+        return Err(Refusal::CityCenter);
+    }
+    let distance = tile.distance(center);
+    if distance > u32::from(WORK_RADIUS) {
+        return Err(Refusal::TooFarToWork { tile, distance });
+    }
+    if !territory.contains(&tile) {
+        return Err(Refusal::NotWorkable(tile));
+    }
+    if locked.contains(&tile) {
+        return Err(Refusal::AlreadyLocked(tile));
+    }
+    locked.push(tile);
+    release_surplus(locked, population);
+    Ok(())
+}
+
+fn release_surplus(locked: &mut Vec<Hex>, population: u32) {
+    let surplus = locked.len().saturating_sub(population as usize);
+    locked.drain(..surplus);
+}
+
+impl CityView {
+    pub fn turns_to_grow(&self) -> Option<i128> {
+        self.food_stored
+            .settlements_to(self.food_to_grow, self.food_surplus)
+    }
+}
+
 impl Observation {
+    pub fn turns_to_claim(&self, city: &CityView) -> Option<i128> {
+        self.claimable(city).next()?;
+        city.culture_stored
+            .settlements_to(city.claim_cost, city.output.culture)
+    }
+
+    pub fn preview_purchase(&self, city: &CityView, tile: Hex) -> Result<Quantity, Refusal> {
+        let borders = self.claimable(city).any(|at| at == tile);
+        check_purchase(tile, borders, city.purchase_cost, self.gold)
+    }
+
+    pub fn preview_lock(
+        &self,
+        book: &Rulebook,
+        city: &CityView,
+        tile: Hex,
+    ) -> Result<Ledger, Refusal> {
+        let mut locked = city.locked_tiles.clone();
+        lock_tile(
+            tile,
+            city.at,
+            &city.territory,
+            &mut locked,
+            city.population,
+            self.map.size,
+        )?;
+        let land = city.territory.iter().filter(|&&at| at != city.at);
+        let ledger = book.forecast(
+            &self.effects,
+            city.city,
+            self.round,
+            city.population,
+            &locked,
+            land.filter_map(|at| self.map.tiles.get(at))
+                .map(|seen| seen.tile),
+        );
+        Ok(match city.queue.first() {
+            Some(product) => book.convert(ledger, product),
+            None => ledger,
+        })
+    }
+
     pub fn claimable<'a>(&'a self, city: &'a CityView) -> impl Iterator<Item = Hex> + 'a {
         self.map
             .size
@@ -172,13 +270,15 @@ impl City {
             .min_by_key(|&tile| tile_rank(rules.tile(tile)))
     }
 
-    pub(crate) fn has_locked(&self, tile: Hex) -> bool {
-        self.locked_tiles.contains(&tile)
-    }
-
-    pub(crate) fn lock(&mut self, tile: Hex) {
-        self.locked_tiles.push(tile);
-        self.release_surplus_locks();
+    pub(crate) fn lock(&mut self, tile: Hex, size: MapSize) -> Result<(), Refusal> {
+        lock_tile(
+            tile,
+            self.at,
+            &self.territory,
+            &mut self.locked_tiles,
+            self.population,
+            size,
+        )
     }
 
     pub(crate) fn output(
@@ -273,11 +373,7 @@ impl City {
     }
 
     fn release_surplus_locks(&mut self) {
-        let surplus = self
-            .locked_tiles
-            .len()
-            .saturating_sub(self.population as usize);
-        self.locked_tiles.drain(..surplus);
+        release_surplus(&mut self.locked_tiles, self.population);
     }
 
     fn produce(&mut self, production: Quantity, book: &Rulebook) -> ProductionResult {

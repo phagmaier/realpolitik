@@ -1,0 +1,445 @@
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use desktop::{App, Command, Desk, Saves, Selection};
+use eframe::egui::accesskit::Role;
+use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2};
+use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable, by};
+use egui_kittest::{Harness, Node};
+use rivals::{Memory, Turn};
+use sim::{Hex, Order, UnitId};
+
+const LONGEST_TAB_WALK: usize = 60;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hands {
+    Pointer,
+    Keyboard,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Gesture {
+    Point(Pos2),
+    Button(PointerButton, bool),
+    Key(Modifiers, Key),
+}
+
+type Mirror = Box<dyn FnMut(Gesture)>;
+
+pub struct Table {
+    pub harness: Harness<'static, App>,
+    pub desk: Desk,
+    pub mirror: Option<Mirror>,
+    pub folder: PathBuf,
+    pointer: Pos2,
+}
+
+pub fn fresh_folder(name: &str) -> PathBuf {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&folder);
+    folder
+}
+
+impl Table {
+    pub fn open(folder: PathBuf, size: Vec2) -> Self {
+        let desk = Rc::new(RefCell::new(None));
+        let seat = desk.clone();
+        let saves = Saves::in_folder(&folder);
+        let harness = Harness::builder()
+            .with_size(size)
+            .with_max_steps(60)
+            .build_eframe(|creation| {
+                let (app, desk) = App::open(&creation.egui_ctx, saves).unwrap();
+                seat.replace(Some(desk));
+                app
+            });
+        let desk = desk.take().unwrap();
+        let mut table = Self {
+            harness,
+            desk,
+            mirror: None,
+            folder,
+            pointer: Pos2::ZERO,
+        };
+        table.settle();
+        table
+    }
+
+    pub fn app(&self) -> &App {
+        self.harness.state()
+    }
+
+    pub fn disabled(&self, name: &str) -> bool {
+        let named = |node: &AccessKitNode| {
+            node.role() == Role::Button && node.label().as_deref() == Some(name)
+        };
+        let found = self.nodes(|node| named(node) && node.is_disabled());
+        found.len() == 1
+    }
+
+    pub fn draw(&mut self) {
+        self.harness.run_steps(2);
+    }
+
+    pub fn settle(&mut self) -> Vec<Command> {
+        let mut answered = Vec::new();
+        loop {
+            self.draw();
+            let commands = self.desk.answer_waiting();
+            if commands.is_empty() {
+                return answered;
+            }
+            answered.extend(commands);
+        }
+    }
+
+    pub fn gesture(&mut self, gesture: Gesture) {
+        match gesture {
+            Gesture::Point(at) => {
+                self.pointer = at;
+                self.harness.event(Event::PointerMoved(at));
+            }
+            Gesture::Button(button, pressed) => self.harness.event(Event::PointerButton {
+                pos: self.pointer,
+                button,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }),
+            Gesture::Key(modifiers, key) => self.harness.key_press_modifiers(modifiers, key),
+        }
+        if let Some(mirror) = &mut self.mirror {
+            mirror(gesture);
+        }
+    }
+
+    pub fn click_with(&mut self, button: PointerButton, at: Pos2) {
+        self.gesture(Gesture::Point(at));
+        self.gesture(Gesture::Button(button, true));
+        self.gesture(Gesture::Button(button, false));
+    }
+
+    pub fn click(&mut self, at: Pos2) -> Vec<Command> {
+        self.click_with(PointerButton::Primary, at);
+        self.settle()
+    }
+
+    pub fn key(&mut self, key: Key) -> Vec<Command> {
+        self.key_with(Modifiers::NONE, key)
+    }
+
+    pub fn key_with(&mut self, modifiers: Modifiers, key: Key) -> Vec<Command> {
+        self.gesture(Gesture::Key(modifiers, key));
+        self.settle()
+    }
+
+    fn nodes(&self, accept: impl Fn(&AccessKitNode) -> bool) -> Vec<(String, Rect)> {
+        let label = |node: Node| {
+            let text = node.accesskit_node();
+            let name = text.label().or_else(|| text.value());
+            (name.unwrap_or_default(), node.rect())
+        };
+        self.harness
+            .query_all(by().predicate(accept))
+            .map(label)
+            .collect()
+    }
+
+    pub fn buttons(&self) -> Vec<(String, Rect)> {
+        self.nodes(|node| node.role() == Role::Button)
+    }
+
+    pub fn texts(&self) -> Vec<(String, Rect)> {
+        let written = |node: &AccessKitNode| {
+            matches!(node.role(), Role::Label | Role::Button) && !node.is_disabled()
+        };
+        let mut texts = self.nodes(written);
+        texts.retain(|(text, _)| !text.is_empty());
+        texts
+    }
+
+    fn button_starting(&self, start: &str) -> (String, Rect) {
+        let found: Vec<_> = self
+            .buttons()
+            .into_iter()
+            .filter(|(name, _)| name.starts_with(start))
+            .collect();
+        assert_eq!(found.len(), 1, "buttons starting with {start}: {found:?}");
+        found.into_iter().next().unwrap()
+    }
+
+    pub fn button(&self, name: &str) -> Rect {
+        let mut buttons = self.buttons();
+        buttons.retain(|(label, _)| label == name);
+        assert_eq!(buttons.len(), 1, "buttons named {name}: {buttons:?}");
+        buttons[0].1
+    }
+
+    pub fn has_button(&self, name: &str) -> bool {
+        self.buttons().iter().any(|(label, _)| label == name)
+    }
+
+    pub fn reads(&self, text: &str) -> bool {
+        self.harness.query_all_by_label_contains(text).count() > 0
+    }
+
+    pub fn push(&mut self, name: &str) -> Vec<Command> {
+        let rect = self.button(name);
+        let screen = self.harness.ctx.content_rect();
+        assert!(
+            screen.contains_rect(rect),
+            "{name} is outside the window at {rect}"
+        );
+        self.click(rect.center())
+    }
+
+    pub fn focused(&self) -> String {
+        let focused = self.nodes(|node| node.is_focused());
+        focused.into_iter().map(|(label, _)| label).collect()
+    }
+
+    pub fn tab_to(&mut self, name: &str) {
+        for _ in 0..LONGEST_TAB_WALK {
+            let focused = self.nodes(|node| node.is_focused());
+            if focused.iter().any(|(label, _)| label == name) {
+                return;
+            }
+            self.key(Key::Tab);
+        }
+        panic!("Tab never reached {name}");
+    }
+
+    pub fn point(&mut self, hands: Hands, hex: Hex) {
+        match hands {
+            Hands::Pointer => {
+                self.bring_into_view(hex);
+                let at = self.app().projection().center_of(hex);
+                self.click(at);
+            }
+            Hands::Keyboard => self.walk(hex),
+        }
+    }
+
+    fn bring_into_view(&mut self, hex: Hex) {
+        for _ in 0..8 {
+            let place = self.app().projection();
+            let open = place.area.shrink(place.radius);
+            let open = Rect::from_min_max(open.min + Vec2::new(290.0, 0.0), open.max);
+            let at = place.center_of(hex);
+            if open.contains(at) {
+                return;
+            }
+            let reach = open.size() * 0.45;
+            let shift = (open.center() - at).clamp(-reach, reach);
+            let from = open.center() - shift / 2.0;
+            self.gesture(Gesture::Point(from));
+            self.gesture(Gesture::Button(PointerButton::Primary, true));
+            self.gesture(Gesture::Point(from + shift / 2.0));
+            self.gesture(Gesture::Point(from + shift));
+            self.gesture(Gesture::Button(PointerButton::Primary, false));
+            self.settle();
+        }
+        panic!("dragging never showed {hex}");
+    }
+
+    fn walk(&mut self, hex: Hex) {
+        while self.app().cursor() != hex {
+            let at = self.app().cursor();
+            let key = if at.column < hex.column {
+                Key::ArrowRight
+            } else if at.column > hex.column {
+                Key::ArrowLeft
+            } else if at.row < hex.row {
+                Key::ArrowDown
+            } else {
+                Key::ArrowUp
+            };
+            self.key(key);
+            assert_ne!(self.app().cursor(), at, "the cursor is stuck at {at}");
+        }
+    }
+
+    pub fn select(&mut self, hands: Hands, at: Hex, wanted: Selection) {
+        for _ in 0..5 {
+            if self.app().selection() == wanted {
+                return;
+            }
+            self.point(hands, at);
+            if hands == Hands::Keyboard {
+                self.key(Key::Space);
+            }
+        }
+        panic!("{at} never selected {wanted:?}");
+    }
+
+    fn select_unit(&mut self, hands: Hands, id: UnitId) {
+        let at = self.app().view().unit(id).unwrap().at;
+        self.select(hands, at, Selection::Unit(id));
+    }
+
+    pub fn give(&mut self, hands: Hands, order: &Order) -> Vec<Command> {
+        match order {
+            Order::Move { unit, path } => {
+                self.select_unit(hands, *unit);
+                let to = *path.last().unwrap();
+                match hands {
+                    Hands::Pointer => {
+                        self.bring_into_view(to);
+                        let at = self.app().projection().center_of(to);
+                        self.click_with(PointerButton::Secondary, at);
+                        self.settle()
+                    }
+                    Hands::Keyboard => {
+                        self.walk(to);
+                        self.key(Key::M)
+                    }
+                }
+            }
+            Order::FoundCity { settler } => {
+                self.select_unit(hands, *settler);
+                self.press_or(hands, "Found a city", Key::F)
+            }
+            Order::Improve {
+                worker,
+                improvement,
+            } => {
+                self.select_unit(hands, *worker);
+                let start = format!("Build a {} in ", improvement.id());
+                let (name, _) = self.button_starting(&start);
+                self.press_or(hands, &name, Key::I)
+            }
+            Order::SetProduction { city, queue } => {
+                let at = self.app().view().city(*city).unwrap().at;
+                self.select(hands, at, Selection::City(*city));
+                self.requeue(hands, *city, queue)
+            }
+            Order::BuyTile { city, tile } | Order::LockCitizen { city, tile } => {
+                let at = self.app().view().city(*city).unwrap().at;
+                self.select(hands, at, Selection::City(*city));
+                self.point(hands, *tile);
+                if matches!(order, Order::LockCitizen { .. }) {
+                    self.press_or(hands, "Work this hex", Key::W)
+                } else {
+                    let price = self.app().view().city(*city).unwrap().purchase_cost;
+                    let name = format!("Buy this hex for {} gold", price.hundredths() / 100);
+                    self.press_or(hands, &name, Key::B)
+                }
+            }
+            Order::SetResearch { queue } => {
+                let name = title(queue.last().unwrap());
+                match hands {
+                    Hands::Pointer => {
+                        let button = self.research_button();
+                        self.click(button.center());
+                        let answered = self.push(&name);
+                        let button = self.research_button();
+                        self.click(button.center());
+                        answered
+                    }
+                    Hands::Keyboard => {
+                        self.key(Key::T);
+                        self.tab_to(&name);
+                        let answered = self.key(Key::Enter);
+                        self.key(Key::Escape);
+                        self.key(Key::Escape);
+                        answered
+                    }
+                }
+            }
+            Order::EndTurn => self.end_turn(hands),
+        }
+    }
+
+    pub fn end_turn(&mut self, hands: Hands) -> Vec<Command> {
+        match hands {
+            Hands::Pointer if self.has_button("End turn") => self.push("End turn"),
+            Hands::Pointer => self.push("End turn anyway"),
+            Hands::Keyboard => self.key_with(Modifiers::SHIFT, Key::Enter),
+        }
+    }
+
+    fn press_or(&mut self, hands: Hands, name: &str, key: Key) -> Vec<Command> {
+        match hands {
+            Hands::Pointer => self.push(name),
+            Hands::Keyboard => {
+                assert!(self.has_button(name), "no {name} button");
+                self.key(key)
+            }
+        }
+    }
+
+    fn requeue(&mut self, hands: Hands, city: sim::CityId, queue: &[String]) -> Vec<Command> {
+        let mut answered = Vec::new();
+        while let Some(id) = self.app().view().city(city).unwrap().queue.first() {
+            let name = format!("Remove {}", title(id));
+            match hands {
+                Hands::Pointer => answered.extend(self.push(&name)),
+                Hands::Keyboard => {
+                    self.tab_to(&name);
+                    answered.extend(self.key(Key::Enter));
+                    if !self.nodes(|node| node.is_focused()).is_empty() {
+                        self.key(Key::Escape);
+                    }
+                }
+            }
+        }
+        for id in queue {
+            let name = format!("Add {}", title(id));
+            match hands {
+                Hands::Pointer => answered.extend(self.push(&name)),
+                Hands::Keyboard => {
+                    let digits = [
+                        Key::Num1,
+                        Key::Num2,
+                        Key::Num3,
+                        Key::Num4,
+                        Key::Num5,
+                        Key::Num6,
+                        Key::Num7,
+                        Key::Num8,
+                        Key::Num9,
+                    ];
+                    let place = self.options().iter().position(|other| *other == name);
+                    answered.extend(self.key(digits[place.unwrap()]));
+                }
+            }
+        }
+        answered
+    }
+
+    pub fn options(&self) -> Vec<String> {
+        let mut options = self.buttons();
+        options.retain(|(name, _)| name.starts_with("Add "));
+        options.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
+        options.into_iter().map(|(name, _)| name).collect()
+    }
+
+    pub fn research_button(&self) -> Rect {
+        let research = &self.app().view().observation.research;
+        match research.queue.front() {
+            Some(id) => self.button_starting(&format!("{}: ", title(id))).1,
+            None => self.button("No research chosen"),
+        }
+    }
+}
+
+pub fn title(id: &str) -> String {
+    let text = id.replace('_', " ");
+    text[..1].to_uppercase() + &text[1..]
+}
+
+pub fn plan_turn(
+    table: &mut Table,
+    memory: &mut Memory,
+    mut carry_out: impl FnMut(&mut Table, &Order),
+) {
+    let book = table.app().view().book.clone();
+    let mut turn = Turn::new(memory);
+    loop {
+        let decision = turn.next(&table.app().view().observation, &book);
+        carry_out(table, &decision.order);
+        if decision.order == Order::EndTurn {
+            return;
+        }
+    }
+}

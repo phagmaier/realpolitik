@@ -210,6 +210,37 @@ fn training_charges_one_citizen_only_on_completion_and_spacing_refusals_keep_the
 }
 
 #[test]
+fn a_settler_waiting_for_citizens_stays_queued_but_another_cannot_join_it() {
+    let mut s = fixture();
+    s["world"]["city_center"] = json!({"food":26,"production":18});
+    s["world"]["map"]["tiles"] = json!([]);
+    let queue = |items: &[&str]| json!({"order":{"set_production":{"city":1,"queue":items}}});
+    s["steps"] = json!([
+        found(1),
+        end(),
+        end(),
+        end(),
+        queue(&["settler", "settler"]),
+        end(),
+        end(),
+        observe(),
+        queue(&["settler", "settler"]),
+        queue(&["worker", "settler"]),
+        queue(&["worker"]),
+        queue(&["worker", "settler"]),
+        observe()
+    ]);
+    let run = results("waiting-settler", &s);
+    let city = &view(&run[7])["cities"][0];
+    assert_eq!(city["population"], 3);
+    assert_eq!(city["queue"], json!(["settler"]));
+    assert!(refusal(&run[8]).contains("four"));
+    assert!(run[9]["outcome"]["refused"].is_null(), "{}", run[9]);
+    assert!(refusal(&run[11]).contains("four"));
+    assert_eq!(view(&run[12])["cities"][0]["queue"], json!(["worker"]));
+}
+
+#[test]
 fn culture_and_gold_claim_only_contiguous_unowned_land_and_keep_change() {
     let mut s = fixture();
     s["world"]["city_center"] = json!({"gold":21,"culture":10});
@@ -465,4 +496,38 @@ fn a_process_can_only_turn_production_into_another_yield() {
             "{error}"
         );
     }
+}
+
+#[test]
+fn science_without_a_goal_is_an_unresolved_decision_until_nothing_is_left_to_learn() {
+    let decisions = |science: u32, known: Value, orders: Vec<Value>| {
+        let mut s = fixture();
+        s["world"]["city_center"]["science"] = json!(science);
+        s["world"]["sources"] = known;
+        let mut steps = vec![found(1)];
+        steps.extend(orders);
+        steps.push(end());
+        let last = steps.len() - 1;
+        s["steps"] = json!(steps);
+        let run = results("idle-research", &s);
+        let unresolved = &run[last]["outcome"]["accepted"][0]["turn_ended"]["unresolved"];
+        unresolved
+            .as_array()
+            .unwrap()
+            .contains(&json!("idle_research"))
+    };
+    let all = json!([
+        "furrows",
+        "stone_cutting",
+        "canals",
+        "tallies",
+        "metal_casting",
+        "weights",
+        "towpaths",
+        "surveying"
+    ]);
+    assert!(decisions(3, json!([]), vec![]));
+    assert!(!decisions(3, json!([]), vec![research(&["canals"])]));
+    assert!(!decisions(0, json!([]), vec![]));
+    assert!(!decisions(3, all, vec![]));
 }

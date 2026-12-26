@@ -1,0 +1,141 @@
+use sim::{
+    ActorId, Amount, CityId, Condition, Count, Effect, Granted, Kind, Quantity, Refusal, Resource,
+    Terrain, UnitKind,
+};
+
+pub(crate) fn title(id: &str) -> String {
+    capitalized(&id.replace('_', " "))
+}
+
+pub(crate) fn capitalized(text: &str) -> String {
+    let mut letters = text.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => String::new(),
+    }
+}
+
+pub(crate) fn amount(quantity: Quantity) -> String {
+    let hundredths = quantity.hundredths();
+    let sign = if hundredths < 0 { "−" } else { "" };
+    let size = hundredths.unsigned_abs();
+    if size.is_multiple_of(100) {
+        format!("{sign}{}", size / 100)
+    } else {
+        format!("{sign}{}.{:02}", size / 100, size % 100)
+    }
+}
+
+pub(crate) fn signed(quantity: Quantity) -> String {
+    let text = amount(quantity);
+    if quantity.hundredths() < 0 {
+        text
+    } else {
+        format!("+{text}")
+    }
+}
+
+pub(crate) fn turns(count: impl Into<i128>) -> String {
+    match count.into() {
+        1 => "1 turn".into(),
+        n => format!("{n} turns"),
+    }
+}
+
+pub(crate) fn citizens(count: u32) -> String {
+    match count {
+        1 => "1 citizen".into(),
+        n => format!("{n} citizens"),
+    }
+}
+
+pub(crate) fn estimate(count: Option<i128>) -> String {
+    count.map_or_else(|| "stalled".into(), turns)
+}
+
+pub(crate) fn city(id: CityId) -> String {
+    match id.0 {
+        1 => "Capital".into(),
+        n => format!("City {n}"),
+    }
+}
+
+pub(crate) fn empire(id: ActorId) -> String {
+    format!("Empire {}", id.0)
+}
+
+pub(crate) fn unit(kind: UnitKind) -> &'static str {
+    match kind {
+        UnitKind::Scout => "Scout",
+        UnitKind::Warrior => "Warrior",
+        UnitKind::Settler => "Settler",
+        UnitKind::Worker => "Worker",
+    }
+}
+
+pub(crate) fn terrain(terrain: Terrain) -> &'static str {
+    match terrain {
+        Terrain::Plain => "Plain",
+        Terrain::Hill => "Hill",
+        Terrain::Woodland => "Woodland",
+        Terrain::Mountain => "Mountain",
+        Terrain::Coast => "Coast",
+    }
+}
+
+pub(crate) fn resource(resource: Resource) -> &'static str {
+    match resource {
+        Resource::Food => "food",
+        Resource::Production => "production",
+        Resource::Gold => "gold",
+        Resource::Science => "science",
+        Resource::Culture => "culture",
+    }
+}
+
+pub(crate) fn effect(effect: &Effect, converts: bool) -> String {
+    let main = match (&effect.kind, effect.amount) {
+        (Kind::Yield(gain), Amount::Percent(share)) if converts => {
+            format!(
+                "Turns {share}% of production into {} while queued first",
+                resource(*gain)
+            )
+        }
+        (Kind::Yield(gain), Amount::Flat(n)) => format!("+{n} {}", resource(*gain)),
+        (Kind::Yield(gain), Amount::Percent(n)) => format!("+{n}% {}", resource(*gain)),
+        (Kind::Grant(Granted::Worker), Amount::Flat(1)) => {
+            "One free worker, once per empire".into()
+        }
+        (Kind::Grant(Granted::Worker), Amount::Flat(n) | Amount::Percent(n)) => {
+            format!("{n} free workers, once per empire")
+        }
+        (Kind::Unlock(id), _) => format!("Allows {}", title(id)),
+    };
+    let per = match effect.per {
+        Some(Count::WorkedMine) => " for each worked mine",
+        None => "",
+    };
+    let conditions: String = effect
+        .conditions
+        .iter()
+        .map(|condition| match condition {
+            Condition::Building(id) => format!(" with {}", title(id)),
+            Condition::GoldenAge => " during a golden age".into(),
+        })
+        .collect();
+    format!("{main}{per}{conditions}")
+}
+
+pub(crate) fn refusal(refusal: &Refusal) -> String {
+    let text = match refusal {
+        Refusal::Locked(id) => format!("needs {}", title(id)),
+        Refusal::AlreadyBuilt(id) => format!("{} is already built here", title(id)),
+        Refusal::QueuedTwice(id) => format!("{} is already in the queue", title(id)),
+        Refusal::NeverFinishes(id) => format!("{} never finishes, so queue it last", title(id)),
+        Refusal::TooSmall => "needs four citizens".into(),
+        Refusal::InsufficientGold => "not enough gold".into(),
+        Refusal::UnavailableImprovement => "not available".into(),
+        other => other.to_string(),
+    };
+    format!("{}.", capitalized(&text))
+}

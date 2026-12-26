@@ -40,6 +40,11 @@ impl Journeys {
         self.arrivals.get(&to).map(|(arrival, _)| arrival.turns)
     }
 
+    pub fn is_uncertain(&self, to: Hex) -> bool {
+        let arrival = self.arrivals.get(&to);
+        arrival.is_some_and(|(arrival, _)| arrival.uncertain)
+    }
+
     pub fn destinations(&self) -> impl Iterator<Item = (Hex, u32)> {
         self.arrivals
             .iter()

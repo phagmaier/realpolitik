@@ -4,7 +4,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::city::City;
 use crate::definition::Rules;
-use crate::{Effects, Hex, Improvement, MapView, Refusal, TileDefinition, Unit, UnitId, UnitKind};
+use crate::{
+    Effects, Hex, Improvement, MapView, Observation, Refusal, Rulebook, TileDefinition, Unit,
+    UnitId, UnitKind,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Delivery {
@@ -18,6 +21,50 @@ pub struct Project {
     pub worker: UnitId,
     pub tile: TileDefinition,
     pub remaining: u16,
+}
+
+fn plan_improvement(
+    unit: &Unit,
+    improvement: Improvement,
+    tile: Option<TileDefinition>,
+    book: &Rulebook,
+    effects: &Effects,
+) -> Result<Project, Refusal> {
+    if unit.kind != UnitKind::Worker {
+        return Err(Refusal::NotWorker(unit.id));
+    }
+    if unit.movement == 0 {
+        return Err(Refusal::InsufficientMovement(unit.at));
+    }
+    let tile = tile.ok_or(Refusal::NotWorkable(unit.at))?;
+    let (tile, remaining) = book.improve(tile, improvement, effects)?;
+    Ok(Project {
+        worker: unit.id,
+        tile,
+        remaining,
+    })
+}
+
+impl Observation {
+    pub fn preview_improvement(
+        &self,
+        book: &Rulebook,
+        worker: UnitId,
+        improvement: Improvement,
+    ) -> Result<Project, Refusal> {
+        let units = &self.map.units;
+        let unit = units
+            .iter()
+            .find(|unit| unit.id == worker)
+            .ok_or(Refusal::NoSuchUnit(worker))?;
+        let owned = self
+            .cities
+            .iter()
+            .any(|city| city.at != unit.at && city.territory.contains(&unit.at));
+        let tile = self.map.tiles.get(&unit.at).filter(|_| owned);
+        let tile = tile.map(|seen| seen.tile);
+        plan_improvement(unit, improvement, tile, book, &self.effects)
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -135,25 +182,12 @@ impl Civilians {
         cities: &[City],
         effects: &Effects,
     ) -> Result<Project, Refusal> {
-        if unit.kind != UnitKind::Worker {
-            return Err(Refusal::NotWorker(unit.id));
-        }
         let at = unit.at;
-        if unit.movement == 0 {
-            return Err(Refusal::InsufficientMovement(at));
-        }
-        if !cities
+        let owned = cities
             .iter()
-            .any(|city| city.at != at && city.territory.contains(&at))
-        {
-            return Err(Refusal::NotWorkable(at));
-        }
-        let (tile, remaining) = rules.book.improve(rules.tile(at), improvement, effects)?;
-        let project = Project {
-            worker: unit.id,
-            tile,
-            remaining,
-        };
+            .any(|city| city.at != at && city.territory.contains(&at));
+        let tile = owned.then(|| rules.tile(at));
+        let project = plan_improvement(unit, improvement, tile, &rules.book, effects)?;
         unit.movement = 0;
         self.projects.insert(unit.id, project);
         Ok(project)

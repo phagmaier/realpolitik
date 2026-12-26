@@ -8,7 +8,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::city::{CITY_SPACING, City, CityId, CityReport, CityView, WORK_RADIUS};
+use crate::city::{CITY_SPACING, City, CityId, CityReport, CityView, WORK_RADIUS, check_purchase};
 use crate::civilian::Civilians;
 use crate::definition::{InvalidDefinition, Rules, UnitId, WorldDefinition};
 use crate::exploration::{Exploration, MapView, Observation, UnitKind};
@@ -96,6 +96,7 @@ pub enum Unresolved {
     IdleUnit { unit: UnitId },
     IdleSettler { settler: UnitId },
     EmptyQueue { city: CityId },
+    IdleResearch,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -352,7 +353,8 @@ impl World {
                     .check_queue(
                         &city.queue,
                         city.id,
-                        city.population().max(4),
+                        city.population(),
+                        &city.queue,
                         &empire.effects,
                     )
                     .map_err(|e| format!("invalid saved queue in city {}: {e}", city.id.0))?;
@@ -431,6 +433,7 @@ impl World {
                     map.borders.push((at, owner));
                     if let Some(seen) = map.tiles.get_mut(&at) {
                         seen.foreign_owner = Some(owner);
+                        seen.foreign_city = at == city.at;
                     }
                 }
             }
@@ -612,7 +615,21 @@ impl World {
             .iter()
             .filter(|city| city.queue.is_empty())
             .map(|city| Unresolved::EmptyQueue { city: city.id });
-        idle_units.chain(empty_queues).collect()
+        idle_units
+            .chain(empty_queues)
+            .chain(self.wastes_science().then_some(Unresolved::IdleResearch))
+            .collect()
+    }
+
+    fn wastes_science(&self) -> bool {
+        let empire = &self.actors[self.seat].empire;
+        let book = &self.rules.book;
+        empire.research.queue.is_empty()
+            && book.technologies().any(|id| !empire.effects.has(id))
+            && empire.cities.iter().any(|city| {
+                let (ledger, _) = city.output(&self.rules, &empire.effects, self.round);
+                ledger.total.science > Quantity::ZERO
+            })
     }
 }
 
@@ -653,7 +670,8 @@ impl Actor {
         book: &Rulebook,
     ) -> Result<Vec<Event>, Refusal> {
         let city = city_mut(&mut self.empire.cities, id)?;
-        book.check_queue(queue, id, city.population(), &self.empire.effects)?;
+        let effects = &self.empire.effects;
+        book.check_queue(queue, id, city.population(), &city.queue, effects)?;
         city.queue = queue.to_vec();
         Ok(vec![Event::ProductionSet {
             city: id,
@@ -663,35 +681,14 @@ impl Actor {
 
     fn lock_citizen(&mut self, id: CityId, tile: Hex) -> Result<Vec<Event>, Refusal> {
         let city = city_mut(&mut self.empire.cities, id)?;
-        let distance = tile.distance(city.at);
-        if !self.exploration.view.size.contains(tile) {
-            return Err(Refusal::OffTheMap(tile));
-        }
-        if tile == city.at {
-            return Err(Refusal::CityCenter);
-        }
-        if distance > u32::from(WORK_RADIUS) {
-            return Err(Refusal::TooFarToWork { tile, distance });
-        }
-        if !city.territory.contains(&tile) {
-            return Err(Refusal::NotWorkable(tile));
-        }
-        if city.has_locked(tile) {
-            return Err(Refusal::AlreadyLocked(tile));
-        }
-        city.lock(tile);
+        city.lock(tile, self.exploration.view.size)?;
         Ok(vec![Event::CitizenLocked { city: id, tile }])
     }
 
     fn buy_tile(&mut self, id: CityId, tile: Hex) -> Result<Vec<Event>, Refusal> {
         let city = self.city(id)?;
-        if !city.can_claim(tile, &self.exploration.view, &self.empire.cities) {
-            return Err(Refusal::NotOnBorder(tile));
-        }
-        let cost = city.purchase_cost();
-        if self.empire.gold < cost {
-            return Err(Refusal::InsufficientGold);
-        }
+        let borders = city.can_claim(tile, &self.exploration.view, &self.empire.cities);
+        let cost = check_purchase(tile, borders, city.purchase_cost(), self.empire.gold)?;
         city_mut(&mut self.empire.cities, id)?.claim(tile);
         self.empire.gold = self.empire.gold - cost;
         Ok(vec![Event::TileBought {

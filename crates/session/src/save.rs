@@ -11,7 +11,7 @@ use sim::{ActorId, Position, World, WorldDefinition, fingerprint};
 
 use crate::{Record, Session, computer, content};
 
-const FORMAT_VERSION: u32 = 2;
+const FORMAT_VERSION: u32 = 3;
 const RULES_VERSION: u32 = 1;
 
 #[derive(Serialize, Deserialize)]
@@ -99,7 +99,6 @@ impl Session {
             return Err("can only load during the human turn".into());
         }
         let mut next = Self::load(path, rules)?;
-        next.autosave = self.autosave.take();
         next.trace = self.trace.take().map(|_| Vec::new());
         *self = next;
         Ok(())

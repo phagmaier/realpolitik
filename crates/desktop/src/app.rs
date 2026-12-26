@@ -1,0 +1,908 @@
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use eframe::egui::{
+    self, CentralPanel, Context, Event as Input, Key, Modifiers, MouseWheelUnit, PointerButton,
+    Pos2, Rect, Response, Sense, Ui, Vec2, ViewportCommand, WidgetInfo, accesskit::Role, vec2,
+};
+use sim::{
+    CityId, CityView, Event, Hex, Improvement, Journeys, Order, Refusal, Resource, Unit, UnitId,
+};
+
+use crate::alerts::{self, Alert};
+use crate::atlas::{self, Scene};
+use crate::camera::{Camera, Projection};
+use crate::decisions::{self, Place, Rest, Resting};
+use crate::desk::{Command, Desk, Link, Outcome, Reply, View};
+use crate::pacing::OnePressPerFrame;
+use crate::saves::{self, Saves};
+use crate::{screens, theme, wording};
+
+const PAN_STEP: f32 = 60.0;
+const ZOOM_STEP: f32 = 1.2;
+const REPLY_CHECK: Duration = Duration::from_millis(250);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Selection {
+    Nothing,
+    Unit(UnitId),
+    City(CityId),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Screen {
+    Map,
+    Research,
+    Saves,
+    Guide,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pending {
+    Order,
+    Turn,
+    Save,
+    Load,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Action {
+    Research { goal: String, after: bool },
+    Enqueue(String),
+    Unqueue(usize, String),
+    Hurry(usize, String),
+    Press(Hex),
+    Step(i32, i32),
+    MoveTo(Hex),
+    Improve,
+    Found,
+    Rest(Rest),
+    Work,
+    Buy,
+    Build(usize),
+    Proceed,
+    EndTurn,
+    Visit(Place),
+    Show(Screen),
+    Close,
+    Save(PathBuf),
+    Load(PathBuf),
+    QuickSave,
+    QuickLoad,
+    Explain(Resource),
+    ToggleYields,
+    ToggleFullscreen,
+    Center,
+    Pan(Vec2),
+    Zoom(f32),
+}
+
+impl Action {
+    fn only_looks(&self) -> bool {
+        matches!(
+            self,
+            Self::Press(_)
+                | Self::Step(..)
+                | Self::Visit(_)
+                | Self::Show(_)
+                | Self::Close
+                | Self::Explain(_)
+                | Self::ToggleYields
+                | Self::ToggleFullscreen
+                | Self::Center
+                | Self::Pan(_)
+                | Self::Zoom(_)
+        )
+    }
+}
+
+pub struct App {
+    pub(crate) view: Arc<View>,
+    pub(crate) selection: Selection,
+    pub(crate) screen: Screen,
+    pub(crate) resting: Resting,
+    pub(crate) alerts: Vec<Alert>,
+    notice: Option<String>,
+    notice_drawn: bool,
+    pub(crate) saves: Saves,
+    pub(crate) save_name: String,
+    pub(crate) explained: Option<Resource>,
+    pub(crate) show_yields: bool,
+    pub(crate) cursor: Hex,
+    pub(crate) hover: Option<Hex>,
+    pub(crate) journeys: Option<Journeys>,
+    camera: Camera,
+    map_area: Rect,
+    pending: Option<Pending>,
+    deferred: VecDeque<Action>,
+    stopped: bool,
+    link: Link,
+    had_focus: bool,
+    ordered_at: Hex,
+    dragged_from: Option<Pos2>,
+}
+
+fn home(view: &View) -> Hex {
+    let observation = &view.observation;
+    let city = observation.cities.first().map(|city| city.at);
+    let unit = observation.map.units.first().map(|unit| unit.at);
+    city.or(unit).unwrap_or(Hex { column: 0, row: 0 })
+}
+
+impl App {
+    pub fn open(ctx: &Context, saves: Saves) -> Result<(Self, Desk), String> {
+        theme::install(ctx);
+        ctx.add_plugin(OnePressPerFrame::default());
+        let waker = ctx.clone();
+        let wake = Box::new(move || waker.request_repaint());
+        let (desk, link, view) = Desk::open(saves.folder(), wake)?;
+        let start = home(&view);
+        let mut app = Self {
+            view,
+            selection: Selection::Nothing,
+            screen: Screen::Map,
+            resting: Resting::new(),
+            alerts: Vec::new(),
+            notice: None,
+            notice_drawn: false,
+            saves,
+            save_name: String::new(),
+            explained: None,
+            show_yields: false,
+            cursor: start,
+            hover: None,
+            journeys: None,
+            camera: Camera::at(start),
+            map_area: Rect::ZERO,
+            pending: None,
+            deferred: VecDeque::new(),
+            stopped: false,
+            link,
+            had_focus: false,
+            ordered_at: start,
+            dragged_from: None,
+        };
+        app.warn_if_saving_is_off();
+        if !app.saves.games().is_empty() {
+            app.alerts
+                .push(Alert::note("Continue an earlier game".into(), Place::Saves));
+        }
+        Ok((app, desk))
+    }
+
+    fn warn_if_saving_is_off(&mut self) {
+        if let Some(problem) = self.saves.problem() {
+            let text = format!("Saving is off. {problem}");
+            self.alerts.push(Alert::urgent(text, Place::Saves));
+        }
+    }
+
+    pub fn view(&self) -> &View {
+        &self.view
+    }
+
+    pub fn selection(&self) -> Selection {
+        self.selection
+    }
+
+    pub fn cursor(&self) -> Hex {
+        self.cursor
+    }
+
+    pub fn notice(&self) -> Option<&str> {
+        self.notice.as_deref()
+    }
+
+    pub fn projection(&self) -> Projection {
+        self.camera.project(self.map_area)
+    }
+
+    pub fn is_waiting(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    pub(crate) fn accepts_orders(&self) -> bool {
+        !self.stopped && !self.rivals_are_moving()
+    }
+
+    fn busy_with(&self) -> Option<&'static str> {
+        match self.pending? {
+            Pending::Order => None,
+            Pending::Turn => Some("Rivals are moving. Try again on your turn."),
+            Pending::Save => Some("The game is being saved. Try again in a moment."),
+            Pending::Load => Some("A game is being loaded. Try again in a moment."),
+        }
+    }
+
+    pub(crate) fn rivals_are_moving(&self) -> bool {
+        self.pending == Some(Pending::Turn)
+    }
+
+    pub(crate) fn target(&self) -> Hex {
+        self.hover.unwrap_or(self.cursor)
+    }
+
+    pub(crate) fn selected_unit(&self) -> Option<&Unit> {
+        match self.selection {
+            Selection::Unit(id) => self.view.unit(id),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn selected_city(&self) -> Option<&CityView> {
+        match self.selection {
+            Selection::City(id) => self.view.city(id),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn waiting(&self) -> Vec<Place> {
+        decisions::waiting(&self.view, &self.resting)
+    }
+
+    pub(crate) fn next_decision(&self) -> Option<Place> {
+        let current = match (self.screen, self.selection) {
+            (Screen::Research, _) => Some(Place::Research),
+            (_, Selection::Unit(unit)) => Some(Place::Unit(unit)),
+            (_, Selection::City(city)) => Some(Place::City(city)),
+            (_, Selection::Nothing) => None,
+        };
+        decisions::following(&self.waiting(), current)
+    }
+
+    fn say(&mut self, text: impl Into<String>) {
+        self.notice = Some(text.into());
+        self.notice_drawn = false;
+    }
+
+    fn send(&mut self, command: Command) {
+        if self.pending.is_some() || self.stopped {
+            return;
+        }
+        let pending = match &command {
+            Command::Play(Order::EndTurn) => Pending::Turn,
+            Command::Play(_) => Pending::Order,
+            Command::Save(_) => Pending::Save,
+            Command::Load(_) => Pending::Load,
+        };
+        if self.notice_drawn {
+            self.notice = None;
+        }
+        self.ordered_at = self.cursor;
+        if self.link.send(command) {
+            self.pending = Some(pending);
+        }
+    }
+
+    fn receive(&mut self) {
+        loop {
+            match self.link.receive() {
+                Ok(Some(reply)) => self.accept(reply),
+                Ok(None) => return,
+                Err(problem) => {
+                    self.stopped = true;
+                    self.pending = None;
+                    self.deferred.clear();
+                    self.say(problem);
+                    return;
+                }
+            }
+        }
+    }
+
+    fn accept(&mut self, reply: Reply) {
+        let ended_turn = self.pending.take() == Some(Pending::Turn);
+        let before = std::mem::replace(&mut self.view, reply.view);
+        let went_wrong = match &reply.outcome {
+            Outcome::Refused(_) | Outcome::Failed(_) => true,
+            Outcome::Played { events, .. } => events.iter().any(|event| {
+                matches!(
+                    event,
+                    Event::Moved {
+                        stopped_before: Some(_),
+                        ..
+                    }
+                )
+            }),
+            _ => false,
+        };
+        match reply.outcome {
+            Outcome::Played {
+                events,
+                autosave_error,
+            } => {
+                if ended_turn {
+                    self.notice = None;
+                    self.alerts.clear();
+                    self.warn_if_saving_is_off();
+                    self.resting.retain(|_, rest| *rest == Rest::UntilWoken);
+                }
+                self.alerts
+                    .extend(alerts::from_events(&before, &self.view, &events));
+                if let Some(problem) = autosave_error {
+                    let text = format!("Autosave failed. {problem}");
+                    self.alerts.insert(0, Alert::urgent(text, Place::Saves));
+                }
+                for event in &events {
+                    self.follow(event);
+                }
+                self.resting.retain(|&id, _| self.view.unit(id).is_some());
+            }
+            Outcome::Refused(refusal) => self.say(wording::refusal(&refusal)),
+            Outcome::Saved(path) => {
+                self.saves.refresh();
+                self.say(format!("Saved as {}.", saves::label(&path)));
+            }
+            Outcome::Loaded(path) => {
+                self.saves.refresh();
+                self.resting.clear();
+                self.alerts.clear();
+                self.screen = Screen::Map;
+                self.selection = Selection::Nothing;
+                self.cursor = home(&self.view);
+                self.camera.look_at(self.cursor);
+                self.say(format!("Loaded {}.", saves::label(&path)));
+            }
+            Outcome::Failed(problem) => self.say(problem),
+        }
+        if went_wrong && !self.deferred.is_empty() {
+            self.deferred.clear();
+            let problem = self.notice.take().unwrap_or_default();
+            self.say(format!("{problem} What you did next was not used."));
+        }
+        let selection = self.selection;
+        self.select(selection);
+    }
+
+    fn follow(&mut self, event: &Event) {
+        let (Event::Moved { at, .. } | Event::CityFounded { at, .. }) = *event else {
+            return;
+        };
+        if self.cursor == self.ordered_at {
+            self.cursor = at;
+        }
+        match *event {
+            Event::Moved {
+                stopped_before: Some(blocked),
+                ..
+            } => self.say(format!("Stopped: {blocked} could not be entered.")),
+            Event::CityFounded { city, .. } => {
+                let settled = |id| self.view.unit(id).is_none();
+                if matches!(self.selection, Selection::Unit(id) if settled(id)) {
+                    self.selection = Selection::City(city);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn select(&mut self, selection: Selection) {
+        let exists = match selection {
+            Selection::Nothing => true,
+            Selection::Unit(id) => self.view.unit(id).is_some(),
+            Selection::City(id) => self.view.city(id).is_some(),
+        };
+        self.selection = if exists {
+            selection
+        } else {
+            Selection::Nothing
+        };
+        self.journeys = self
+            .selected_unit()
+            .map(|unit| self.view.observation.map.journeys(*unit));
+    }
+
+    fn press(&mut self, hex: Hex) {
+        let first_press = self.cursor != hex;
+        self.cursor = hex;
+        self.notice = None;
+        if let Some(city) = self.selected_city()
+            && first_press
+            && hex != city.at
+            && hex.distance(city.at) <= u32::from(sim::WORK_RADIUS)
+        {
+            return;
+        }
+        let observation = &self.view.observation;
+        let units = |ready: bool| {
+            let units = observation.map.units.iter();
+            units
+                .filter(move |unit| unit.at == hex && (unit.movement > 0) == ready)
+                .map(|unit| Selection::Unit(unit.id))
+        };
+        let city = observation.cities.iter().find(|city| city.at == hex);
+        let here: Vec<_> = units(true)
+            .chain(city.map(|city| Selection::City(city.city)))
+            .chain(units(false))
+            .collect();
+        let next = here
+            .iter()
+            .position(|&selection| selection == self.selection)
+            .map_or(0, |index| (index + 1) % here.len());
+        self.select(here.get(next).copied().unwrap_or(Selection::Nothing));
+    }
+
+    fn move_to(&mut self, to: Hex) {
+        self.cursor = to;
+        let (Some(&unit), Some(journeys)) = (self.selected_unit(), &self.journeys) else {
+            self.say("Select a unit to move first.");
+            return;
+        };
+        let path = journeys.steps_this_turn(to);
+        if path.is_empty() {
+            self.say(self.why_not_there(unit, to));
+            return;
+        }
+        self.resting.remove(&unit.id);
+        self.send(Command::Play(Order::Move {
+            unit: unit.id,
+            path,
+        }));
+    }
+
+    fn why_not_there(&self, unit: Unit, to: Hex) -> String {
+        let map = &self.view.observation.map;
+        let turns = self.journeys.as_ref().and_then(|ways| ways.turns(to));
+        let barred = map
+            .tiles
+            .get(&to)
+            .is_some_and(|seen| seen.tile.terrain.land_cost().is_none());
+        if to == unit.at {
+            "The unit is already there.".into()
+        } else if let Some(turns) = turns {
+            let wait = wording::turns(turns);
+            format!("Not enough movement left. That hex is {wait} away.")
+        } else if barred {
+            wording::refusal(&Refusal::Impassable(to))
+        } else if map.contacts.iter().any(|other| other.at == to) {
+            wording::refusal(&Refusal::Occupied(to))
+        } else {
+            "No known way leads there.".into()
+        }
+    }
+
+    fn visit(&mut self, place: Place) {
+        self.open_screen(match place {
+            Place::Research => Screen::Research,
+            Place::Saves => Screen::Saves,
+            _ => Screen::Map,
+        });
+        let (selection, at) = match place {
+            Place::Unit(id) => (Selection::Unit(id), self.view.unit(id).map(|unit| unit.at)),
+            Place::City(id) => (Selection::City(id), self.view.city(id).map(|city| city.at)),
+            Place::Hex(at) => (Selection::Nothing, Some(at)),
+            Place::Research | Place::Saves => return,
+        };
+        self.select(selection);
+        if let Some(at) = at {
+            self.cursor = at;
+            self.camera.reveal(at, self.map_area);
+        }
+    }
+
+    fn step(&mut self, columns: i32, rows: i32) {
+        let size = self.view.observation.map.size;
+        let shifted = |from: u16, by: i32| u16::try_from(i32::from(from) + by).ok();
+        let next = shifted(self.cursor.column, columns).zip(shifted(self.cursor.row, rows));
+        if let Some((column, row)) = next
+            && size.contains(Hex { column, row })
+        {
+            self.cursor = Hex { column, row };
+            self.hover = None;
+            self.camera.follow(self.cursor, self.map_area);
+        }
+    }
+
+    fn rest(&mut self, rest: Rest) {
+        let Selection::Unit(id) = self.selection else {
+            return;
+        };
+        if self.resting.get(&id) == Some(&rest) {
+            self.resting.remove(&id);
+        } else {
+            self.resting.insert(id, rest);
+        }
+    }
+
+    fn improve(&mut self) {
+        let Selection::Unit(worker) = self.selection else {
+            return;
+        };
+        let seen = &self.view.observation;
+        let mut plans = Improvement::ALL.map(|improvement| {
+            seen.preview_improvement(&self.view.book, worker, improvement)
+                .map(|_| improvement)
+        });
+        plans.sort_by_key(|plan| match plan {
+            Ok(_) => 0,
+            Err(Refusal::WrongTerrain(_)) => 2,
+            Err(_) => 1,
+        });
+        match &plans[0] {
+            &Ok(improvement) => self.send(Command::Play(Order::Improve {
+                worker,
+                improvement,
+            })),
+            Err(refusal) => self.say(wording::refusal(refusal)),
+        }
+    }
+
+    fn file(&mut self, path: Option<PathBuf>, command: impl FnOnce(PathBuf) -> Command) {
+        match path {
+            Some(path) => self.send(command(path)),
+            None => self.say(self.saves.problem().unwrap_or_default().to_owned()),
+        }
+    }
+
+    fn perform(&mut self, action: Action, ctx: &Context) {
+        let in_flight = self.pending == Some(Pending::Order);
+        if !self.deferred.is_empty() || in_flight && !action.only_looks() {
+            let action = self.as_seen(action);
+            self.deferred.push_back(action);
+        } else if let Some(busy) = self.busy_with()
+            && !action.only_looks()
+        {
+            self.say(busy);
+        } else {
+            self.carry_out(action, ctx);
+        }
+    }
+
+    fn as_seen(&self, action: Action) -> Action {
+        if let Action::Build(index) = action
+            && let Some(city) = self.selected_city()
+            && let Some((product, None)) = screens::city::options(&self.view, city).get(index)
+        {
+            return Action::Enqueue(product.id.to_owned());
+        }
+        action
+    }
+
+    fn resume(&mut self, ctx: &Context) {
+        while self.pending.is_none()
+            && let Some(action) = self.deferred.pop_front()
+        {
+            self.carry_out(action, ctx);
+            let hands_over = matches!(self.pending, Some(Pending::Turn | Pending::Load));
+            if hands_over && !self.deferred.is_empty() {
+                self.deferred.clear();
+                if let Some(busy) = self.busy_with() {
+                    self.say(busy);
+                }
+            }
+        }
+    }
+
+    fn set_queue(&mut self, change: impl FnOnce(&View, &CityView) -> Option<Vec<String>>) {
+        if let Some(city) = self.selected_city()
+            && let Some(queue) = change(&self.view, city)
+        {
+            let city = city.city;
+            self.send(Command::Play(Order::SetProduction { city, queue }));
+        }
+    }
+
+    fn change_queued(
+        &mut self,
+        index: usize,
+        id: &str,
+        change: impl FnOnce(&mut Vec<String>, usize),
+    ) {
+        let queue = self.selected_city().map(|city| &city.queue);
+        let is_there =
+            |index: &usize| queue.is_some_and(|queue| queue.get(*index) == Some(&id.into()));
+        let found = Some(index)
+            .filter(is_there)
+            .or_else(|| queue?.iter().position(|queued| queued == id));
+        let Some(index) = found else {
+            self.say(format!("{} is no longer queued here.", wording::title(id)));
+            return;
+        };
+        self.set_queue(|_, city| {
+            let mut queue = city.queue.clone();
+            change(&mut queue, index);
+            Some(queue)
+        });
+    }
+
+    fn research(&mut self, goal: String, after: bool) {
+        let current = &self.view.observation.research.queue;
+        let kept = current.iter().filter(|_| after).cloned();
+        let queue = kept.chain([goal]).collect();
+        self.send(Command::Play(Order::SetResearch { queue }));
+    }
+
+    fn open_screen(&mut self, screen: Screen) {
+        self.screen = screen;
+        if screen == Screen::Saves {
+            self.saves.refresh();
+        }
+    }
+
+    fn carry_out(&mut self, action: Action, ctx: &Context) {
+        match action {
+            Action::Research { goal, after } => self.research(goal, after),
+            Action::Enqueue(id) => {
+                self.set_queue(|view, city| Some(screens::city::queue_with(view, city, &id)));
+            }
+            Action::Unqueue(index, id) => self.change_queued(index, &id, |queue, index| {
+                queue.remove(index);
+            }),
+            Action::Hurry(index, id) => self.change_queued(index, &id, |queue, index| {
+                queue[..=index].rotate_right(1);
+            }),
+            Action::Press(hex) => self.press(hex),
+            Action::Step(columns, rows) => self.step(columns, rows),
+            Action::MoveTo(hex) => self.move_to(hex),
+            Action::Improve => self.improve(),
+            Action::Found => {
+                if let Selection::Unit(settler) = self.selection {
+                    self.send(Command::Play(Order::FoundCity { settler }));
+                }
+            }
+            Action::Rest(rest) => self.rest(rest),
+            Action::Work => {
+                if let Selection::City(city) = self.selection {
+                    let tile = self.cursor;
+                    self.send(Command::Play(Order::LockCitizen { city, tile }));
+                }
+            }
+            Action::Buy => {
+                if let Selection::City(city) = self.selection {
+                    let tile = self.cursor;
+                    self.send(Command::Play(Order::BuyTile { city, tile }));
+                }
+            }
+            Action::Build(index) => self.set_queue(|view, city| {
+                let options = screens::city::options(view, city);
+                let (product, refusal) = options.get(index)?;
+                let id = refusal.is_none().then_some(product.id)?;
+                Some(screens::city::queue_with(view, city, id))
+            }),
+            Action::Proceed => match self.next_decision() {
+                Some(place) => self.visit(place),
+                None => self.carry_out(Action::EndTurn, ctx),
+            },
+            Action::EndTurn => {
+                self.screen = Screen::Map;
+                self.send(Command::Play(Order::EndTurn));
+            }
+            Action::Visit(place) => self.visit(place),
+            Action::Show(screen) if self.screen == screen => self.open_screen(Screen::Map),
+            Action::Show(screen) => self.open_screen(screen),
+            Action::Close => {
+                if self.screen != Screen::Map {
+                    self.screen = Screen::Map;
+                } else {
+                    self.select(Selection::Nothing);
+                }
+            }
+            Action::Save(path) => self.file(Some(path), Command::Save),
+            Action::Load(path) => self.file(Some(path), Command::Load),
+            Action::QuickSave => self.file(self.saves.quick(), Command::Save),
+            Action::QuickLoad => self.file(self.saves.quick(), Command::Load),
+            Action::Explain(resource) => {
+                self.explained = (self.explained != Some(resource)).then_some(resource);
+            }
+            Action::ToggleYields => self.show_yields = !self.show_yields,
+            Action::ToggleFullscreen => {
+                let full = ctx.input(|input| input.viewport().fullscreen == Some(true));
+                ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!full));
+            }
+            Action::Center => self.camera.look_at(self.cursor),
+            Action::Pan(points) => self.camera.pan(points, self.view.observation.map.size),
+            Action::Zoom(factor) => {
+                self.camera.zoom(
+                    factor,
+                    self.projection().center_of(self.cursor),
+                    self.map_area,
+                );
+            }
+        }
+    }
+
+    fn keyboard(&mut self, ctx: &Context) {
+        if ctx.text_edit_focused() {
+            return;
+        }
+        let presses = ctx.input(|input| {
+            let presses = input.events.iter().filter_map(|event| match event {
+                Input::Key {
+                    key,
+                    pressed: true,
+                    repeat,
+                    modifiers,
+                    ..
+                } => Some((*key, *modifiers, *repeat)),
+                _ => None,
+            });
+            presses.collect::<Vec<_>>()
+        });
+        for (key, modifiers, repeat) in presses {
+            if let Some(action) = self.shortcut(key, modifiers, repeat) {
+                self.perform(action, ctx);
+            }
+        }
+    }
+
+    fn shortcut(&self, key: Key, modifiers: Modifiers, repeat: bool) -> Option<Action> {
+        if modifiers.ctrl || modifiers.alt || modifiers.command {
+            return None;
+        }
+        if self.screen == Screen::Map && !self.had_focus {
+            let arrow = match key {
+                Key::ArrowLeft => Some((-1, 0)),
+                Key::ArrowRight => Some((1, 0)),
+                Key::ArrowUp => Some((0, -1)),
+                Key::ArrowDown => Some((0, 1)),
+                _ => None,
+            };
+            if let Some((columns, rows)) = arrow {
+                return Some(if modifiers.shift {
+                    Action::Pan(vec2(columns as f32, rows as f32) * -PAN_STEP)
+                } else {
+                    Action::Step(columns, rows)
+                });
+            }
+        }
+        match key {
+            Key::Plus | Key::Equals => return Some(Action::Zoom(ZOOM_STEP)),
+            Key::Minus => return Some(Action::Zoom(1.0 / ZOOM_STEP)),
+            _ if repeat => return None,
+            Key::Enter if !self.had_focus => {
+                return Some(if modifiers.shift {
+                    Action::EndTurn
+                } else {
+                    Action::Proceed
+                });
+            }
+            Key::Escape if !self.had_focus => return Some(Action::Close),
+            Key::F1 => return Some(Action::Show(Screen::Guide)),
+            Key::F5 => return Some(Action::QuickSave),
+            Key::F9 => return Some(Action::QuickLoad),
+            Key::F10 => return Some(Action::Show(Screen::Saves)),
+            Key::F11 => return Some(Action::ToggleFullscreen),
+            Key::T => return Some(Action::Show(Screen::Research)),
+            Key::Y => return Some(Action::ToggleYields),
+            _ => {}
+        }
+        if self.screen != Screen::Map {
+            return None;
+        }
+        let option = [
+            Key::Num1,
+            Key::Num2,
+            Key::Num3,
+            Key::Num4,
+            Key::Num5,
+            Key::Num6,
+            Key::Num7,
+            Key::Num8,
+            Key::Num9,
+        ]
+        .iter()
+        .position(|&number| number == key);
+        match key {
+            Key::Space if !self.had_focus => Some(Action::Press(self.cursor)),
+            Key::C => Some(Action::Center),
+            Key::M => Some(Action::MoveTo(self.cursor)),
+            Key::F => Some(Action::Found),
+            Key::I => Some(Action::Improve),
+            Key::S => Some(Action::Rest(Rest::ThisTurn)),
+            Key::Z => Some(Action::Rest(Rest::UntilWoken)),
+            Key::W => Some(Action::Work),
+            Key::B => Some(Action::Buy),
+            _ => option.map(Action::Build),
+        }
+    }
+
+    fn map(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
+        let area = ui.available_rect_before_wrap();
+        self.map_area = area;
+        let response = ui.allocate_rect(area, Sense::CLICK | Sense::DRAG);
+        response.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, "Map"));
+        self.pointer(ui, &response, actions);
+        let unit = self.selected_unit();
+        let scene = Scene {
+            view: &self.view,
+            cursor: self.cursor,
+            hover: self.hover,
+            unit,
+            journeys: self.journeys.as_ref(),
+            city: self.selected_city(),
+            resting: &self.resting,
+            show_yields: self.show_yields,
+        };
+        atlas::paint(&ui.painter_at(area), self.projection(), &scene);
+        screens::alerts(self, ui, area, actions);
+    }
+
+    fn drag(&mut self, ui: &Ui, response: &Response) {
+        let (pressed, now) =
+            ui.input(|input| (input.pointer.press_origin(), input.pointer.latest_pos()));
+        if response.drag_started() {
+            self.dragged_from = pressed;
+        }
+        if let (Some(from), Some(to)) = (self.dragged_from, now) {
+            let size = self.view.observation.map.size;
+            self.camera.pan(to - from, size);
+            self.dragged_from = response.dragged().then_some(to);
+        }
+    }
+
+    fn pointer(&mut self, ui: &Ui, response: &Response, actions: &mut Vec<Action>) {
+        let size = self.view.observation.map.size;
+        self.drag(ui, response);
+        if let Some(at) = response.hover_pos() {
+            let area = self.map_area;
+            let wheel = ui.input(|input| {
+                let deltas = input.events.iter().filter_map(|event| match event {
+                    Input::MouseWheel {
+                        unit,
+                        delta,
+                        modifiers,
+                        ..
+                    } if !modifiers.ctrl => Some((*unit, *delta)),
+                    _ => None,
+                });
+                deltas.collect::<Vec<_>>()
+            });
+            for (unit, delta) in wheel {
+                match unit {
+                    MouseWheelUnit::Point => self.camera.pan(delta, size),
+                    MouseWheelUnit::Line | MouseWheelUnit::Page => {
+                        self.camera.zoom(ZOOM_STEP.powf(delta.y), at, area);
+                    }
+                }
+            }
+            let pinch = ui.input(egui::InputState::zoom_delta);
+            if pinch != 1.0 {
+                self.camera.zoom(pinch, at, area);
+            }
+        }
+        let projection = self.projection();
+        let under = |at| projection.hex_at(at, size);
+        if ui.input(|input| input.pointer.is_moving()) || response.hover_pos().is_none() {
+            self.hover = response.hover_pos().and_then(under);
+        }
+        let Some(hex) = response.interact_pointer_pos().and_then(under) else {
+            return;
+        };
+        if response.clicked_by(PointerButton::Primary) {
+            actions.push(Action::Press(hex));
+        } else if response.clicked_by(PointerButton::Secondary) {
+            actions.push(Action::MoveTo(hex));
+        }
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.receive();
+        let ctx = ui.ctx().clone();
+        self.resume(&ctx);
+        if self.pending.is_some() {
+            ctx.request_repaint_after(REPLY_CHECK);
+        }
+        self.keyboard(&ctx);
+        let mut actions = Vec::new();
+        screens::top_bar(self, ui, &mut actions);
+        screens::side_panel(self, ui, &mut actions);
+        CentralPanel::no_frame().show(ui, |ui| match self.screen {
+            Screen::Map => self.map(ui, &mut actions),
+            Screen::Research => screens::research::tree(self, ui, &mut actions),
+            Screen::Saves => screens::saves::show(self, ui, &mut actions),
+            Screen::Guide => screens::guide::show(ui),
+        });
+        self.notice_drawn = true;
+        if !actions.is_empty() {
+            ctx.request_repaint();
+        }
+        for action in actions {
+            self.perform(action, &ctx);
+        }
+        self.had_focus = ctx.memory(|memory| memory.focused().is_some());
+    }
+}

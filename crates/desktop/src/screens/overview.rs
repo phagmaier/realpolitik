@@ -1,0 +1,96 @@
+use eframe::egui::Ui;
+use sim::Hex;
+
+use super::parts;
+use crate::app::{Action, App};
+use crate::atlas::yield_groups;
+use crate::decisions::Place;
+use crate::{symbols, theme, wording};
+
+pub(super) fn show(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
+    let observation = &app.view.observation;
+    ui.label(theme::heading("Your empire"));
+    for city in &observation.cities {
+        let work = match city.queue.first() {
+            Some(id) => wording::title(id),
+            None => "nothing queued".into(),
+        };
+        let label = format!(
+            "{}, {}: {work}",
+            wording::city(city.city),
+            wording::citizens(city.population)
+        );
+        if parts::command(ui, true, &label, "").clicked() {
+            actions.push(Action::Visit(Place::City(city.city)));
+        }
+    }
+    for unit in &observation.map.units {
+        let label = format!(
+            "{}: {} of {} moves",
+            wording::unit(unit.kind),
+            unit.movement,
+            unit.kind.allowance()
+        );
+        if parts::command(ui, true, &label, "").clicked() {
+            actions.push(Action::Visit(Place::Unit(unit.id)));
+        }
+    }
+    ui.separator();
+    hex(app, ui);
+}
+
+pub(super) fn hex(app: &App, ui: &mut Ui) {
+    let at = app.target();
+    let observation = &app.view.observation;
+    let map = &observation.map;
+    let Some(seen) = map.tiles.get(&at) else {
+        ui.label(theme::strong("Unexplored"));
+        ui.label(theme::quiet(position(at)));
+        return;
+    };
+    let mut name = wording::terrain(seen.tile.terrain).to_owned();
+    if let Some(improvement) = seen.tile.improvement {
+        name = format!("{name} with a {}", improvement.id());
+    }
+    ui.label(theme::strong(name));
+    ui.label(theme::quiet(position(at)));
+    ui.horizontal(|ui| {
+        for (resource, count) in yield_groups(seen.tile.yields) {
+            parts::icon(ui, symbols::of_resource(resource), 7.0, theme::INK);
+            ui.label(format!("{count} {}", wording::resource(resource)));
+        }
+    });
+    match seen.tile.terrain.land_cost() {
+        Some(1) => ui.label("1 move to enter"),
+        Some(cost) => ui.label(format!("{cost} moves to enter")),
+        None => ui.label("Land units cannot enter"),
+    };
+    let owner = observation
+        .cities
+        .iter()
+        .find(|city| city.territory.contains(&at))
+        .map(|city| format!("Belongs to {}", wording::city(city.city)))
+        .or(seen
+            .foreign_owner
+            .map(|owner| format!("Belongs to {}", wording::empire(owner))));
+    if let Some(owner) = owner {
+        ui.label(owner);
+    }
+    for unit in map.contacts.iter().filter(|unit| unit.at == at) {
+        ui.label(format!(
+            "{} of {}",
+            wording::unit(unit.kind),
+            wording::empire(unit.owner)
+        ));
+    }
+    if !map.visible.contains(&at) {
+        ui.label(theme::quiet(format!(
+            "Out of sight. Last seen in round {}.",
+            seen.last_seen
+        )));
+    }
+}
+
+fn position(at: Hex) -> String {
+    wording::capitalized(&at.to_string())
+}

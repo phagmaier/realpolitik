@@ -1,0 +1,111 @@
+use eframe::egui::{Frame, Grid, Margin, ScrollArea, Ui};
+use sim::{Improvement, Resource, Terrain, UnitKind};
+
+use super::parts;
+use crate::symbols::{self, Symbol};
+use crate::{theme, wording};
+
+const CONTROLS: [(&str, &str, &str); 17] = [
+    ("Next decision, then end the turn", "Blue button", "Enter"),
+    ("End the turn anyway", "End turn anyway", "Shift+Enter"),
+    ("Select what is on a hex", "Click", "Arrows, then Space"),
+    ("Move the selected unit", "Right-click", "Arrows, then M"),
+    ("Found a city", "Button", "F"),
+    ("Build an improvement", "Button", "I"),
+    ("Skip a unit, or let it sleep", "Buttons", "S or Z"),
+    ("Add to a city's queue", "Buttons", "1 to 9"),
+    ("Work or buy the marked hex", "Buttons", "W or B"),
+    ("Technology tree", "Research button", "T"),
+    ("Show yields", "Yields", "Y"),
+    ("Pan the map", "Drag or two fingers", "Shift+arrows"),
+    ("Zoom the map", "Wheel or pinch", "+ or −"),
+    ("Center on the cursor", "", "C"),
+    ("Save quickly, load quickly", "Games", "F5, F9"),
+    ("Full screen", "", "F11"),
+    ("Larger or smaller interface", "", "Ctrl with + or −"),
+];
+
+pub(crate) fn show(ui: &mut Ui) {
+    let frame = Frame::new()
+        .fill(theme::SHADED_PAPER)
+        .inner_margin(Margin::same(14));
+    frame.show(ui, |ui| {
+        ui.set_min_size(ui.available_size());
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            ui.label(theme::heading("Controls"));
+            ui.label(theme::quiet("Tab moves through buttons. Escape goes back."));
+            Grid::new("controls")
+                .num_columns(3)
+                .spacing([28.0, 3.0])
+                .min_row_height(19.0)
+                .show(ui, |ui| {
+                    for (what, pointer, keys) in CONTROLS {
+                        ui.label(what);
+                        ui.label(pointer);
+                        ui.label(theme::strong(keys));
+                        ui.end_row();
+                    }
+                });
+            ui.add_space(10.0);
+            ui.label(theme::heading("Map symbols"));
+            legend(ui);
+            ui.add_space(4.0);
+            ui.label("A solid blue line is your border. A dashed red line is a rival's.");
+            ui.label("Round marks are your units, filled while they can still act. Red diamonds are rivals.");
+            ui.label("A dotted route or outline crosses land out of sight, where a unit may have to stop early.");
+            ui.label("Hatched land is out of sight, drawn as you last saw it. Blank land is unexplored.");
+        });
+    });
+}
+
+fn legend(ui: &mut Ui) {
+    let terrain = [
+        Terrain::Plain,
+        Terrain::Hill,
+        Terrain::Woodland,
+        Terrain::Mountain,
+        Terrain::Coast,
+    ];
+    let units = [
+        UnitKind::Scout,
+        UnitKind::Warrior,
+        UnitKind::Settler,
+        UnitKind::Worker,
+    ];
+    let yields = [
+        Resource::Food,
+        Resource::Production,
+        Resource::Gold,
+        Resource::Science,
+        Resource::Culture,
+    ];
+    entries(
+        ui,
+        terrain.map(|kind| (symbols::of_terrain(kind), wording::terrain(kind).into())),
+    );
+    entries(
+        ui,
+        units.map(|kind| (symbols::of_unit(kind), wording::unit(kind).into())),
+    );
+    entries(
+        ui,
+        yields.map(|kind| {
+            let name = wording::capitalized(wording::resource(kind));
+            (symbols::of_resource(kind), name)
+        }),
+    );
+    entries(
+        ui,
+        Improvement::ALL.map(|kind| (symbols::of_improvement(kind), wording::title(kind.id()))),
+    );
+}
+
+fn entries<const N: usize>(ui: &mut Ui, entries: [(Symbol, String); N]) {
+    ui.horizontal(|ui| {
+        for (symbol, name) in entries {
+            parts::icon(ui, symbol, 10.0, theme::INK);
+            ui.label(name);
+            ui.add_space(10.0);
+        }
+    });
+}

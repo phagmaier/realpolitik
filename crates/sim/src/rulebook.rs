@@ -4,7 +4,7 @@ use std::num::NonZeroU32;
 use serde::Serialize;
 
 use crate::city::assign_citizens;
-use crate::content::{Kind, Resource, Source};
+use crate::content::{Effect, Kind, Resource, Source};
 use crate::research::Discoveries;
 use crate::{
     Amount, CityId, CityView, Content, Effects, Hex, Improvement, Ledger, Quantity, Refusal,
@@ -71,13 +71,16 @@ impl Rulebook {
         queue: &[String],
         city: CityId,
         population: u32,
+        already_queued: &[String],
         effects: &Effects,
     ) -> Result<(), Refusal> {
+        let copies = |queue: &[String], item| queue.iter().filter(|&other| other == item).count();
         for (index, item) in queue.iter().enumerate() {
             let product = self
                 .product(item)
                 .ok_or_else(|| Refusal::NoSuchBuilding(item.clone()))?;
-            if !Self::can_train(population, product.kind) {
+            let added = copies(&queue[..=index], item) > copies(already_queued, item);
+            if added && !Self::can_train(population, product.kind) {
                 return Err(Refusal::TooSmall);
             }
             effects.require_unlock(&self.content, item)?;
@@ -99,15 +102,46 @@ impl Rulebook {
         city: &'a CityView,
         effects: &'a Effects,
     ) -> impl Iterator<Item = Product<'a>> {
+        self.offers(city, effects)
+            .filter(|(_, refusal)| refusal.is_none())
+            .map(|(product, _)| product)
+    }
+
+    pub fn offers<'a>(
+        &'a self,
+        city: &'a CityView,
+        effects: &'a Effects,
+    ) -> impl Iterator<Item = (Product<'a>, Option<Refusal>)> {
+        self.content.entries.keys().filter_map(|id| {
+            let product = self.product(id)?;
+            let queue = std::slice::from_ref(id);
+            let refusal = self
+                .check_queue(queue, city.city, city.population, &[], effects)
+                .err();
+            Some((product, refusal))
+        })
+    }
+
+    pub fn turns_to_finish(&self, city: &CityView, id: &str) -> Option<i128> {
+        let product = self.product(id)?;
+        if !Self::can_train(city.population, product.kind) {
+            return None;
+        }
+        let paid = city.progress.get(id).copied().unwrap_or_default() + city.production_overflow;
+        paid.settlements_to(product.cost?, city.output.production)
+    }
+
+    pub fn effects(&self, id: &str) -> &[Effect] {
         self.content
             .entries
-            .keys()
-            .filter(|id| {
-                let queue = std::slice::from_ref(*id);
-                self.check_queue(queue, city.city, city.population, effects)
-                    .is_ok()
-            })
-            .filter_map(|id| self.product(id))
+            .get(id)
+            .map_or(&[], |entry| &entry.effects)
+    }
+
+    pub fn prerequisites(&self, technology: &str) -> &[String] {
+        self.content
+            .technology(technology)
+            .map_or(&[], |tech| &tech.prerequisites)
     }
 
     pub fn technologies(&self) -> impl Iterator<Item = &str> {
@@ -176,10 +210,10 @@ impl Rulebook {
         let Source::Improvement { terrain, rounds } = &entry.source else {
             return Err(Refusal::UnavailableImprovement);
         };
-        effects.require_unlock(&self.content, id)?;
         if tile.terrain != *terrain {
             return Err(Refusal::WrongTerrain(tile.at));
         }
+        effects.require_unlock(&self.content, id)?;
         for effect in &entry.effects {
             let (Kind::Yield(resource), Amount::Flat(n)) = (&effect.kind, effect.amount) else {
                 unreachable!("validated improvement")

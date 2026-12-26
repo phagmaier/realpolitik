@@ -1,0 +1,112 @@
+use eframe::egui::Ui;
+use sim::{Improvement, Refusal, Unit, UnitKind};
+
+use super::{overview, parts};
+use crate::app::{Action, App};
+use crate::decisions::Rest;
+use crate::{symbols, theme, wording};
+
+pub(super) fn show(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
+    let Some(unit) = app.selected_unit() else {
+        return;
+    };
+    ui.horizontal(|ui| {
+        parts::icon(ui, symbols::of_unit(unit.kind), 11.0, theme::OWN);
+        ui.label(theme::heading(wording::unit(unit.kind)));
+    });
+    let projects = &app.view.observation.projects;
+    if let Some(project) = projects.iter().find(|project| project.worker == unit.id) {
+        let work = project.tile.improvement.map_or("project", Improvement::id);
+        let left = wording::turns(project.remaining);
+        ui.label(format!("Building a {work}: {left} left"));
+    } else {
+        ui.label(format!(
+            "{} of {} moves left",
+            unit.movement,
+            unit.kind.allowance()
+        ));
+    }
+    match unit.kind {
+        UnitKind::Settler => found(app, ui, unit, actions),
+        UnitKind::Worker => improve(app, ui, unit, actions),
+        UnitKind::Scout | UnitKind::Warrior => {}
+    }
+    let rest = app.resting.get(&unit.id);
+    for (kind, start, stop, key) in [
+        (Rest::ThisTurn, "Skip this turn", "Stop skipping", "S"),
+        (Rest::UntilWoken, "Sleep", "Wake", "Z"),
+    ] {
+        let label = if rest == Some(&kind) { stop } else { start };
+        if parts::command(ui, app.accepts_orders(), label, key).clicked() {
+            actions.push(Action::Rest(kind));
+        }
+    }
+    ui.label(theme::quiet(
+        "Right-click a hex to move there, or put the cursor on it and press M.",
+    ));
+    ui.separator();
+    journey(app, ui, unit);
+    overview::hex(app, ui);
+}
+
+fn journey(app: &App, ui: &mut Ui, unit: &Unit) {
+    let to = app.target();
+    let Some(journeys) = app.journeys.as_ref().filter(|_| to != unit.at) else {
+        return;
+    };
+    match journeys.turns(to) {
+        Some(0) => ui.label("Reached this turn."),
+        Some(1) => ui.label("Reached in 1 more turn."),
+        Some(turns) => ui.label(format!("Reached in {turns} more turns.")),
+        None => ui.label("No known way leads there."),
+    };
+    if journeys.is_uncertain(to) {
+        ui.label(theme::warning("The way is partly out of sight."));
+    }
+}
+
+fn found(app: &App, ui: &mut Ui, unit: &Unit, actions: &mut Vec<Action>) {
+    let map = &app.view.observation.map;
+    let refusal = map
+        .blocked_sites
+        .contains(&unit.at)
+        .then_some(Refusal::TooClose);
+    let allowed = refusal.is_none() && app.accepts_orders();
+    if parts::command(ui, allowed, "Found a city", "F").clicked() {
+        actions.push(Action::Found);
+    }
+    if let Some(refusal) = refusal {
+        ui.label(theme::quiet(wording::refusal(&refusal)));
+    }
+}
+
+fn improve(app: &App, ui: &mut Ui, unit: &Unit, actions: &mut Vec<Action>) {
+    if unit.movement == 0 {
+        return;
+    }
+    let observation = &app.view.observation;
+    for improvement in Improvement::ALL {
+        match observation.preview_improvement(&app.view.book, unit.id, improvement) {
+            Ok(project) => {
+                let time = wording::turns(project.remaining);
+                let label = format!("Build a {} in {time}", improvement.id());
+                if parts::command(ui, app.accepts_orders(), &label, "I").clicked() {
+                    actions.push(Action::Improve);
+                }
+                for effect in app.view.book.effects(improvement.id()) {
+                    ui.label(theme::quiet(wording::effect(effect, false)));
+                }
+            }
+            Err(refusal) => {
+                let name = wording::title(improvement.id());
+                let reason = match refusal {
+                    Refusal::WrongTerrain(_) => "Wrong terrain.".into(),
+                    Refusal::NotWorkable(_) => "Your land outside a city center only.".into(),
+                    Refusal::AlreadyImproved(_) => "This hex is already improved.".into(),
+                    other => wording::refusal(&other),
+                };
+                ui.label(theme::quiet(format!("{name}: {reason}")));
+            }
+        }
+    }
+}

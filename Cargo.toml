@@ -14,9 +14,14 @@ publish = false
 rivals = { path = "crates/rivals" }
 session = { path = "crates/session" }
 sim = { path = "crates/sim" }
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "wayland", "x11"] }
+egui_kittest = { version = "0.38.1", features = ["eframe"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 serde_path_to_error = "0.1.20"
+wayland-client = "0.31.15"
+wayland-protocols-misc = { version = "0.3.12", features = ["client"] }
+wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 
 [profile.dev]
 opt-level = 1

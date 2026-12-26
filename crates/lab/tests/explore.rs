@@ -351,3 +351,46 @@ fn illegal_starts_and_rivers_name_the_bad_field_before_play() {
         run_text("coastal-start", &scenario.to_string()),
     );
 }
+
+#[test]
+fn a_foreign_city_shows_only_once_seen_and_stays_on_the_map_afterwards() {
+    let mut scenario = open_row(Vec::new());
+    scenario["world"]["map"]["columns"] = json!(12);
+    scenario["world"]["map"]["tiles"] = json!([]);
+    scenario["world"]["settler"]["at"] = hex(0, 0);
+    scenario["world"]["rivals"] = json!([{"actor":2}]);
+    scenario["world"]["units"] = json!([
+        {"id":2,"owner":1,"kind":"scout","at":hex(5,0)},
+        {"id":1,"owner":2,"kind":"settler","at":hex(9,0)}
+    ]);
+    let end = json!({"order":"end_turn"});
+    let found = json!({"order":{"found_city":{"settler":1}}});
+    let back = json!({"order":{"move":{"unit":2,"path":[hex(6,0),hex(5,0),hex(4,0)]}}});
+    scenario["steps"] = json!([
+        end,
+        found,
+        end,
+        march(2, &[6]),
+        "observe",
+        march(2, &[7]),
+        "observe",
+        end,
+        end,
+        back,
+        "observe"
+    ]);
+    let run = results("foreign-city", &scenario);
+    let centers = |step: usize| -> Vec<Value> {
+        let tiles = map(&run[step])["tiles"].as_array().unwrap().iter();
+        tiles
+            .filter(|seen| seen["foreign_city"] == true)
+            .map(|seen| seen["tile"]["at"].clone())
+            .collect()
+    };
+    assert_eq!(map(&run[4])["borders"], json!([[hex(8, 0), 2]]));
+    assert_eq!(centers(4), Vec::<Value>::new());
+    assert_eq!(centers(6), [hex(9, 0)]);
+    let visible = map(&run[10])["visible"].as_array().unwrap();
+    assert!(!visible.contains(&hex(9, 0)));
+    assert_eq!(centers(10), [hex(9, 0)]);
+}

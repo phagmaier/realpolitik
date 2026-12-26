@@ -13,7 +13,7 @@ mod world;
 
 pub use city::{CITY_SPACING, CityId, CityReport, CityView, FOOD_PER_CITIZEN, WORK_RADIUS};
 pub use civilian::{Delivery, Project};
-pub use content::{Amount, Content, Era, Resource};
+pub use content::{Amount, Condition, Content, Count, Effect, Era, Granted, Kind, Resource};
 pub use definition::{
     BuildingDefinition, Improvement, InvalidDefinition, MapDefinition, RivalDefinition, Settler,
     Terrain, TileDefinition, UnitId, WorldDefinition, Yields,

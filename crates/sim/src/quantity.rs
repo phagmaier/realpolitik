@@ -16,6 +16,16 @@ impl Quantity {
     pub fn hundredths(self) -> i128 {
         self.0
     }
+
+    pub(crate) fn settlements_to(self, goal: Self, rate: Self) -> Option<i128> {
+        if self + rate >= goal {
+            Some(1)
+        } else if rate <= Self::ZERO {
+            None
+        } else {
+            Some((goal.0 - self.0 + rate.0 - 1) / rate.0)
+        }
+    }
 }
 
 impl Add for Quantity {
