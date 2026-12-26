@@ -16,7 +16,8 @@ use sim::{
     ActorId, CityId, Event as Outcome, Hex, Improvement, Observation, Order, Unit, UnitId,
     UnitKind, WorldDefinition,
 };
-use table::{Gesture, Hands, Table, fresh_folder, plan_turn, title};
+use table::{Hands, Table, fresh_folder, plan_turn, title};
+use window::Gesture;
 
 const RULES: &str = include_str!("../../../../content/rules.json");
 const OPENING: &str = include_str!("../../../../scenarios/rival.json");

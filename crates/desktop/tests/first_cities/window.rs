@@ -20,8 +20,6 @@ use wayland_protocols_wlr::virtual_pointer::v1::client::{
     zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1,
 };
 
-use crate::table::Gesture;
-
 pub const PIXELS_PER_POINT: f32 = 2.0;
 const SCREEN: (u32, u32) = (1128, 752);
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -40,6 +38,13 @@ const SWAY: &str = "xwayland disable
 output HEADLESS-1 mode 2256x1504@60Hz scale 2 bg #000000 solid_color
 default_border none
 ";
+
+#[derive(Clone, Copy, Debug)]
+pub enum Gesture {
+    Point(Pos2),
+    Button(PointerButton, bool),
+    Key(Modifiers, Key),
+}
 
 pub struct Stage {
     sway: Child,
@@ -115,13 +120,24 @@ impl Stage {
     }
 
     pub fn launch(&mut self) {
-        let game = self.command(env!("CARGO_BIN_EXE_desktop")).spawn();
-        self.game = Some(game.unwrap());
+        self.launch_with(|_| {});
+    }
+
+    pub fn launch_with(&mut self, prepare: impl FnOnce(&mut Command)) {
+        let mut game = self.command(env!("CARGO_BIN_EXE_desktop"));
+        prepare(&mut game);
+        self.game = Some(game.spawn().unwrap());
+    }
+
+    pub fn game_facts(&self) -> PathBuf {
+        let id = self.game.as_ref().unwrap().id();
+        PathBuf::from(format!("/proc/{id}"))
     }
 
     pub fn game_uses_the_graphics_device(&self) -> bool {
-        let id = self.game.as_ref().unwrap().id();
-        let files = fs::read_dir(format!("/proc/{id}/fd")).unwrap().flatten();
+        let files = fs::read_dir(self.game_facts().join("fd"))
+            .unwrap()
+            .flatten();
         let mut targets = files.filter_map(|file| fs::read_link(file.path()).ok());
         targets.any(|target| target.starts_with("/dev/dri"))
     }
@@ -296,6 +312,15 @@ impl VirtualHands {
     }
 
     pub fn perform(&mut self, gesture: Gesture) {
+        self.send(gesture);
+        sleep(match gesture {
+            Gesture::Key(_, Key::Tab | Key::Enter | Key::Escape) => FOCUS_PAUSE,
+            Gesture::Key(..) => KEY_PAUSE,
+            _ => POINTER_PAUSE,
+        });
+    }
+
+    pub fn send(&mut self, gesture: Gesture) {
         self.gestures += 1;
         let time = self.start.elapsed().as_millis() as u32;
         match gesture {
@@ -323,11 +348,6 @@ impl VirtualHands {
             Gesture::Key(modifiers, key) => self.press(time, modifiers, key),
         }
         self.queue.roundtrip(&mut Silent).unwrap();
-        sleep(match gesture {
-            Gesture::Key(_, Key::Tab | Key::Enter | Key::Escape) => FOCUS_PAUSE,
-            Gesture::Key(..) => KEY_PAUSE,
-            _ => POINTER_PAUSE,
-        });
     }
 
     fn press(&self, time: u32, modifiers: Modifiers, key: Key) {
@@ -364,6 +384,7 @@ fn key_code(key: Key) -> u32 {
         Key::Num7 => 8,
         Key::Num8 => 9,
         Key::Num9 => 10,
+        Key::Minus => 12,
         Key::Tab => 15,
         Key::W => 17,
         Key::T => 20,

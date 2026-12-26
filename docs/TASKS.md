@@ -4,9 +4,11 @@
 
 ## Pickup
 
-- **Next: RP-016.**
-- **Last done: RP-015** on 2026-12-25. `cargo test -p desktop --test first_cities` (35) plays 60 rounds by pointer and by keyboard against the headless game. It also covers input during rival turns, saves and loads, autosaves kept apart, estimates checked against outcomes and layout at both sizes. In a real full-screen window, 60 rounds left every autosave identical, 114 clicks near hex edges picked the right hex and every text on seven screens was readable; see the [evidence](evidence/rp-015.md). `lab`, `session` and `sim` (76), Clippy and formatting passed. An independent review found one critical, three major and five minor defects, all fixed; a second review of those fixes found two major and four minor ones, also fixed and each covered by a test. Changes to `content/`, `crates/`, the opening scenario, the fonts or the locked shell invalidate this evidence.
+- **Next: RP-017.**
+- **Last done: RP-016** on 2026-12-25. On a synthetic full-size round 250, 20 turn waits took 2.7 s at the median and 3.1 s at p95 against a target of 5 s, with only the economy and exploration in place. Panning stayed at 60 frames a second and the game peaked at 196 MiB. City-states and roads were stand-ins inside the test. Rival path searches cost the most and nothing is cached yet; see the [evidence](evidence/rp-016.md). `cargo test -p lab --test scale` (3), `desktop` (35, and the 3 in a real window), Clippy and formatting passed. No game code changed. Changes to `crates/sim`, `crates/rivals`, `crates/session`, the map drawing or the synthetic world invalidate the timings.
+- **Still valid from RP-015:** the [real-window evidence](evidence/rp-015.md) for 60 rounds by pointer and keyboard, hex picking and readable text. Changes to `content/`, `crates/*/src`, the opening scenario, the fonts or the locked shell invalidate it.
 - **Owner build 1 is ready.** Run `nix develop -c cargo run --release -p desktop`. Question: is the turn rhythm pleasant, and can you read the map at a glance? The window has not been seen on the laptop's own panel or under Hyprland yet. Record the answers here as tasks before M2 starts.
+- **Known limit from RP-016:** zoomed all the way out with yields shown, the figures of neighboring hexes [run into each other](evidence/rp-016.md#limits). Settle it with the owner's answer on reading the map at a glance.
 - **Known limit from RP-014:** a wider probe of seeds 200 to 299 passed the same checks except seed 206. There the other seat held 20 cities, and the rival stopped at two: its settler spent rounds 77 to 99 walking to better sites that proved taken, and never tried the one poor hill still open. Judge this with the rival's later strategy work, not by tuning to one seed.
 - **Added for RP-014:** a [conversion process](rules/settlement.md#production), because cities run out of M1 buildings well before round 100.
 - **Saves are now format 3** because observations remember foreign city centers; older saves are refused.
@@ -37,18 +39,15 @@ Each system lands complete in its milestone. That means rivals use it, ledgers e
 
 Prove the whole path once, small: content data → rules → rival → save → window. A fresh session should finish each task.
 
-- [ ] **RP-016 — Measure a full-size world early.** [Performance](SPEC.md#hardware-and-performance).
-  - Build a synthetic 80 × 52 late-game world: eight empires with 12 cities each, 16 city-states, 400 units, 200 effect sources per empire and dense roads.
-  - Check `cargo test -p lab --test scale` compares any cached result with the naive evaluator. Record release-mode time for settlement, visibility, connections, rival decisions, frame time and memory on the [reference laptop](SPEC.md#hardware-and-performance). Name the dominant cost and decide what to cache. This is an early warning, not the release gate.
-
-- [ ] **RP-017 — Review M1 and expand M2.** Depends on RP-016. Review the recorded range against [A2, A4 and A7](SPEC.md#acceptance).
+- [ ] **RP-017 — Review M1 and expand M2.** Review the recorded range against [A2, A4 and A7](SPEC.md#acceptance).
   - Look for hidden information reaching rivals or refusals, double payment, unguarded changes, saved derived state and content logic outside the effects system. Also settle one known edge: `replace` in `crates/session/src/save.rs` reports a failed save when only the last folder sync fails, although the new file is already in place. Fix defects or record the blocker. Record the end revision, then write M2's tasks.
 
 ## M2 — Early empire (outline)
 
 Goal: the first 100 rounds feel like the opening of Vox Populi. Spec: [setup](SPEC.md#how-a-campaign-runs), [happiness](SPEC.md#happiness), [policies](SPEC.md#policies-and-ideology), [resources](SPEC.md#resources-and-trade).
 
-- Connections: the [`closed-pass` fixture](rules/passage.md#fixture-closed-pass), step by step in the lab and then on the map, with roads derived into links, isolation and the shared resource pool.
+- Faster rival turns before more content, in the [measured order](evidence/rp-016.md#what-to-cache): cheaper path searches, unused work, then fingerprints. Decisions and saves stay identical, and the scale measurement shows the gain.
+- Connections: the [`closed-pass` fixture](rules/passage.md#fixture-closed-pass), step by step in the lab and then on the map, with roads derived into links, isolation and the shared resource pool. Derive links only when a road, city, junction or border changes.
 - World generation at full size: continents, rivers, features, resources, natural wonders, ruins and validated starts for eight empires and 16 city-states. Test 200 seeds with bounded retries.
 - Happiness with world medians, local causes, golden ages, celebrations and gold investment.
 - The complete technology graph as a design document first: 80 entries, eight eras, prerequisites and what each unlocks. Then ancient and classical content.
@@ -68,6 +67,7 @@ Goal: a rival that moves armies competently on one-unit-per-hex terrain. This is
 - **Tactical rival:** a suite of at least 25 small battle positions with acceptable and unacceptable outcomes, such as focusing fire, protecting ranged units, not feeding units into a pass one by one, taking a weakly held city and leaving a hopeless siege. The suite grows with every defect found.
 - **Operational rival:** muster, escort, reinforce and withdraw. Rival-against-rival wars across 50 seeds end in captures and peace, not permanent stalemate.
 - Content: the medieval technologies; ancient to medieval units, about 25 types and 30 promotions.
+- Repeat the [scale measurement](evidence/rp-016.md) with real wars. The turn wait must still be inside its target before M4 adds more systems.
 - **Owner build 3.** Question: did a rival's army ever surprise you, or ever look foolish?
 
 ## M4 — Neighbors (outline)

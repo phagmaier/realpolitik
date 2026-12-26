@@ -301,7 +301,7 @@ Save locally at human decision boundaries, including after any order. Autosave a
 
 ## Hardware and performance
 
-Targets to demonstrate, **not measured results**. The owner's laptop is the reference machine.
+Targets to demonstrate, **not measured results**. An [early synthetic world](evidence/rp-016.md) came in under them without war, trade or diplomacy. The owner's laptop is the reference machine.
 
 | Part | Reference |
 | --- | --- |

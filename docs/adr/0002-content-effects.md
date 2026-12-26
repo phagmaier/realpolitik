@@ -64,4 +64,4 @@ Version 1 allows up to 65,535 effects in the file, each worth up to 65,535 units
 
 - **An embedded scripting language** would express anything, but rivals and tooltips could not read it, and replays would depend on script behavior.
 - **Typed fields per content kind**, the approach above, start simple and end with the same mechanic built several times.
-- **This design** costs more before the first building works, and some abilities will need a vocabulary extension first. Evaluate naively at first. Cache only after [measurement](0001-headless-rust.md#replay-is-a-debugging-tool-not-multiplayer-infrastructure) shows a need, and keep the naive path as the test oracle.
+- **This design** costs more before the first building works, and some abilities will need a vocabulary extension first. Evaluate naively at first. Cache only after [measurement](0001-headless-rust.md#replay-is-a-debugging-tool-not-multiplayer-infrastructure) shows a need, and keep the naive path as the test oracle. The [first measurement](../evidence/rp-016.md#what-to-cache) shows none yet.

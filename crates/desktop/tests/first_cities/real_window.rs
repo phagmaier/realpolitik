@@ -7,8 +7,8 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use crate::played_to;
-use crate::table::{Gesture, Hands, Table, fresh_folder, plan_turn};
-use crate::window::{Capture, PIXELS_PER_POINT, Stage, VirtualHands, patiently, wait_for};
+use crate::table::{Hands, Table, fresh_folder, plan_turn};
+use crate::window::{Capture, Gesture, PIXELS_PER_POINT, Stage, VirtualHands, patiently, wait_for};
 use desktop::Selection;
 use eframe::egui::{Color32, Key, Modifiers, Pos2, Rect, vec2};
 use rivals::Memory;

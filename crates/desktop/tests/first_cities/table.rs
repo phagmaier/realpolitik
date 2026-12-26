@@ -10,19 +10,14 @@ use egui_kittest::{Harness, Node};
 use rivals::{Memory, Turn};
 use sim::{Hex, Order, UnitId};
 
+use crate::window::Gesture;
+
 const LONGEST_TAB_WALK: usize = 60;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hands {
     Pointer,
     Keyboard,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub enum Gesture {
-    Point(Pos2),
-    Button(PointerButton, bool),
-    Key(Modifiers, Key),
 }
 
 type Mirror = Box<dyn FnMut(Gesture)>;

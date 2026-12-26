@@ -25,10 +25,13 @@ Run from the workspace root. `mise install` provides the pinned Rust toolchain; 
 - `cargo test -p lab --test expand` checks the [60-round opening](scenarios/expand.json), borders, processes, civilian orders, research and unlock validation.
 - `cargo test -p lab --test resume` checks exact continuation, replay, actor isolation and save failures.
 - `cargo test -p lab --test rival_opening` plays 20 seeds for 100 rounds and checks rival planning, hidden information, saved memory and the trace. A failing seed names a save to `replay`.
+- `cargo test -p lab --test scale` builds a synthetic round 250 on an 80 × 52 map. It checks the world's size, that every seat ends its own turn, and exact continuation. The builder in `crates/lab/tests/scale/world.rs` writes an ordinary save, so other tests can load it.
+- `cargo test --release -p lab --test scale -- --ignored --nocapture` times 20 of its late waits by system. Takes about two minutes. Run it alone and on AC power, as in the [last measurement](docs/evidence/rp-016.md).
 - `cargo test -p sim --test effects` checks the effects examples, grant history, content validation and settlement 7. `cargo test -p sim --lib` checks the growth cost table.
 - `nix develop -c cargo run --release -p desktop` opens the game on the rival opening. Games are kept in `~/.local/share/realpolitik/saves`, or under `$XDG_DATA_HOME`; set that variable to a scratch folder when testing. `lab resume` and `lab replay` read the same files.
 - `cargo test -p desktop --test first_cities` plays 60 rounds by pointer and by keyboard without a display and compares each order with the headless game. It also checks blocked input, saves, refusals and layout at both reference sizes.
 - `nix develop .#window-check -c cargo test --release -p desktop --test first_cities -- --ignored --nocapture` repeats the 60 rounds, hex picking and text measurements in real windows. They open in a private headless compositor, not on your desktop. Captures land in `target/tmp/captures`, and a divergence saves its picture. Takes about a minute and needs a graphics device.
+- `nix develop .#window-check -c cargo test --release -p desktop --test full_size -- --ignored --nocapture` pans the same world in a real window and prints frame times and peak memory. It uses the same private compositor; run it alone.
 - `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all --check`.
 
 ## Commit and push
