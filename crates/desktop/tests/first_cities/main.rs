@@ -16,8 +16,8 @@ use rivals::{Memory, Turn};
 use serde::Deserialize;
 use session::{Instruction, Session, Standing};
 use sim::{
-    ActorId, CityId, Event as Outcome, Hex, Observation, Order, Unit, UnitDefinition, UnitId,
-    UnitKind, WorldDefinition,
+    ActorId, CityId, Event as Outcome, Hex, Moves, Observation, Order, Unit, UnitDefinition,
+    UnitId, UnitKind, WorldDefinition,
 };
 use table::{Hands, RULES, Table, fresh_folder, plan_turn, title};
 use window::Gesture;
@@ -1047,7 +1047,7 @@ fn estimates_of_one_turn_come_true_and_longer_ones_do_not() {
 #[test]
 fn an_improvement_key_explains_what_this_hex_is_missing() {
     let hill = Hex { column: 1, row: 1 };
-    let ready = |unit: &&Unit| unit.kind == UnitKind::Worker && unit.movement > 0;
+    let ready = |unit: &&Unit| unit.kind == UnitKind::Worker && unit.movement > Moves::ZERO;
     let game = first_round_with(|seen| {
         let owned = seen
             .cities

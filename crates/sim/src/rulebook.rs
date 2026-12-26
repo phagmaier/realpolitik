@@ -4,11 +4,11 @@ use std::num::NonZeroU32;
 use serde::Serialize;
 
 use crate::city::assign_citizens;
-use crate::content::{Effect, Entry, Kind, Source, Yield};
+use crate::content::{Effect, Kind, Source, Yield};
 use crate::research::Discoveries;
 use crate::{
     Amount, CityId, CityView, Content, Effects, Hex, Improvement, Ledger, Quantity, Refusal,
-    Resource, ResourceKind, Situation, Stocks, TileDefinition, UnitKind, Yields,
+    Resource, ResourceKind, RoadCondition, Situation, Stocks, TileDefinition, UnitKind, Yields,
 };
 
 const CITIZENS_FOR_A_SETTLER: u32 = 4;
@@ -47,11 +47,7 @@ fn spare(resources: &Stocks, need: Resource) -> u32 {
 }
 
 impl TileDefinition {
-    fn with<'a>(
-        mut self,
-        improvement: Improvement,
-        gains: impl IntoIterator<Item = &'a Effect>,
-    ) -> Result<Self, Refusal> {
+    fn with<'a>(mut self, gains: impl IntoIterator<Item = &'a Effect>) -> Result<Self, Refusal> {
         for gain in gains {
             let (Kind::Yield(kind), Amount::Flat(n)) = (&gain.kind, gain.amount) else {
                 unreachable!("validated improvements and resources")
@@ -67,8 +63,11 @@ impl TileDefinition {
                 .checked_add(u32::from(n))
                 .ok_or(Refusal::YieldLimit(self.at))?;
         }
-        self.improvement = Some(improvement);
         Ok(self)
+    }
+
+    pub fn has_road(&self) -> bool {
+        self.road == Some(RoadCondition::Complete)
     }
 }
 
@@ -319,7 +318,7 @@ impl Rulebook {
 
     pub(crate) fn check_improvement(&self, tile: &TileDefinition) -> Result<(), Refusal> {
         match tile.improvement {
-            Some(unknown) if !self.content.improvements.contains(&unknown) => {
+            Some(unknown) if !self.content.changes_yields(unknown) => {
                 Err(Refusal::NoSuchImprovement(unknown))
             }
             _ => Ok(()),
@@ -332,9 +331,13 @@ impl Rulebook {
         improvement: Improvement,
         effects: &Effects,
     ) -> Result<(TileDefinition, u16), Refusal> {
-        let (gains, rounds) = self.fitting(&tile, improvement)?;
+        let (_, rounds) = self.fitting(&tile, improvement)?;
         effects.require_unlock(&self.content, improvement.id())?;
-        Ok((tile.with(improvement, gains)?, rounds))
+        Ok((self.improved(tile, improvement)?, rounds))
+    }
+
+    pub fn is_road(&self, improvement: Improvement) -> bool {
+        self.content.is_road(improvement)
     }
 
     pub(crate) fn improved(
@@ -343,7 +346,18 @@ impl Rulebook {
         improvement: Improvement,
     ) -> Result<TileDefinition, Refusal> {
         let (gains, _) = self.fitting(&tile, improvement)?;
-        tile.with(improvement, gains)
+        let improved = tile.with(gains)?;
+        Ok(if self.is_road(improvement) {
+            TileDefinition {
+                road: Some(RoadCondition::Complete),
+                ..improved
+            }
+        } else {
+            TileDefinition {
+                improvement: Some(improvement),
+                ..improved
+            }
+        })
     }
 
     fn fitting(
@@ -351,24 +365,26 @@ impl Rulebook {
         tile: &TileDefinition,
         improvement: Improvement,
     ) -> Result<(impl Iterator<Item = &Effect>, u16), Refusal> {
-        if tile.improvement.is_some() {
+        let entry = self.content.entries.get(improvement.id());
+        let entry = entry.ok_or(Refusal::NoSuchImprovement(improvement))?;
+        let (is_done, terrain, rounds) = match &entry.source {
+            Source::Improvement { terrain, rounds } => {
+                (tile.improvement.is_some(), *terrain, rounds)
+            }
+            Source::Road { rounds } => (tile.has_road(), tile.terrain, rounds),
+            _ => return Err(Refusal::NoSuchImprovement(improvement)),
+        };
+        if is_done {
             return Err(Refusal::AlreadyImproved(tile.at));
         }
-        let Some(Entry {
-            source: Source::Improvement { terrain, rounds },
-            effects,
-        }) = self.content.entries.get(improvement.id())
-        else {
-            return Err(Refusal::NoSuchImprovement(improvement));
-        };
-        if tile.terrain != *terrain {
+        if tile.terrain != terrain || terrain.land_cost().is_none() {
             return Err(Refusal::WrongTerrain(tile.at));
         }
         let resource = tile
             .resource
             .filter(|&resource| self.connected_by(resource) == Some(improvement));
         let extra = resource.map_or(&[][..], |resource| self.effects(resource.id()));
-        Ok((effects.iter().chain(extra), rounds.get()))
+        Ok((entry.effects.iter().chain(extra), rounds.get()))
     }
 
     pub(crate) fn ledger(

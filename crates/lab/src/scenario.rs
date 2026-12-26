@@ -171,7 +171,7 @@ fn perform_step(session: &mut Session, step: &Step) -> Result<(Outcome, Vec<Halt
         Step::PreviewLink { link, change } => Outcome::PreviewedCities(
             world
                 .observe()
-                .preview_link(world.rulebook(), link, *change)?,
+                .preview_link(world.rulebook(), *link, *change)?,
         ),
         Step::PreviewSettlement => Outcome::Previewed(world.preview_settlement()),
     };

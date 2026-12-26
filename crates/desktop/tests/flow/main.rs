@@ -16,7 +16,7 @@ use eframe::egui::{
 use player::{Presses, Scouting, play_a_turn};
 use rivals::Memory;
 use session::Standing;
-use sim::{Event as Outcome, Hex, Order, UnitId};
+use sim::{Event as Outcome, Hex, Moves, Order, UnitId};
 use table::{Hands, Table, fresh_folder, settings_beside};
 
 const LAPTOP: Vec2 = vec2(1128.0, 752.0);
@@ -316,7 +316,7 @@ fn a_unit_with_moves_left_or_a_canceled_order_keeps_the_selection() {
     table.key(Key::M);
     frames(&mut table, TWO_SECONDS);
     assert_eq!(table.app().selection(), WARRIOR);
-    assert!(table.app().view().unit(UnitId(2)).unwrap().movement > 0);
+    assert!(table.app().view().unit(UnitId(2)).unwrap().movement > Moves::ZERO);
 
     table.bring_into_view(FAR);
     let far = table.app().projection().center_of(FAR);
@@ -326,7 +326,7 @@ fn a_unit_with_moves_left_or_a_canceled_order_keeps_the_selection() {
     frames(&mut table, TWO_SECONDS);
     assert_eq!(table.app().selection(), SCOUT);
     let warrior = *table.app().view().unit(UnitId(2)).unwrap();
-    assert_eq!(warrior.movement, 0);
+    assert_eq!(warrior.movement, Moves::ZERO);
     table.select(Hands::Keyboard, warrior.at, WARRIOR);
     let walking = table.app().view().standing[&UnitId(2)];
     assert_eq!(walking, Standing::GoTo(FAR));
@@ -359,7 +359,7 @@ fn a_unit_whose_move_was_cut_short_stays_with_the_reason() {
             events[..],
             [Outcome::Moved {
                 stopped_before: Some(_),
-                remaining: 0,
+                remaining: Moves::ZERO,
                 ..
             }]
         )

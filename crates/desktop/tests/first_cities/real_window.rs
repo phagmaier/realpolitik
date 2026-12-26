@@ -63,26 +63,28 @@ fn measure_citizen(capture: &Capture, table: &Table, from: Hex, to: Hex) {
 fn place_and_release(stage: &Stage, table: &mut Table) {
     let city = |table: &Table| table.app().view().observation.cities[0].clone();
     let before = city(table);
-    let mut land = before.territory.iter().copied();
-    let idle = |tile: &Hex| *tile != before.at && !before.worked_tiles.contains(tile);
-    let tile = land.find(idle).unwrap();
+    let id = before.city;
+    let after_locking = |tile: Hex| {
+        let mut world = table.desk.session().world().clone();
+        world.apply(&Order::LockCitizen { city: id, tile }).unwrap();
+        world.inspect_city(id).unwrap()
+    };
+    let mut idle = before.territory.iter().copied().filter(|tile| {
+        let idle = *tile != before.at && !before.worked_tiles.contains(tile);
+        idle && after_locking(*tile).food_surplus != before.food_surplus
+    });
+    let tile = idle.next().unwrap();
     let moved = |from: &[Hex], to: &[Hex]| {
         let mut left = from.iter().copied();
         left.find(|hex| !to.contains(hex)).unwrap()
     };
+    let from = moved(&before.worked_tiles, &after_locking(tile).worked_tiles);
     let mark = |table: &mut Table, name: &str, from, to| {
         assert!(table.reads("Growth: "));
         measure(stage, table, name);
         measure_citizen(&stage.capture(), table, from, to);
     };
     table.point(Hands::Pointer, tile);
-    let id = before.city;
-    let mut world = table.desk.session().world().clone();
-    world.apply(&Order::LockCitizen { city: id, tile }).unwrap();
-    let from = moved(
-        &before.worked_tiles,
-        &world.inspect_city(id).unwrap().worked_tiles,
-    );
     mark(table, "work", from, tile);
     table.key(Key::W);
     sleep(REPLY_PAUSE);

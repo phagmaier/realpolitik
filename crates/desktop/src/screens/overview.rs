@@ -1,5 +1,5 @@
 use eframe::egui::Ui;
-use sim::{Hex, ResourceKind, TileDefinition};
+use sim::{Hex, ResourceKind, RoadCondition, TileDefinition};
 
 use super::parts;
 use crate::app::{Action, App, Selection};
@@ -84,6 +84,20 @@ pub(super) fn hex(app: &App, ui: &mut Ui) {
         Some(cost) => ui.label(format!("{cost} moves to enter")),
         None => ui.label("Land units cannot enter"),
     };
+    let is_center = observation.cities.iter().any(|city| city.at == at);
+    match seen
+        .tile
+        .road
+        .filter(|_| !is_center && seen.foreign_city.is_none())
+    {
+        Some(RoadCondition::Complete) => {
+            ui.label("Road: ½ move to the next road hex");
+        }
+        Some(RoadCondition::Damaged) => {
+            ui.label("Damaged road, no use until a worker repairs it");
+        }
+        None => {}
+    }
     let owner = observation
         .cities
         .iter()

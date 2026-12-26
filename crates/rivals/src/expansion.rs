@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 
-use sim::{CITY_SPACING, Hex, Journeys, MapView, Order, Unit, UnitId, UnitKind, WORK_RADIUS};
+use sim::{
+    CITY_SPACING, Hex, Journeys, MapView, Moves, Order, Unit, UnitId, UnitKind, WORK_RADIUS,
+};
 
 use crate::outlook::{GOLD, HORIZON, Outlook, price, worth};
 use crate::trace::{Candidate, Decision, Goal, Points, ranked, resume_plan};
@@ -141,7 +143,7 @@ impl Outlook<'_> {
             id: UnitId(u32::MAX),
             kind: UnitKind::Settler,
             at: from,
-            movement: 0,
+            movement: Moves::ZERO,
             supplied_by: None,
         };
         let journeys = self.observation.map.journeys(traveler);

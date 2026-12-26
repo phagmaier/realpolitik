@@ -8,7 +8,9 @@ mod hex;
 mod improvement;
 mod interned;
 mod movement;
+mod moves;
 mod naming;
+mod network;
 mod passage;
 mod quantity;
 mod research;
@@ -31,9 +33,9 @@ pub use exploration::{ActorId, MapView, Observation, SeenTile, Unit, UnitDefinit
 pub use hex::{Hex, MapSize};
 pub use improvement::{Improved, Improvement};
 pub use movement::{Journeys, MovePreview};
-pub use passage::{
-    Connection, KnownLink, LinkChange, LinkCondition, LinkDefinition, LinkId, PassageRight, Route,
-};
+pub use moves::Moves;
+pub use network::{Link, LinkId, Place, RoadCondition};
+pub use passage::{Connection, KnownLink, KnownRight, LinkChange, PassageRight, Route};
 pub use quantity::Quantity;
 pub use research::{Discoveries, ResearchReport, ResearchView};
 pub use resource::{Resource, ResourceKind, Stock, Stocks};

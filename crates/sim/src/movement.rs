@@ -3,12 +3,12 @@ use std::collections::{BTreeSet, BinaryHeap};
 
 use serde::Serialize;
 
-use crate::{Event, Hex, MapSize, MapView, Refusal, Terrain, Unit, UnitId, World};
+use crate::{Event, Hex, MapSize, MapView, Moves, Refusal, Terrain, Unit, UnitId, World};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct MovePreview {
     pub at: Hex,
-    pub cost: u8,
+    pub cost: Moves,
     pub uncertain: bool,
 }
 
@@ -16,7 +16,7 @@ impl MovePreview {
     fn start(unit: Unit) -> Self {
         Self {
             at: unit.at,
-            cost: 0,
+            cost: Moves::ZERO,
             uncertain: false,
         }
     }
@@ -25,7 +25,7 @@ impl MovePreview {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Arrival {
     turns: u32,
-    spent: u8,
+    spent: Moves,
     uncertain: bool,
 }
 
@@ -35,7 +35,16 @@ struct Cell {
     entry: Option<u8>,
     visible: bool,
     crowded: bool,
+    road: bool,
     crossings: u8,
+}
+
+fn step_cost(entry: u8, crosses_river: bool, follows_road: bool) -> Moves {
+    if follows_road && !crosses_river {
+        Moves::HALF
+    } else {
+        Moves::whole(entry + u8::from(crosses_river))
+    }
 }
 
 const PAGE_LEN: usize = 8192;
@@ -57,7 +66,7 @@ impl Journeys {
             pages: vec![Vec::new(); area.div_ceil(PAGE_LEN)],
         };
         let radius = if last_turn == 0 {
-            u16::from(unit.movement)
+            u16::from(unit.movement.most_steps())
         } else {
             u16::MAX
         };
@@ -71,7 +80,9 @@ impl Journeys {
         };
         for (&at, seen) in map.tiles.range(first..=last) {
             if size.contains(at) {
-                paths.cell_mut(at).entry = seen.tile.terrain.land_cost();
+                let cell = paths.cell_mut(at);
+                cell.entry = seen.tile.terrain.land_cost();
+                cell.road = seen.tile.has_road();
             }
         }
         for &at in map.visible.range(first..=last) {
@@ -148,7 +159,7 @@ impl Journeys {
         self.arrival(to).map(|(arrival, _)| arrival.turns)
     }
 
-    pub fn spent_on_arrival(&self, to: Hex) -> Option<u8> {
+    pub fn spent_on_arrival(&self, to: Hex) -> Option<Moves> {
         self.arrival(to).map(|(arrival, _)| arrival.spent)
     }
 
@@ -191,14 +202,14 @@ impl MapView {
         self.units.iter().find(|unit| unit.id == id)
     }
 
-    fn unit_index(&self, id: UnitId) -> Result<usize, Refusal> {
+    pub(crate) fn unit_index(&self, id: UnitId) -> Result<usize, Refusal> {
         self.units
             .iter()
             .position(|unit| unit.id == id)
             .ok_or(Refusal::NoSuchUnit(id))
     }
 
-    fn entry_cost(&self, from: Hex, at: Hex) -> Result<u8, Refusal> {
+    fn entry_cost(&self, from: Hex, at: Hex) -> Result<Moves, Refusal> {
         if !self.size.contains(at) {
             return Err(Refusal::OffTheMap(at));
         }
@@ -212,7 +223,9 @@ impl MapView {
             .unwrap_or_default();
         let entry = terrain.land_cost().ok_or(Refusal::Impassable(at))?;
         let edge = [from.min(at), from.max(at)];
-        Ok(entry + u8::from(self.rivers.contains(&edge)))
+        let has_road = |at| self.tiles.get(&at).is_some_and(|seen| seen.tile.has_road());
+        let follows_road = has_road(from) && has_road(at);
+        Ok(step_cost(entry, self.rivers.contains(&edge), follows_road))
     }
 
     fn step(&self, unit: Unit, from: MovePreview, at: Hex) -> Result<MovePreview, Refusal> {
@@ -308,7 +321,7 @@ impl MapView {
         let mut paths = Journeys::new(self, unit, last_turn, closed);
         let start = Arrival {
             turns: 0,
-            spent: 0,
+            spent: Moves::ZERO,
             uncertain: false,
         };
         paths.cell_mut(unit.at).arrival = Some((start, unit.at));
@@ -318,7 +331,7 @@ impl MapView {
             if source.arrival.unwrap().0 != now {
                 continue;
             }
-            let crossings = source.crossings;
+            let (crossings, leaves_road) = (source.crossings, source.road);
             let first_turn = now.turns == 0;
             let allowance = if first_turn {
                 unit.movement
@@ -330,7 +343,8 @@ impl MapView {
                 let Some(entry) = cell.entry else {
                     continue;
                 };
-                let cost = entry + ((crossings >> side) & 1);
+                let crosses_river = (crossings >> side) & 1 == 1;
+                let cost = step_cost(entry, crosses_river, leaves_road && cell.road);
                 let spent = now.spent + cost;
                 let continues = spent <= allowance && !(first_turn && cell.crowded);
                 let next = Arrival {
@@ -367,7 +381,7 @@ impl World {
                 break;
             };
             let from = unit.at;
-            unit.movement -= step.cost;
+            unit.movement = unit.movement - step.cost;
             unit.at = at;
             self.move_and_reveal(index, unit);
             visited(self, from, unit);

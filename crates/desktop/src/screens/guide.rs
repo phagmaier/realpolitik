@@ -11,7 +11,7 @@ const CONTROLS: [(&str, &str, &str); 18] = [
     ("Select what is on a hex", "Click", "Arrows, then Space"),
     ("Move a unit, near or far", "Right-click", "Arrows, then M"),
     ("Found a city", "Button", "F"),
-    ("Build an improvement", "Button", "I"),
+    ("Improve a hex, build a road", "Buttons", "I, R"),
     ("Skip, let sleep, explore, stop", "Buttons", "S, Z, E, X"),
     ("Add to a city's queue", "Buttons", "1 to 9"),
     ("Work, release or buy a hex", "Buttons", "W or B"),
@@ -87,6 +87,7 @@ fn legend(book: &Rulebook, ui: &mut Ui) {
     ];
     let improvements = book
         .improvements()
+        .filter(|&kind| !book.is_road(kind))
         .map(|kind| (symbols::of_improvement(kind), wording::title(kind.id())));
     let resources = book
         .resources()

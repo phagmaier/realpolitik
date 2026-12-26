@@ -53,7 +53,8 @@
     "stone_cutting": {
       "source": { "technology": { "era": "ancient", "cost": 15, "prerequisites": [] } },
       "effects": [
-        { "kind": { "unlock": "mine" }, "amount": { "flat": 1 } }
+        { "kind": { "unlock": "mine" }, "amount": { "flat": 1 } },
+        { "kind": { "unlock": "road" }, "amount": { "flat": 1 } }
       ]
     },
     "canals": {
@@ -100,6 +101,10 @@
     "mine": {
       "source": { "improvement": { "terrain": "hill", "rounds": 3 } },
       "effects": [{ "kind": { "yield": "production" }, "amount": { "flat": 2 } }]
+    },
+    "road": {
+      "source": { "road": { "rounds": 2 } },
+      "effects": []
     },
     "cistern": {
       "source": { "building": { "cost": 28, "requires_unlock": true } },

@@ -181,7 +181,7 @@ fn cut_off() -> Session {
         json!("end_turn"),
         json!("end_turn"),
         json!("end_turn"),
-        json!({"withdraw_passage": {"link": "p2", "empire": 1}}),
+        json!({"withdraw_passage": {"link": "5,2>4,2", "empire": 1}}),
         json!("end_turn"),
     ] {
         give(order);

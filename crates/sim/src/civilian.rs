@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use crate::city::City;
 use crate::definition::Rules;
 use crate::{
-    CityId, Content, Effects, Hex, Improved, Improvement, MapView, Observation, Refusal, Rulebook,
-    TileDefinition, Unit, UnitId, UnitKind,
+    CityId, Content, Effects, Hex, Improved, Improvement, MapView, Moves, Observation, Refusal,
+    Rulebook, TileDefinition, Unit, UnitId, UnitKind,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,20 +27,50 @@ pub struct Project {
     pub remaining: u16,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Ground {
+    Own,
+    Center,
+    Unowned,
+    Foreign,
+}
+
+impl MapView {
+    pub(crate) fn ground<'a>(
+        &self,
+        at: Hex,
+        own: impl IntoIterator<Item = (Hex, &'a BTreeSet<Hex>)>,
+    ) -> Ground {
+        let mut own = own.into_iter();
+        let seen = self.tiles.get(&at);
+        match own.find(|(_, territory)| territory.contains(&at)) {
+            Some((center, _)) if center == at => Ground::Center,
+            Some(_) => Ground::Own,
+            None if seen.is_some_and(|seen| seen.foreign_owner.is_some()) => Ground::Foreign,
+            None => Ground::Unowned,
+        }
+    }
+}
+
 fn plan_improvement(
     unit: &Unit,
     improvement: Improvement,
-    tile: Option<TileDefinition>,
+    tile: TileDefinition,
+    ground: Ground,
     book: &Rulebook,
     effects: &Effects,
 ) -> Result<Project, Refusal> {
     if unit.kind != UnitKind::Worker {
         return Err(Refusal::NotWorker(unit.id));
     }
-    if unit.movement == 0 {
+    if unit.movement == Moves::ZERO {
         return Err(Refusal::InsufficientMovement(unit.at));
     }
-    let tile = tile.ok_or(Refusal::NotWorkable(unit.at))?;
+    match (ground, book.is_road(improvement)) {
+        (Ground::Own, _) | (Ground::Center | Ground::Unowned, true) => {}
+        (Ground::Foreign, true) => return Err(Refusal::ForeignLand(unit.at)),
+        (_, false) => return Err(Refusal::NotWorkable(unit.at)),
+    }
     let (_, remaining) = book.improve(tile, improvement, effects)?;
     Ok(Project {
         worker: unit.id,
@@ -57,18 +87,11 @@ impl Observation {
         worker: UnitId,
         improvement: Improvement,
     ) -> Result<Project, Refusal> {
-        let units = &self.map.units;
-        let unit = units
-            .iter()
-            .find(|unit| unit.id == worker)
-            .ok_or(Refusal::NoSuchUnit(worker))?;
-        let owned = self
-            .cities
-            .iter()
-            .any(|city| city.at != unit.at && city.territory.contains(&unit.at));
-        let tile = self.map.tiles.get(&unit.at).filter(|_| owned);
-        let tile = tile.map(|seen| seen.tile);
-        plan_improvement(unit, improvement, tile, book, &self.effects)
+        let unit = self.map.unit(worker).ok_or(Refusal::NoSuchUnit(worker))?;
+        let cities = self.cities.iter().map(|city| (city.at, &city.territory));
+        let ground = self.map.ground(unit.at, cities);
+        let tile = self.map.tiles[&unit.at].tile;
+        plan_improvement(unit, improvement, tile, ground, book, &self.effects)
     }
 }
 
@@ -140,7 +163,7 @@ impl Civilians {
                 || !map.units.iter().any(|u| {
                     u.id == *id
                         && u.kind == UnitKind::Worker
-                        && u.movement == 0
+                        && u.movement == Moves::ZERO
                         && u.at == project.at
                 })
             {
@@ -222,17 +245,13 @@ impl Civilians {
         &mut self,
         unit: &mut Unit,
         improvement: Improvement,
+        ground: Ground,
         rules: &Rules,
-        cities: &[City],
         effects: &Effects,
     ) -> Result<Project, Refusal> {
-        let at = unit.at;
-        let owned = cities
-            .iter()
-            .any(|city| city.at != at && city.territory.contains(&at));
-        let tile = owned.then(|| rules.tile(at));
-        let project = plan_improvement(unit, improvement, tile, &rules.book, effects)?;
-        unit.movement = 0;
+        let tile = rules.tile(unit.at);
+        let project = plan_improvement(unit, improvement, tile, ground, &rules.book, effects)?;
+        unit.movement = Moves::ZERO;
         self.projects.insert(unit.id, project);
         Ok(project)
     }

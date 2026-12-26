@@ -1,13 +1,15 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize, Serializer};
 
 use crate::city::{City, WORK_RADIUS};
 use crate::definition::Rules;
-use crate::passage::SeenLink;
+use crate::network::{Network, Paved};
+use crate::passage::Rights;
 use crate::research::Discoveries;
 use crate::{
-    CityId, CityView, Delivery, Effects, Hex, KnownLink, LinkId, MapSize, PassageRight, Project,
+    CityId, CityView, Delivery, Effects, Hex, KnownLink, KnownRight, MapSize, Moves, Project,
     Quantity, ResearchView, TileDefinition, UnitId,
 };
 
@@ -33,11 +35,11 @@ pub enum UnitKind {
 impl UnitKind {
     pub const EXPLORERS: [Self; 2] = [Self::Scout, Self::Warrior];
 
-    pub fn allowance(self) -> u8 {
-        match self {
+    pub fn allowance(self) -> Moves {
+        Moves::whole(match self {
             Self::Scout => 4,
             Self::Warrior | Self::Swordsman | Self::Settler | Self::Worker => 3,
-        }
+        })
     }
 
     fn sight(self) -> u16 {
@@ -67,7 +69,7 @@ pub struct Unit {
     pub id: UnitId,
     pub kind: UnitKind,
     pub at: Hex,
-    pub movement: u8,
+    pub movement: Moves,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub supplied_by: Option<CityId>,
 }
@@ -146,9 +148,13 @@ pub struct Observation {
     pub projects: Vec<Project>,
     pub pending: VecDeque<Delivery>,
     pub cities: Vec<CityView>,
-    pub links: Vec<KnownLink>,
-    pub passage_rights: Vec<PassageRight>,
+    pub links: Arc<[KnownLink]>,
+    pub passage_rights: Vec<KnownRight>,
     pub map: MapView,
+    #[serde(skip)]
+    pub(crate) network: Arc<Network>,
+    #[serde(skip)]
+    pub(crate) rights: Rights,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -176,10 +182,15 @@ struct RememberedMap {
 fn deserialize_tiles<'de, D: serde::Deserializer<'de>>(
     de: D,
 ) -> Result<BTreeMap<Hex, SeenTile>, D::Error> {
-    Ok(Vec::<SeenTile>::deserialize(de)?
-        .into_iter()
-        .map(|t| (t.tile.at, t))
-        .collect())
+    let mut tiles = BTreeMap::new();
+    for seen in Vec::<SeenTile>::deserialize(de)? {
+        let at = seen.tile.at;
+        if tiles.insert(at, seen).is_some() {
+            let problem = format!("remembered land at {at} is listed twice");
+            return Err(serde::de::Error::custom(problem));
+        }
+    }
+    Ok(tiles)
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -188,8 +199,8 @@ pub(crate) struct Exploration {
     #[serde(with = "RememberedMap")]
     pub(crate) view: MapView,
     pub(crate) met: BTreeSet<ActorId>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) links: BTreeMap<LinkId, SeenLink>,
+    #[serde(skip)]
+    pub(crate) network: Arc<Network>,
 }
 
 impl Exploration {
@@ -207,7 +218,42 @@ impl Exploration {
                 rivers: BTreeSet::new(),
             },
             met: BTreeSet::new(),
-            links: BTreeMap::new(),
+            network: Arc::default(),
+        }
+    }
+
+    pub(crate) fn remembered_road(&self, at: Hex, cities: &[City]) -> Option<Paved> {
+        let seen = self.view.tiles.get(&at)?;
+        let condition = seen.tile.road?;
+        let own = cities.iter().find(|city| city.holds(at));
+        Some(Paved {
+            owner: own.map(|_| self.view.actor).or(seen.foreign_owner),
+            is_center: own.is_some_and(|city| city.at == at) || seen.foreign_city.is_some(),
+            condition,
+        })
+    }
+
+    pub(crate) fn map_everything_remembered(&mut self, cities: &[City]) {
+        let hexes = self.view.tiles.keys();
+        let roads = hexes.filter_map(|&at| Some((at, self.remembered_road(at, cities)?)));
+        self.network = Arc::new(Network::derive(roads.collect()));
+    }
+
+    pub(crate) fn unmapped_roads<'a>(
+        &self,
+        hexes: impl IntoIterator<Item = &'a Hex>,
+        cities: &[City],
+    ) -> Vec<(Hex, Option<Paved>)> {
+        hexes
+            .into_iter()
+            .map(|&at| (at, self.remembered_road(at, cities)))
+            .filter(|&(at, road)| self.network.road(at) != road)
+            .collect()
+    }
+
+    pub(crate) fn map_roads(&mut self, changes: &[(Hex, Option<Paved>)]) {
+        for &(at, road) in changes {
+            Arc::make_mut(&mut self.network).set(at, road);
         }
     }
 

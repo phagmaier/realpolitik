@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use eframe::egui::{
     Color32, CornerRadius, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, pos2, vec2,
 };
-use sim::{ActorId, CityView, Hex, Journeys, MapView, Unit, UnitId, UnitKind};
+use sim::{ActorId, CityView, Hex, Journeys, MapView, Moves, Unit, UnitId, UnitKind};
 
 use crate::app::Walk;
 use crate::banners;
@@ -442,7 +442,7 @@ impl<'a> Atlas<'a> {
             } else {
                 self.unit_spot(unit.at, unit.kind, radius, plates)
             };
-            let ready = unit.movement > 0
+            let ready = unit.movement > Moves::ZERO
                 && !self.scene.skipped.contains(&unit.id)
                 && !self.scene.view.standing.contains_key(&unit.id);
             let (fill, glyph) = if ready {

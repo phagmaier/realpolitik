@@ -9,7 +9,7 @@ use rivals::{Goal, Memory, Turn};
 use serde_json::{Value, json};
 use session::{Committed, Halted, Instruction, News, Session, Standing};
 use sim::{
-    ActorId, Event, Hex, Improvement, Observation, Order, Refusal, Unit, UnitId, UnitKind,
+    ActorId, Event, Hex, Improvement, Moves, Observation, Order, Refusal, Unit, UnitId, UnitKind,
     Unresolved,
 };
 
@@ -101,7 +101,7 @@ fn a_long_walk_carries_on_each_turn_and_ends_on_arrival() {
         assert_eq!(column(&game, WARRIOR), reached);
     }
     assert!(game.standing().is_empty());
-    assert_eq!(find(&game, WARRIOR).movement, 1);
+    assert_eq!(find(&game, WARRIOR).movement, Moves::whole(1));
     assert!(is_waiting(&game, WARRIOR));
 }
 
@@ -114,7 +114,7 @@ fn a_rival_in_the_only_way_makes_the_unit_stop_and_ask_with_all_its_movement() {
     let turn = next_turn(&mut game);
     assert_eq!(turn.halted, stopped(WARRIOR, Refusal::Occupied(at(7))));
     assert_eq!(column(&game, WARRIOR), 6);
-    assert_eq!(find(&game, WARRIOR).movement, 3);
+    assert_eq!(find(&game, WARRIOR).movement, Moves::whole(3));
     assert!(game.standing().is_empty());
     assert!(is_waiting(&game, WARRIOR));
 }
@@ -154,7 +154,7 @@ fn a_rival_met_in_mid_step_stops_the_walk_where_it_was_met() {
     let walk = send(&mut game, WARRIOR, 8);
     assert_eq!(walk.halted, stopped(WARRIOR, Refusal::Occupied(at(3))));
     assert_eq!(column(&game, WARRIOR), 2);
-    assert_eq!(find(&game, WARRIOR).movement, 1);
+    assert_eq!(find(&game, WARRIOR).movement, Moves::whole(1));
     assert!(is_waiting(&game, WARRIOR));
 }
 
@@ -178,7 +178,7 @@ fn slower_or_closed_land_is_walked_round_without_asking() {
     send(&mut game, WARRIOR, 8);
     let turn = next_turn(&mut game);
     assert_eq!(turn.halted, stopped(WARRIOR, Refusal::NoKnownWay(at(8))));
-    assert_eq!(find(&game, WARRIOR).movement, 3);
+    assert_eq!(find(&game, WARRIOR).movement, Moves::whole(3));
 }
 
 #[test]
@@ -219,7 +219,11 @@ fn units_walking_in_line_wait_for_each_other_but_not_for_one_that_stays() {
     instruct(&mut game, SECOND, Some(Standing::Sleep));
     let turn = next_turn(&mut game);
     assert_eq!(turn.halted, stopped(WARRIOR, Refusal::Occupied(at(5))));
-    assert_eq!(find(&game, WARRIOR).movement, 2, "it asks at once");
+    assert_eq!(
+        find(&game, WARRIOR).movement,
+        Moves::whole(2),
+        "it asks at once"
+    );
 }
 
 #[test]

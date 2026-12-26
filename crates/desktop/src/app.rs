@@ -9,7 +9,7 @@ use eframe::egui::{
 };
 use session::{Committed, Instruction, Standing};
 use sim::{
-    CityId, CityView, Event, Hex, Improvement, Journeys, Order, Refusal, Unit, UnitId, Yield,
+    CityId, CityView, Event, Hex, Improvement, Journeys, Moves, Order, Refusal, Unit, UnitId, Yield,
 };
 
 use crate::alerts::{Alert, Log};
@@ -502,7 +502,7 @@ impl App {
         let units = |ready: bool| {
             let units = observation.map.units.iter();
             units
-                .filter(move |unit| unit.at == hex && (unit.movement > 0) == ready)
+                .filter(move |unit| unit.at == hex && (unit.movement > Moves::ZERO) == ready)
                 .map(|unit| Selection::Unit(unit.id))
         };
         let city = observation.cities.iter().find(|city| city.at == hex);
@@ -673,14 +673,23 @@ impl App {
         }
     }
 
+    fn road(&self) -> Option<Improvement> {
+        let book = &self.view.book;
+        book.improvements().find(|&it| book.is_road(it))
+    }
+
     fn improve(&mut self, chosen: Option<Improvement>) {
         let Selection::Unit(worker) = self.selection else {
             return;
         };
         let seen = &self.view.observation;
         let offered = self.view.book.improvements();
+        let is_wanted = |improvement: &Improvement| match chosen {
+            Some(chosen) => chosen == *improvement,
+            None => !self.view.book.is_road(*improvement),
+        };
         let mut plans: Vec<_> = offered
-            .filter(|&improvement| chosen.is_none_or(|chosen| chosen == improvement))
+            .filter(is_wanted)
             .map(|improvement| {
                 seen.preview_improvement(&self.view.book, worker, improvement)
                     .map(|_| improvement)
@@ -993,6 +1002,7 @@ impl App {
             Key::M => Some(Action::MoveTo(self.cursor)),
             Key::F => Some(Action::Found),
             Key::I => Some(Action::Improve(None)),
+            Key::R => self.road().map(|road| Action::Improve(Some(road))),
             Key::S => Some(Action::Skip),
             Key::Z => Some(Action::Sleep),
             Key::E => Some(Action::Explore),

@@ -8,9 +8,9 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use session::{News, Notice, Session};
 use sim::{
-    ActorId, Hex, Improvement, MapDefinition, MapSize, Order, Resource, RivalDefinition, Settler,
-    Terrain, TileDefinition, UnitDefinition, UnitId, UnitKind, WORK_RADIUS, WorldDefinition,
-    Yields, fingerprint,
+    ActorId, Hex, Improvement, MapDefinition, MapSize, Order, Resource, RivalDefinition,
+    RoadCondition, Settler, Terrain, TileDefinition, UnitDefinition, UnitId, UnitKind, WORK_RADIUS,
+    WorldDefinition, Yields, fingerprint,
 };
 
 pub const SEED: u64 = 16;
@@ -23,12 +23,13 @@ pub const SIZE: MapSize = MapSize {
 };
 pub const HUMAN: ActorId = ActorId(1);
 const FIRST_CITIES_RULES: &str = include_str!("../../../../scenarios/rules/first-cities.json");
-const KEPT_ENTRIES: [&str; 9] = [
+const KEPT_ENTRIES: [&str; 10] = [
     "settler",
     "worker",
     "swordsman",
     "farm",
     "mine",
+    "road",
     "wheat",
     "silver",
     "iron",
@@ -113,6 +114,11 @@ impl Holdings {
             if index.is_multiple_of(4) {
                 bonus["per"] = json!({"worked_improvement": "mine"});
             }
+            let unlock = |target: &str| json!({"kind": {"unlock": target}, "amount": {"flat": 1}});
+            let mut effects = vec![unlock(target), bonus];
+            if index == 0 {
+                effects.push(unlock("road"));
+            }
             entries.insert(
                 technology(index),
                 json!({
@@ -121,7 +127,7 @@ impl Holdings {
                         "cost": 2_000 + 10 * index,
                         "prerequisites": prerequisites
                     }},
-                    "effects": [{"kind": {"unlock": target}, "amount": {"flat": 1}}, bonus]
+                    "effects": effects
                 }),
             );
         }
@@ -362,6 +368,8 @@ fn tile(at: Hex, owned: bool, center: bool) -> TileDefinition {
     };
     let richness = roll((at, "richness"), 3) as u32;
     let improved = owned && !center && roll((at, "improved"), 100) < 85;
+    let is_paved =
+        owned && terrain.land_cost().is_some() && (center || roll((at, "road"), 100) < 85);
     let mut improvement = None;
     match terrain {
         Terrain::Mountain => {}
@@ -394,6 +402,7 @@ fn tile(at: Hex, owned: bool, center: bool) -> TileDefinition {
         yields,
         improvement,
         resource: improvement.and_then(|_| deposit(at, terrain)),
+        road: is_paved.then_some(RoadCondition::Complete),
     }
 }
 
@@ -420,7 +429,6 @@ pub fn definition(land: &Land) -> WorldDefinition {
             rows: SIZE.rows,
             tiles: land.tiles.values().copied().collect(),
             rivers,
-            links: Vec::new(),
         },
         city_center: CITY_CENTER,
         buildings: Vec::new(),

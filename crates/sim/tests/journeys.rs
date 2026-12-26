@@ -2,14 +2,14 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
 use sim::{
-    ActorId, Hex, MapSize, MapView, MovePreview, SeenTile, Terrain, TileDefinition, Unit,
-    UnitDefinition, UnitId, UnitKind, Yields, fingerprint,
+    ActorId, Hex, MapSize, MapView, MovePreview, Moves, RoadCondition, SeenTile, Terrain,
+    TileDefinition, Unit, UnitDefinition, UnitId, UnitKind, Yields, fingerprint,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Arrival {
     turns: u32,
-    spent: u8,
+    spent: Moves,
     uncertain: bool,
 }
 
@@ -30,7 +30,7 @@ fn search(map: &MapView, unit: Unit, last_turn: u32, closed: &BTreeSet<Hex>) -> 
         .collect();
     let start = Arrival {
         turns: 0,
-        spent: 0,
+        spent: Moves::ZERO,
         uncertain: false,
     };
     let mut arrivals = BTreeMap::from([(unit.at, (start, unit.at))]);
@@ -45,7 +45,15 @@ fn search(map: &MapView, unit: Unit, last_turn: u32, closed: &BTreeSet<Hex>) -> 
                 continue;
             };
             let edge = [from.min(to), from.max(to)];
-            let cost = entry + u8::from(map.rivers.contains(&edge));
+            let has_road = |at: &Hex| {
+                let seen = map.tiles.get(at);
+                seen.is_some_and(|seen| seen.tile.road == Some(RoadCondition::Complete))
+            };
+            let cost = match (map.rivers.contains(&edge), has_road(&from) && has_road(&to)) {
+                (true, _) => Moves::whole(entry + 1),
+                (false, true) => Moves::HALF,
+                (false, false) => Moves::whole(entry),
+            };
             let first_turn = now.turns == 0;
             let allowance = if first_turn {
                 unit.movement
@@ -103,11 +111,12 @@ fn random_map(seed: u64) -> (MapView, BTreeSet<Hex>) {
         UnitKind::Scout,
     ];
     let kind = kinds[seed as usize % kinds.len()];
+    let steps = if kind == UnitKind::Scout { 4 } else { 3 };
     let unit = Unit {
         id: UnitId(1),
         at: start,
         kind,
-        movement: roll(4, u64::from(kind.allowance() + 1)) as u8,
+        movement: (0..roll(4, 1 + 2 * steps)).fold(Moves::ZERO, |sum, _| sum + Moves::HALF),
         supplied_by: None,
     };
     let mut map = empty_map(size, unit);
@@ -136,6 +145,11 @@ fn random_map(seed: u64) -> (MapView, BTreeSet<Hex>) {
                     yields: Yields::default(),
                     improvement: None,
                     resource: None,
+                    road: match (dice >> 24) % 5 {
+                        0 | 1 => Some(RoadCondition::Complete),
+                        2 => Some(RoadCondition::Damaged),
+                        _ => None,
+                    },
                 },
                 last_seen: if visible { 2 } else { 1 },
                 foreign_owner: None,
@@ -188,7 +202,7 @@ fn a_small_island_on_a_large_map_does_not_wrap_across_columns() {
         id: UnitId(1),
         kind: UnitKind::Warrior,
         at: start,
-        movement: 3,
+        movement: Moves::whole(3),
         supplied_by: None,
     };
     let map = empty_map(size, unit);

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use sim::{
-    Event, Hex, Journeys, MapView, Order, Refusal, Unit, UnitId, UnitKind, Unresolved, World,
+    Event, Hex, Journeys, MapView, Moves, Order, Refusal, Unit, UnitId, UnitKind, Unresolved, World,
 };
 
 use crate::replay::Instructed;
@@ -175,7 +175,7 @@ impl Session {
     fn own_unit_in_the_way(&self, id: UnitId) -> Option<Unit> {
         let order = self.moving_order(id)?;
         let map = self.world.map();
-        let walker = *map.unit(id).filter(|unit| unit.movement > 0)?;
+        let walker = *map.unit(id).filter(|unit| unit.movement > Moves::ZERO)?;
         let way = choose_way(&self.world, walker, order, self.detours.get(&id)?).ok()??;
         let next = *way.journeys.route(way.to).first()?;
         let in_the_way = |other: &&Unit| other.at == next && other.kind.same_slot(walker.kind);
@@ -207,7 +207,7 @@ impl Session {
         while let Some(order) = self.moving_order(id) {
             let map = self.world.map();
             let unit = *map.unit(id).expect("a standing order has a living unit");
-            if unit.movement == 0 {
+            if unit.movement == Moves::ZERO {
                 break;
             }
             let closed = self.detours.entry(id).or_default();

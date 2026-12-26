@@ -7,10 +7,9 @@ use serde::{Deserialize, Serialize};
 use crate::exploration::{ActorId, Exploration, UnitDefinition};
 use crate::hex::{Hex, MapSize};
 use crate::naming::Naming;
-use crate::passage::check_rights;
 use crate::{
-    CITY_SPACING, CityId, Content, Effects, Improved, Improvement, LinkDefinition, LinkId,
-    PassageRight, Refusal, Resource, Rulebook,
+    CITY_SPACING, CityId, Content, Effects, Improved, Improvement, PassageRight, Refusal, Resource,
+    RoadCondition, Rulebook, WORK_RADIUS,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,6 +46,8 @@ pub struct CityDefinition {
     pub population: NonZeroU16,
     #[serde(default)]
     pub buildings: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub land: Vec<Hex>,
 }
 
 fn one_citizen() -> NonZeroU16 {
@@ -73,8 +74,6 @@ pub struct MapDefinition {
     pub tiles: Vec<TileDefinition>,
     #[serde(default)]
     pub rivers: Vec<[Hex; 2]>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub links: Vec<LinkDefinition>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,6 +87,8 @@ pub struct TileDefinition {
     pub improvement: Option<Improvement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource: Option<Resource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub road: Option<RoadCondition>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,7 +163,6 @@ pub(crate) struct Rules {
     pub(crate) tiles: BTreeMap<Hex, TileDefinition>,
     pub(crate) rivers: BTreeSet<[Hex; 2]>,
     pub(crate) improved: BTreeMap<Hex, Improvement>,
-    pub(crate) links: BTreeMap<LinkId, LinkDefinition>,
     pub(crate) book: Rulebook,
 }
 
@@ -174,6 +174,7 @@ impl Rules {
             yields: Yields::default(),
             improvement: None,
             resource: None,
+            road: None,
         })
     }
 
@@ -181,8 +182,28 @@ impl Rules {
         let Improved { at, improvement } = change;
         let tile = self.book.improved(self.tile(at), improvement)?;
         self.tiles.insert(at, tile);
-        self.improved.insert(at, improvement);
+        if !self.book.is_road(improvement) {
+            self.improved.insert(at, improvement);
+        }
         Ok(())
+    }
+
+    pub(crate) fn roads(&self) -> impl Iterator<Item = (Hex, RoadCondition)> {
+        let tiles = self.tiles.values();
+        tiles.filter_map(|tile| Some((tile.at, tile.road?)))
+    }
+
+    pub(crate) fn roads_beside(&self, at: Hex) -> impl Iterator<Item = Hex> {
+        let beside = self.size.neighbors(at);
+        beside.filter(|&next| self.tile(next).road.is_some())
+    }
+
+    pub(crate) fn set_road(&mut self, at: Hex, road: Option<RoadCondition>) {
+        let tile = TileDefinition {
+            road,
+            ..self.tile(at)
+        };
+        self.tiles.insert(at, tile);
     }
 }
 
@@ -201,7 +222,6 @@ impl WorldDefinition {
             tiles: BTreeMap::new(),
             rivers: BTreeSet::new(),
             improved: BTreeMap::new(),
-            links: BTreeMap::new(),
         };
 
         for (index, &tile) in self.map.tiles.iter().enumerate() {
@@ -220,6 +240,10 @@ impl WorldDefinition {
                 .book
                 .check_resource(&tile)
                 .map_err(|problem| invalid(format!("map.tiles[{index}].resource"), problem))?;
+            if tile.road.is_some() && tile.terrain.land_cost().is_none() {
+                let field = format!("map.tiles[{index}].road");
+                return Err(invalid(field, "no road can cross it".into()));
+            }
         }
 
         for (index, mut edge) in self.map.rivers.iter().copied().enumerate() {
@@ -235,8 +259,6 @@ impl WorldDefinition {
                 return Err(invalid(field(), "river is listed twice".into()));
             }
         }
-
-        self.add_links(&mut rules)?;
 
         for (index, building) in self.buildings.iter().enumerate() {
             let field = || format!("buildings[{index}].id");
@@ -264,42 +286,6 @@ impl WorldDefinition {
         std::iter::once(self.actor).chain(self.rivals.iter().map(|rival| rival.actor))
     }
 
-    fn add_links(&self, rules: &mut Rules) -> Result<(), InvalidDefinition> {
-        let is_seat = |actor| self.seats().any(|seat| seat == actor);
-        for (index, link) in self.map.links.iter().enumerate() {
-            let field = |name: &str| format!("map.links[{index}].{name}");
-            if link.id.0.is_empty() {
-                return Err(invalid(field("id"), "missing".into()));
-            }
-            for (end, &at) in link.ends.iter().enumerate() {
-                require_on_map(rules, at, || field(&format!("ends[{end}]")))?;
-            }
-            if link.ends[0] == link.ends[1] {
-                let problem = "a link joins two different places";
-                return Err(invalid(field("ends"), problem.into()));
-            }
-            if link.controller.is_some_and(|actor| !is_seat(actor)) {
-                return Err(invalid(field("controller"), "unknown actor".into()));
-            }
-            if rules.links.insert(link.id.clone(), link.clone()).is_some() {
-                return Err(invalid(
-                    field("id"),
-                    format!("{:?} is listed twice", link.id.0),
-                ));
-            }
-        }
-        let field = |index, name| format!("passage_rights[{index}].{name}");
-        check_rights(&self.passage_rights, rules, is_seat)
-            .map_err(|(index, name, problem)| invalid(field(index, name), problem))?;
-        for (index, right) in self.passage_rights.iter().enumerate() {
-            if right.until.is_some_and(|end| end <= 1) {
-                let problem = "a right that ends must last through round 1";
-                return Err(invalid(field(index, "until"), problem.into()));
-            }
-        }
-        Ok(())
-    }
-
     fn add_cities(
         &self,
         rules: &Rules,
@@ -321,6 +307,20 @@ impl WorldDefinition {
                 .any(|other| other.at.distance(city.at) < CITY_SPACING)
             {
                 return Err(invalid(field("at"), Refusal::TooClose.to_string()));
+            }
+            for (number, &at) in city.land.iter().enumerate() {
+                let field = || field(&format!("land[{number}]"));
+                require_on_map(rules, at, field)?;
+                if !(2..=u32::from(WORK_RADIUS)).contains(&at.distance(city.at)) {
+                    let problem = format!("{at} is not two or three hexes from the city");
+                    return Err(invalid(field(), problem));
+                }
+                let taken = self.cities.iter().any(|other| other.at.distance(at) <= 1)
+                    || earlier.iter().any(|other| other.land.contains(&at))
+                    || city.land[..number].contains(&at);
+                if taken {
+                    return Err(invalid(field(), format!("{at} is owned already")));
+                }
             }
             let before = earlier.iter().filter(|other| other.owner == city.owner);
             let id = CityId(before.count() as u32 + 1);

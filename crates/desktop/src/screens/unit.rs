@@ -1,6 +1,6 @@
 use eframe::egui::Ui;
 use session::Standing;
-use sim::{Refusal, Unit, UnitKind};
+use sim::{Moves, Refusal, RoadCondition, Unit, UnitKind};
 
 use super::{overview, parts};
 use crate::app::{Action, App};
@@ -116,20 +116,33 @@ fn found(app: &App, ui: &mut Ui, unit: &Unit, actions: &mut Vec<Action>) {
 }
 
 fn improve(app: &App, ui: &mut Ui, unit: &Unit, actions: &mut Vec<Action>) {
-    if unit.movement == 0 {
+    if unit.movement == Moves::ZERO {
         return;
     }
     let observation = &app.view.observation;
-    let mut key = "I";
+    let is_damaged = observation.map.tiles[&unit.at].tile.road == Some(RoadCondition::Damaged);
+    let mut next_key = "I";
     for improvement in app.view.book.improvements() {
+        let is_road = app.view.book.is_road(improvement);
         match observation.preview_improvement(&app.view.book, unit.id, improvement) {
             Ok(project) => {
                 let time = wording::turns(project.remaining);
-                let label = format!("Build {} in {time}", wording::one(improvement.id()));
+                let label = if is_road && is_damaged {
+                    format!("Repair the road in {time}")
+                } else {
+                    format!("Build {} in {time}", wording::one(improvement.id()))
+                };
+                let key = if is_road {
+                    "R"
+                } else {
+                    std::mem::take(&mut next_key)
+                };
                 if parts::command(ui, app.accepts_orders(), &label, key).clicked() {
                     actions.push(Action::Improve(Some(improvement)));
                 }
-                key = "";
+                if is_road {
+                    ui.label(theme::quiet("Quicker steps, and a link between cities"));
+                }
                 for effect in app.view.book.effects(improvement.id()) {
                     ui.label(theme::quiet(wording::effect(effect, false)));
                 }
@@ -150,6 +163,8 @@ fn improve(app: &App, ui: &mut Ui, unit: &Unit, actions: &mut Vec<Action>) {
                 let reason = match refusal {
                     Refusal::WrongTerrain(_) => "Wrong terrain.".into(),
                     Refusal::NotWorkable(_) => "Your land outside a city center only.".into(),
+                    Refusal::ForeignLand(_) => "This land belongs to another empire.".into(),
+                    Refusal::AlreadyImproved(_) if is_road => "This hex already has one.".into(),
                     Refusal::AlreadyImproved(_) => "This hex is already improved.".into(),
                     other => wording::refusal(&other),
                 };

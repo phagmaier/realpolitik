@@ -42,6 +42,9 @@ pub(crate) enum Source {
         terrain: Terrain,
         rounds: NonZeroU16,
     },
+    Road {
+        rounds: NonZeroU16,
+    },
     Resource(Deposit),
     Technology(Technology),
     Policy,
@@ -80,6 +83,7 @@ impl Source {
         matches!(
             self,
             Self::Improvement { .. }
+                | Self::Road { .. }
                 | Self::Building {
                     requires_unlock: true,
                     ..
@@ -177,7 +181,12 @@ impl Content {
         let improvements = file
             .entries
             .iter()
-            .filter(|(_, entry)| matches!(entry.source, Source::Improvement { .. }))
+            .filter(|(_, entry)| {
+                matches!(
+                    entry.source,
+                    Source::Improvement { .. } | Source::Road { .. }
+                )
+            })
             .map(|(id, _)| Improvement::named(id))
             .collect();
         let sources = || file.entries.iter().map(|(id, entry)| (id, &entry.source));
@@ -270,7 +279,7 @@ impl Content {
                     ));
                 }
                 if let Some(Count::WorkedImprovement(counted)) = &effect.per
-                    && !content.improvements.contains(counted)
+                    && !content.changes_yields(*counted)
                 {
                     return Err(format!(
                         "{}.per.worked_improvement: no improvement {:?}",
@@ -384,10 +393,31 @@ impl Content {
         Ok(())
     }
 
+    pub(crate) fn is_road(&self, improvement: Improvement) -> bool {
+        self.entries
+            .get(improvement.id())
+            .is_some_and(|entry| matches!(entry.source, Source::Road { .. }))
+    }
+
+    pub(crate) fn changes_yields(&self, improvement: Improvement) -> bool {
+        self.improvements.contains(&improvement) && !self.is_road(improvement)
+    }
+
     fn validate_graph(&self) -> Result<(), String> {
         let mut trained = BTreeSet::new();
+        let mut road = None;
         for (id, entry) in &self.entries {
             match &entry.source {
+                Source::Road { .. } => {
+                    if !entry.effects.is_empty() {
+                        return Err(format!("entries.{id}.effects: a road has no effects"));
+                    }
+                    if let Some(earlier) = road.replace(id) {
+                        return Err(format!(
+                            "entries.{id}.source.road: {earlier:?} is a road already"
+                        ));
+                    }
+                }
                 Source::Technology(tech) => {
                     for (index, parent) in tech.prerequisites.iter().enumerate() {
                         if self.technology(parent).is_none() {
@@ -429,7 +459,7 @@ impl Content {
                     return Err(format!("entries.{id}.effects: a process needs a yield"));
                 }
                 Source::Resource(deposit) => {
-                    if !self.improvements.contains(&deposit.improvement) {
+                    if !self.changes_yields(deposit.improvement) {
                         return Err(format!(
                             "entries.{id}.source.resource.improvement: no improvement {:?}",
                             deposit.improvement.id()

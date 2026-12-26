@@ -156,7 +156,8 @@ impl Journal {
                 }
             }
             if !continuing {
-                let mut path = Vec::with_capacity(usize::from(unit.kind.allowance()) + 1);
+                let mut path =
+                    Vec::with_capacity(usize::from(unit.kind.allowance().most_steps()) + 1);
                 path.push(from);
                 travel.push(Travel {
                     owner,
@@ -177,6 +178,7 @@ impl Journal {
                     }
                     Event::TileBought { city, tile, cost } => {
                         self.push(round, tile, News::Bought { city, cost });
+                        self.sightings(world.map(), round);
                     }
                     _ => {}
                 }
@@ -277,11 +279,13 @@ impl Journal {
         for unit in &map.contacts {
             self.contact(round, unit.owner, unit.id, unit.kind, unit.at);
         }
-        for &(at, owner) in &map.borders {
+        let foreign = map.tiles.iter();
+        let foreign = foreign.filter_map(|(&at, seen)| Some((at, seen, seen.foreign_owner?)));
+        for (at, seen, owner) in foreign {
             if self.met.insert(owner) {
                 self.push(round, at, News::Met { owner, unit: None });
             }
-            if let Some(name) = &map.tiles[&at].foreign_city
+            if let Some(name) = &seen.foreign_city
                 && self.cities.insert(at)
             {
                 self.push(

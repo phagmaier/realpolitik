@@ -5,22 +5,24 @@ pub use checkpoint::{Checkpoint, fingerprint};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
 use crate::city::{CITY_SPACING, City, CityId, CityReport, CityView, WORK_RADIUS, check_purchase};
 use crate::civilian::Civilians;
-use crate::definition::{InvalidDefinition, Rules, UnitId, WorldDefinition};
+use crate::definition::{InvalidDefinition, Rules, UnitId, WorldDefinition, invalid};
 use crate::exploration::{Exploration, MapView, Observation, UnitKind};
 use crate::hex::Hex;
 use crate::naming::Naming;
-use crate::passage::{Links, SeenLink, connections};
+use crate::network::{Network, Paved};
+use crate::passage::{Rights, connections, known_links};
 use crate::research::{Discoveries, Research};
 use crate::resource::Holder;
 use crate::{
-    ActorId, Connection, Content, Effects, Improved, Improvement, KnownLink, Ledger, LinkCondition,
-    LinkId, PassageRight, ProductKind, Project, Quantity, ResearchReport, Resource, Rulebook,
-    Stocks, Unit, UnitDefinition,
+    ActorId, Connection, Content, Effects, Improved, Improvement, KnownLink, Ledger, Link, LinkId,
+    Moves, PassageRight, ProductKind, Project, Quantity, ResearchReport, Resource, RoadCondition,
+    Rulebook, SeenTile, Stocks, Unit, UnitDefinition,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,10 +63,6 @@ pub enum Order {
         link: LinkId,
         empire: ActorId,
     },
-    SetLink {
-        link: LinkId,
-        condition: LinkCondition,
-    },
     EndTurn,
 }
 
@@ -74,8 +72,8 @@ pub enum Event {
     Moved {
         unit: UnitId,
         at: Hex,
-        spent: u8,
-        remaining: u8,
+        spent: Moves,
+        remaining: Moves,
         stopped_before: Option<Hex>,
     },
     CityFounded {
@@ -107,10 +105,6 @@ pub enum Event {
     PassageWithdrawn {
         link: LinkId,
         empire: ActorId,
-    },
-    LinkSet {
-        link: LinkId,
-        condition: LinkCondition,
     },
     TurnEnded {
         actor: ActorId,
@@ -148,10 +142,7 @@ pub enum Refusal {
     NotYourTurn,
     NoSuchUnit(UnitId),
     EmptyPath,
-    NotAdjacent {
-        from: Hex,
-        to: Hex,
-    },
+    NotAdjacent { from: Hex, to: Hex },
     Impassable(Hex),
     Occupied(Hex),
     InsufficientMovement(Hex),
@@ -167,10 +158,7 @@ pub enum Refusal {
     NeverFinishes(String),
     OffTheMap(Hex),
     CityCenter,
-    TooFarToWork {
-        tile: Hex,
-        distance: u32,
-    },
+    TooFarToWork { tile: Hex, distance: u32 },
     AlreadyLocked(Hex),
     NotLocked(Hex),
     TooClose,
@@ -189,16 +177,9 @@ pub enum Refusal {
     NoSuchLink(LinkId),
     NotController(LinkId),
     NotMet(ActorId),
-    NoPassage {
-        link: LinkId,
-        empire: ActorId,
-    },
+    NoPassage { link: LinkId, empire: ActorId },
     RoundBegan(u32),
-    LinkOutOfSight(LinkId),
-    LinkIs {
-        link: LinkId,
-        condition: LinkCondition,
-    },
+    ForeignLand(Hex),
 }
 
 impl fmt::Display for Refusal {
@@ -261,23 +242,15 @@ impl fmt::Display for Refusal {
             }
             Refusal::WrongTerrain(at) => write!(formatter, "unsuitable terrain at {at}"),
             Refusal::YieldLimit(at) => write!(formatter, "improvement exceeds yield limit at {at}"),
-            Refusal::NoSuchLink(LinkId(id)) => write!(formatter, "you know of no link {id:?}"),
-            Refusal::NotController(LinkId(id)) => {
-                write!(formatter, "you do not control link {id:?}")
-            }
+            Refusal::NoSuchLink(link) => write!(formatter, "you know of no link {link}"),
+            Refusal::NotController(link) => write!(formatter, "you do not control link {link}"),
             Refusal::NotMet(ActorId(id)) => write!(formatter, "you have not met empire {id}"),
             Refusal::NoPassage {
-                link: LinkId(id),
+                link,
                 empire: ActorId(empire),
-            } => write!(formatter, "empire {empire} has no passage over link {id:?}"),
+            } => write!(formatter, "empire {empire} has no passage over link {link}"),
             Refusal::RoundBegan(round) => write!(formatter, "round {round} has already begun"),
-            Refusal::LinkOutOfSight(LinkId(id)) => {
-                write!(formatter, "link {id:?} is out of sight")
-            }
-            Refusal::LinkIs {
-                link: LinkId(id),
-                condition,
-            } => write!(formatter, "link {id:?} is {condition}"),
+            Refusal::ForeignLand(at) => write!(formatter, "{at} belongs to another empire"),
         }
     }
 }
@@ -291,7 +264,7 @@ pub struct World {
     round: u32,
     seat: usize,
     actors: Vec<Actor>,
-    links: Links,
+    rights: Rights,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -301,8 +274,17 @@ pub struct Position<'a> {
     seat: usize,
     actors: Cow<'a, [Actor]>,
     improvements: Vec<Improved>,
-    #[serde(default, skip_serializing_if = "Links::is_empty")]
-    links: Cow<'a, Links>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    roads: Vec<Road>,
+    #[serde(default, skip_serializing_if = "Rights::is_empty")]
+    passage_rights: Cow<'a, Rights>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Road {
+    at: Hex,
+    condition: RoadCondition,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -310,6 +292,14 @@ pub struct Position<'a> {
 struct Actor {
     empire: Empire,
     exploration: Exploration,
+    #[serde(skip)]
+    routes: Routes,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Routes {
+    links: Arc<[KnownLink]>,
+    connections: Vec<Connection>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -340,7 +330,10 @@ impl World {
             let own = definition.cities.iter();
             let own = own.filter(|city| city.owner == exploration.view.actor);
             for (city, id) in own.zip((1..).map(CityId)) {
-                let new = City::new(id, naming.city(id), city.at, &exploration.view, &cities);
+                let mut new = City::new(id, naming.city(id), city.at, &exploration.view, &cities);
+                for &at in &city.land {
+                    new.claim(at);
+                }
                 cities.push(new.with_population(city.population.get().into()));
             }
             if effects.workers_granted() > 0 {
@@ -372,19 +365,27 @@ impl World {
                     civilians,
                 },
                 exploration,
+                routes: Routes::default(),
             });
         }
         let mut world = World {
-            links: Links::new(&rules, &definition.passage_rights),
+            rights: Rights::default(),
             rules,
             naming,
             round: 1,
             seat: 0,
             actors,
         };
+        for city in &definition.cities {
+            world.rules.set_road(city.at, Some(RoadCondition::Complete));
+        }
+        let granted = world.grant_from_the_start(&definition.passage_rights)?;
         for seat in 0..world.actors.len() {
             world.seat = seat;
             world.look_around();
+            if let Some(hexes) = granted.get(&world.map().actor) {
+                world.recall_roads(hexes);
+            }
             let actor = &mut world.actors[seat];
             let spawned = actor.empire.civilians.deliver(&actor.exploration.view);
             if !spawned.is_empty() {
@@ -393,8 +394,71 @@ impl World {
             }
         }
         world.seat = 0;
-        world.reveal();
+        world.reveal_and_find_routes();
         Ok(world)
+    }
+
+    fn grant_from_the_start(
+        &mut self,
+        rights: &[PassageRight],
+    ) -> Result<BTreeMap<ActorId, BTreeSet<Hex>>, InvalidDefinition> {
+        let network = self.true_network();
+        let mut granted = BTreeMap::<_, BTreeSet<_>>::new();
+        for (index, right) in rights.iter().enumerate() {
+            let refuse = |name: &str, problem: &str| {
+                let field = format!("passage_rights[{index}].{name}");
+                Err(invalid(field, problem.into()))
+            };
+            let Some(link) = network.link(right.link) else {
+                return refuse("link", &format!("no link {}", right.link));
+            };
+            let Some(controller) = link.controller else {
+                return refuse("link", "nobody controls it, so anyone may use it");
+            };
+            if controller == right.empire {
+                return refuse("empire", "it controls the link itself");
+            }
+            if !self.is_seat(right.empire) {
+                return refuse("empire", "unknown actor");
+            }
+            if right.until.is_some_and(|end| end <= 1) {
+                return refuse("until", "a right that ends must last through round 1");
+            }
+            if self.rights.over(link, right.empire, 1).is_some() {
+                return refuse("link", "this right is listed twice");
+            }
+            let rules = &self.rules;
+            let beside = |at| rules.roads_beside(at);
+            self.rights.grant(link, right.empire, right.until, beside);
+            let known = granted.entry(controller).or_default();
+            known.extend(link.steps().flat_map(|(from, to)| [from, to]));
+        }
+        Ok(granted)
+    }
+
+    fn is_seat(&self, actor: ActorId) -> bool {
+        let mut seats = self.actors.iter();
+        seats.any(|seat| seat.exploration.view.actor == actor)
+    }
+
+    fn city_over(&self, at: Hex) -> Option<(ActorId, &City)> {
+        self.actors.iter().find_map(|actor| {
+            let city = actor.empire.cities.iter().find(|city| city.holds(at))?;
+            Some((actor.exploration.view.actor, city))
+        })
+    }
+
+    fn true_network(&self) -> Network {
+        let roads = self.rules.roads().map(|(at, condition)| {
+            let city = self.city_over(at);
+            let road = Paved {
+                owner: city.map(|(owner, _)| owner),
+                is_center: city.is_some_and(|(_, city)| city.at == at),
+                condition,
+            };
+            (at, road)
+        });
+        Network::derive(roads.collect())
     }
 
     pub fn position(&self) -> Position<'_> {
@@ -408,7 +472,12 @@ impl World {
                 .iter()
                 .map(|(&at, &improvement)| Improved { at, improvement })
                 .collect(),
-            links: Cow::Borrowed(&self.links),
+            roads: self
+                .rules
+                .roads()
+                .map(|(at, condition)| Road { at, condition })
+                .collect(),
+            passage_rights: Cow::Borrowed(&self.rights),
         }
     }
 
@@ -430,21 +499,29 @@ impl World {
         {
             return Err("invalid saved round or seats".into());
         }
-        let is_seat = |actor| definition.seats().any(|seat| seat == actor);
-        position.links.validate(&rules, is_seat)?;
-        for actor in &actors {
-            for (id, seen) in &actor.exploration.links {
-                if !rules.links.contains_key(id) || !(1..=position.round).contains(&seen.last_seen)
-                {
-                    return Err(format!("invalid saved knowledge of link {:?}", id.0));
-                }
+        let initial: Vec<_> = rules.roads().map(|(at, _)| at).collect();
+        for &at in &initial {
+            rules.set_road(at, None);
+        }
+        for Road { at, condition } in position.roads {
+            let tile = rules.tile(at);
+            if !rules.size.contains(at) || tile.terrain.land_cost().is_none() || tile.road.is_some()
+            {
+                return Err(format!("invalid saved road at {at}"));
             }
+            rules.set_road(at, Some(condition));
+        }
+        if let Some(at) = initial.iter().find(|&&at| rules.tile(at).road.is_none()) {
+            return Err(format!("the saved road at {at} is missing"));
         }
         for change in position.improvements {
             let invalid =
                 |problem| format!("invalid saved improvement at {}: {problem}", change.at);
             if !rules.size.contains(change.at) {
                 return Err(invalid(Refusal::OffTheMap(change.at)));
+            }
+            if rules.book.is_road(change.improvement) {
+                return Err(invalid(Refusal::NoSuchImprovement(change.improvement)));
             }
             rules.improve(change).map_err(invalid)?;
         }
@@ -486,20 +563,11 @@ impl World {
             if map.size != rules.size {
                 return Err("saved map size disagrees with the initial world".into());
             }
-            for seen in map.tiles.values() {
-                rules
-                    .book
-                    .check_improvement(&seen.tile)
-                    .map_err(|e| format!("invalid saved memory of {}: {e}", seen.tile.at))?;
-                if seen.tile.resource != rules.tile(seen.tile.at).resource {
-                    return Err(format!(
-                        "invalid saved memory of {}: wrong resource",
-                        seen.tile.at
-                    ));
-                }
-            }
             for (index, city) in empire.cities.iter().enumerate() {
-                if city.id.0 as usize != index + 1 || !city.territory.contains(&city.at) {
+                if city.id.0 as usize != index + 1
+                    || !city.territory.contains(&city.at)
+                    || !rules.tile(city.at).has_road()
+                {
                     return Err(format!("invalid saved city at {}", city.at));
                 }
                 if !names.insert(city.name.clone()) {
@@ -525,7 +593,37 @@ impl World {
                     )
                     .map_err(|e| format!("invalid saved queue in city {}: {e}", city.id.0))?;
             }
-            actor.exploration.update_sight(&rules, &empire.cities);
+            let is_rival = |it| it != map.actor && definition.seats().any(|seat| seat == it);
+            for (&at, seen) in &map.tiles {
+                let never_laid = seen.tile.road.is_some() && rules.tile(at).road.is_none();
+                let problem = if !rules.size.contains(at) {
+                    Some("off the map")
+                } else if never_laid {
+                    Some("no road was laid there")
+                } else if !(1..=position.round).contains(&seen.last_seen) {
+                    Some("seen in no round so far")
+                } else if seen.foreign_owner.is_some_and(|owner| !is_rival(owner)) {
+                    Some("no such foreign owner")
+                } else {
+                    None
+                };
+                if let Some(problem) = problem {
+                    return Err(format!("invalid saved memory of {at}: {problem}"));
+                }
+                rules
+                    .book
+                    .check_improvement(&seen.tile)
+                    .map_err(|e| format!("invalid saved memory of {}: {e}", seen.tile.at))?;
+                if seen.tile.resource != rules.tile(seen.tile.at).resource {
+                    return Err(format!(
+                        "invalid saved memory of {}: wrong resource",
+                        seen.tile.at
+                    ));
+                }
+            }
+            let exploration = &mut actor.exploration;
+            exploration.update_sight(&rules, &actor.empire.cities);
+            exploration.map_everything_remembered(&actor.empire.cities);
         }
         let mut world = Self {
             rules,
@@ -533,9 +631,15 @@ impl World {
             round: position.round,
             seat: position.seat,
             actors,
-            links: position.links.into_owned(),
+            rights: position.passage_rights.into_owned(),
         };
-        world.reveal();
+        let owner = |at| {
+            let has_road = world.rules.tile(at).road.is_some();
+            let (owner, _) = world.city_over(at).filter(|_| has_road)?;
+            Some(owner)
+        };
+        world.rights.validate(owner, |actor| world.is_seat(actor))?;
+        world.reveal_and_find_routes();
         Ok(world)
     }
 
@@ -557,11 +661,17 @@ impl World {
     }
 
     fn reveal(&mut self) {
-        self.look_around();
-        self.learn_links();
+        if self.look_around() {
+            self.find_routes();
+        }
     }
 
-    fn look_around(&mut self) {
+    fn reveal_and_find_routes(&mut self) {
+        self.look_around();
+        self.find_routes();
+    }
+
+    fn look_around(&mut self) -> bool {
         let (earlier, rest) = self.actors.split_at_mut(self.seat);
         let (active, later) = rest.split_first_mut().unwrap();
         let exploration = &mut active.exploration;
@@ -611,59 +721,93 @@ impl World {
                 }
             }
         }
+        let cities = &active.empire.cities;
+        let changes = exploration.unmapped_roads(&exploration.view.visible, cities);
+        exploration.map_roads(&changes);
+        !changes.is_empty()
     }
 
-    fn learn_links(&mut self) {
-        let round = self.round;
-        let exploration = &mut self.actors[self.seat].exploration;
-        let (view, known) = (&exploration.view, &mut exploration.links);
-        for (id, link) in &self.rules.links {
-            let condition = self.links.conditions[id];
-            let planned = condition == LinkCondition::Unbuilt && link.controller.is_some();
-            let in_sight = !planned && link.ends.iter().any(|end| view.visible.contains(end));
-            if in_sight
-                || link.controller == Some(view.actor)
-                || self.links.has_right(id, view.actor, round)
-            {
-                let last_seen = round;
-                known.insert(
-                    id.clone(),
-                    SeenLink {
-                        condition,
-                        last_seen,
-                    },
-                );
+    fn find_routes(&mut self) {
+        let covered = self.rights.hexes_open_to(self.map().actor, self.round);
+        let meeting = covered.iter().flat_map(|&at| self.rules.roads_beside(at));
+        self.recall_roads(&covered.iter().copied().chain(meeting).collect());
+        let (connections, used) = loop {
+            let links = self.links_with(&BTreeSet::new());
+            let connections = connections(&links, |_| true, self.places());
+            let used: BTreeSet<_> = connections.iter().flat_map(Connection::links).collect();
+            let used = links.iter().filter(|known| used.contains(&known.link.id));
+            let used: BTreeSet<_> = used
+                .flat_map(|known| known.link.hexes.iter().copied())
+                .collect();
+            if !self.recall_roads(&used) {
+                break (connections, used);
             }
-        }
-        while self.finds_a_used_link_changed() {}
+        };
+        let informed = covered.into_iter().chain(used).collect();
+        self.actors[self.seat].routes = Routes {
+            links: self.links_with(&informed).into(),
+            connections,
+        };
     }
 
-    fn finds_a_used_link_changed(&mut self) -> bool {
-        let last_seen = self.round;
-        let connections = self.connections(self.round);
-        let known = &mut self.actors[self.seat].exploration.links;
-        let mut changed = false;
-        for id in connections.iter().flat_map(Connection::links) {
-            let condition = self.links.conditions[id];
-            let seen = SeenLink {
-                condition,
-                last_seen,
-            };
-            let before = known.insert(id.clone(), seen);
-            changed |= before.is_some_and(|before| before.condition != condition);
+    fn recall_roads(&mut self, hexes: &BTreeSet<Hex>) -> bool {
+        let out_of_sight = hexes.difference(&self.map().visible);
+        let present: Vec<_> = out_of_sight
+            .map(|&at| {
+                let city = self.city_over(at);
+                let center = city.filter(|(_, city)| city.at == at);
+                let seen = SeenTile {
+                    tile: self.rules.tile(at),
+                    last_seen: self.round,
+                    foreign_owner: city.map(|(owner, _)| owner),
+                    foreign_city: center.map(|(_, city)| city.name.clone()),
+                };
+                (at, seen)
+            })
+            .collect();
+        let actor = &mut self.actors[self.seat];
+        let exploration = &mut actor.exploration;
+        for (at, now) in present {
+            exploration.met.extend(now.foreign_owner);
+            let seen = exploration.view.tiles.entry(at);
+            let seen = seen.or_insert_with(|| now.clone());
+            seen.tile.road = now.tile.road;
+            seen.foreign_owner = now.foreign_owner;
+            seen.foreign_city = now.foreign_city;
         }
-        changed
+        let changes = exploration.unmapped_roads(hexes, &actor.empire.cities);
+        exploration.map_roads(&changes);
+        !changes.is_empty()
     }
 
-    fn known_links(&self, rights_in_round: u32) -> Vec<KnownLink> {
+    fn links_with(&self, informed: &BTreeSet<Hex>) -> Vec<KnownLink> {
         let exploration = &self.actors[self.seat].exploration;
-        self.links.known(exploration, &self.rules, rights_in_round)
+        let actor = exploration.view.actor;
+        let network = &exploration.network;
+        known_links(network, &self.rights, actor, self.round, informed)
     }
 
-    fn connections(&self, rights_in_round: u32) -> Vec<Connection> {
+    fn places(&self) -> impl Iterator<Item = (Hex, u32)> {
         let cities = self.actors[self.seat].empire.cities.iter();
-        let places = cities.map(|city| (city.at, city.population()));
-        connections(&self.known_links(rights_in_round), self.round, places)
+        cities.map(|city| (city.at, city.population()))
+    }
+
+    fn connections(&self) -> Vec<Connection> {
+        let found = self.actors[self.seat].routes.connections.iter().cloned();
+        found
+            .zip(self.places())
+            .map(|(connection, (_, population))| connection.for_population(population))
+            .collect()
+    }
+
+    fn connections_next_round(&self) -> Vec<Connection> {
+        let actor = &self.actors[self.seat];
+        let map = &actor.exploration.view;
+        let mut links = actor.routes.links.to_vec();
+        for known in &mut links {
+            known.permitted = self.rights.permits(&known.link, map.actor, self.round + 1);
+        }
+        connections(&links, |known| map.is_certain(known), self.places())
     }
 
     fn discoveries(&self) -> Discoveries {
@@ -711,9 +855,10 @@ impl World {
         match order {
             Order::Move { unit, path } => Ok(vec![self.move_unit(*unit, path, step)?]),
             Order::FoundCity { settler } => {
-                let events = actor.found_city(*settler, &self.naming[self.seat])?;
+                let (city, at) = actor.found_city(*settler, &self.naming[self.seat])?;
+                self.rules.set_road(at, Some(RoadCondition::Complete));
                 self.reveal();
-                Ok(events)
+                Ok(vec![Event::CityFounded { city, at }])
             }
             Order::SetProduction { city, queue } => {
                 let resources = self.connected_city(*city)?.resources;
@@ -722,23 +867,25 @@ impl World {
             }
             Order::LockCitizen { city, tile } => actor.lock_citizen(*city, *tile),
             Order::ReleaseCitizen { city, tile } => actor.release_citizen(*city, *tile),
-            Order::BuyTile { city, tile } => actor.buy_tile(*city, *tile),
+            Order::BuyTile { city, tile } => {
+                let events = actor.buy_tile(*city, *tile)?;
+                self.reveal();
+                Ok(events)
+            }
             Order::Improve {
                 worker,
                 improvement,
             } => {
-                let unit = actor
-                    .exploration
-                    .view
-                    .units
-                    .iter_mut()
-                    .find(|u| u.id == *worker)
-                    .ok_or(Refusal::NoSuchUnit(*worker))?;
+                let map = &mut actor.exploration.view;
+                let index = map.unit_index(*worker)?;
+                let cities = actor.empire.cities.iter();
+                let cities = cities.map(|city| (city.at, &city.territory));
+                let ground = map.ground(map.units[index].at, cities);
                 let project = actor.empire.civilians.start(
-                    unit,
+                    &mut map.units[index],
                     *improvement,
+                    ground,
                     &self.rules,
-                    &actor.empire.cities,
                     &actor.empire.effects,
                 )?;
                 Ok(vec![Event::ImprovementStarted(project)])
@@ -754,26 +901,26 @@ impl World {
                 Ok(vec![Event::ResearchSet { queue: ordered }])
             }
             Order::GrantPassage(right) => {
-                self.require_control(&right.link)?;
+                let link = self.controlled(right.link)?;
                 if !self.met().contains(&right.empire) {
                     return Err(Refusal::NotMet(right.empire));
                 }
                 if let Some(end) = right.until.filter(|&end| end <= self.round) {
                     return Err(Refusal::RoundBegan(end));
                 }
-                self.links.grant(right.clone());
+                let beside = |at| self.rules.roads_beside(at);
+                self.rights.grant(&link, right.empire, right.until, beside);
                 Ok(vec![Event::PassageGranted(right.clone())])
             }
-            Order::WithdrawPassage { link, empire } => {
-                self.require_control(link)?;
-                let (link, empire) = (link.clone(), *empire);
-                if !self.links.has_right(&link, empire, self.round) {
-                    return Err(Refusal::NoPassage { link, empire });
+            &Order::WithdrawPassage { link: id, empire } => {
+                let link = self.controlled(id)?;
+                if self.rights.over(&link, empire, self.round).is_none() {
+                    return Err(Refusal::NoPassage { link: id, empire });
                 }
-                self.links.withdraw(&link, empire);
-                Ok(vec![Event::PassageWithdrawn { link, empire }])
+                let beside = |at| self.rules.roads_beside(at);
+                self.rights.withdraw(&link, empire, beside);
+                Ok(vec![Event::PassageWithdrawn { link: id, empire }])
             }
-            Order::SetLink { link, condition } => self.set_link(link, *condition),
             Order::EndTurn => Ok(vec![Event::TurnEnded {
                 actor: self.map().actor,
                 round: self.round,
@@ -782,48 +929,16 @@ impl World {
         }
     }
 
-    fn controller(&self, link: &LinkId) -> Result<Option<ActorId>, Refusal> {
-        let known = &self.actors[self.seat].exploration.links;
-        if !known.contains_key(link) {
-            return Err(Refusal::NoSuchLink(link.clone()));
+    fn controlled(&self, id: LinkId) -> Result<Link, Refusal> {
+        let exploration = &self.actors[self.seat].exploration;
+        let link = exploration
+            .network
+            .link(id)
+            .ok_or(Refusal::NoSuchLink(id))?;
+        if link.controller != Some(exploration.view.actor) {
+            return Err(Refusal::NotController(id));
         }
-        Ok(self.rules.links[link].controller)
-    }
-
-    fn require_control(&self, link: &LinkId) -> Result<(), Refusal> {
-        if self.controller(link)? != Some(self.map().actor) {
-            return Err(Refusal::NotController(link.clone()));
-        }
-        Ok(())
-    }
-
-    fn set_link(&mut self, id: &LinkId, next: LinkCondition) -> Result<Vec<Event>, Refusal> {
-        if self.controller(id)?.is_some() {
-            self.require_control(id)?;
-        }
-        let link = id.clone();
-        let known = &mut self.actors[self.seat].exploration.links;
-        let SeenLink {
-            condition,
-            last_seen,
-        } = known[id];
-        if last_seen < self.round {
-            return Err(Refusal::LinkOutOfSight(link));
-        }
-        if !condition.can_become(next) {
-            return Err(Refusal::LinkIs { link, condition });
-        }
-        let condition = next;
-        known.insert(
-            id.clone(),
-            SeenLink {
-                condition,
-                last_seen,
-            },
-        );
-        self.links.conditions.insert(id.clone(), condition);
-        self.learn_links();
-        Ok(vec![Event::LinkSet { link, condition }])
+        Ok(link.clone())
     }
 
     pub fn capital(&self) -> Option<Hex> {
@@ -848,9 +963,14 @@ impl World {
     }
 
     pub fn observe(&self) -> Observation {
-        let empire = &self.actors[self.seat].empire;
+        let Actor {
+            empire,
+            exploration,
+            routes,
+        } = &self.actors[self.seat];
+        let actor = exploration.view.actor;
         let discoveries = self.discoveries();
-        let connections = self.connections(self.round);
+        let connections = self.connections();
         let resources = empire.stocks(&self.rules, self.map(), &connections);
         let cities: Vec<_> = empire
             .cities
@@ -887,11 +1007,11 @@ impl World {
             projects: empire.civilians.projects.values().copied().collect(),
             pending: empire.civilians.pending.clone(),
             cities,
-            links: self.known_links(self.round),
-            passage_rights: self
-                .links
-                .rights_concerning(self.map().actor, &self.rules, self.round),
+            passage_rights: self.rights.concerning(actor, &routes.links, self.round),
+            links: routes.links.clone(),
             map: self.map().clone(),
+            network: exploration.network.clone(),
+            rights: self.rights.of(actor),
         }
     }
 
@@ -901,7 +1021,7 @@ impl World {
 
     fn connected_city(&self, id: CityId) -> Result<ConnectedCity<'_>, Refusal> {
         let empire = &self.actors[self.seat].empire;
-        let mut connections = self.connections(self.round);
+        let mut connections = self.connections();
         let mut resources = empire.stocks(&self.rules, self.map(), &connections);
         let index = empire.cities.iter().position(|city| city.id == id);
         let index = index.ok_or(Refusal::NoSuchCity(id))?;
@@ -942,16 +1062,16 @@ impl World {
             self.map(),
             self.round + 1,
             &self.discoveries(),
-            self.connections(self.round + 1),
+            self.connections_next_round(),
         )
     }
 
     pub fn begin_turn(&mut self, seat: usize, round: u32) -> Settlement {
         self.seat = seat;
         self.round = round;
-        self.reveal();
+        self.reveal_and_find_routes();
         let discoveries = self.discoveries();
-        let connections = self.connections(round);
+        let connections = self.connections();
         let actor = &mut self.actors[seat];
         let settlement = actor.empire.settle(
             &self.rules,
@@ -971,7 +1091,8 @@ impl World {
             .units
             .extend_from_slice(&settlement.spawned);
         actor.exploration.refresh(&actor.empire.civilians.projects);
-        if !settlement.spawned.is_empty() || !settlement.improved.is_empty() {
+        let land_grew = settlement.cities.iter().any(|city| city.claimed.is_some());
+        if land_grew || !settlement.spawned.is_empty() || !settlement.improved.is_empty() {
             self.reveal();
         }
         settlement
@@ -982,7 +1103,7 @@ impl World {
             .map()
             .units
             .iter()
-            .filter(|unit| unit.movement > 0)
+            .filter(|unit| unit.movement > Moves::ZERO)
             .map(|unit| match unit.kind {
                 UnitKind::Settler => Unresolved::IdleSettler { settler: unit.id },
                 _ => Unresolved::IdleUnit { unit: unit.id },
@@ -1007,7 +1128,7 @@ impl World {
             && empire
                 .cities
                 .iter()
-                .zip(self.connections(self.round))
+                .zip(self.connections())
                 .any(|(city, connection)| {
                     let (ledger, _) =
                         city.output(&self.rules, &empire.effects, &connection, self.round);
@@ -1025,7 +1146,7 @@ impl Actor {
             .ok_or(Refusal::NoSuchCity(id))
     }
 
-    fn found_city(&mut self, id: UnitId, naming: &Naming) -> Result<Vec<Event>, Refusal> {
+    fn found_city(&mut self, id: UnitId, naming: &Naming) -> Result<(CityId, Hex), Refusal> {
         let units = &mut self.exploration.view.units;
         let index = units
             .iter()
@@ -1044,7 +1165,7 @@ impl Actor {
             &self.exploration.view,
             &self.empire.cities,
         ));
-        Ok(vec![Event::CityFounded { city, at }])
+        Ok((city, at))
     }
 
     fn set_production(

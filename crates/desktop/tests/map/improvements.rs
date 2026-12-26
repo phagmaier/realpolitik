@@ -48,7 +48,7 @@ fn rules_with(names: &[&str]) -> String {
     rules.to_string()
 }
 
-fn hillside(rules: &str) -> Session {
+fn hillside(rules: &str, road: Option<&str>) -> Session {
     let tiles = (0..9 * 5).map(|index| {
         let at = hex(index % 9, index / 9);
         let improvement = match at {
@@ -59,7 +59,8 @@ fn hillside(rules: &str) -> Session {
         };
         json!({
             "at": at, "terrain": "hill", "yields": {"production": 1},
-            "improvement": improvement
+            "improvement": improvement,
+            "road": road.filter(|_| at == WORKED)
         })
     });
     let world = json!({
@@ -77,9 +78,13 @@ fn hillside(rules: &str) -> Session {
 }
 
 fn opened(name: &str, rules: &str) -> Table {
+    opened_with(name, rules, None)
+}
+
+fn opened_with(name: &str, rules: &str, road: Option<&str>) -> Table {
     let folder = fresh_folder(name);
     fs::create_dir_all(&folder).unwrap();
-    let game = hillside(rules);
+    let game = hillside(rules, road);
     game.save(&folder.join("quicksave.json")).unwrap();
     let mut table = Table::open_under(rules, folder, LAPTOP);
     table.key(Key::F9);
@@ -215,7 +220,7 @@ pub(crate) fn darkness(capture: &Capture, disc: Rect) -> Vec<bool> {
 #[ignore = "needs a graphics device and the window-check shell"]
 fn real_window_shows_a_default_symbol_unlike_the_others_in_gray() {
     let rules = rules_with(&[ADDED]);
-    let game = hillside(&rules);
+    let game = hillside(&rules, None);
     let Pair {
         mut stage,
         mut table,
@@ -246,4 +251,33 @@ fn real_window_shows_a_default_symbol_unlike_the_others_in_gray() {
     table.key(Key::F1);
     measure(&stage, &mut table, "improvements-guide");
     assert!(stage.close_game(), "the game closed cleanly");
+}
+
+#[test]
+fn a_worker_builds_and_repairs_a_road_with_its_own_button_or_key() {
+    let road = Command::Play(Order::Improve {
+        worker: WORKER,
+        improvement: Improvement::named("road"),
+    });
+    for (name, condition, button) in [
+        ("new", None, "Build a road in 2 turns"),
+        ("damaged", Some("damaged"), "Repair the road in 2 turns"),
+    ] {
+        let mut table = opened_with(&format!("road-{name}"), &rules_with(&[ADDED]), condition);
+        assert!(!table.reads("Damaged road"));
+        table.point(Hands::Keyboard, WORKED);
+        assert_eq!(table.reads("Damaged road"), condition.is_some());
+        table.select(Hands::Pointer, WORKED, Selection::Unit(WORKER));
+        assert_eq!(table.push(button), std::slice::from_ref(&road));
+        table.select(Hands::Pointer, WORKED, Selection::Unit(WORKER));
+        assert!(table.reads("Building a road: 2 turns left"));
+
+        let mut table = opened_with(
+            &format!("road-key-{name}"),
+            &rules_with(&[ADDED]),
+            condition,
+        );
+        table.select(Hands::Keyboard, WORKED, Selection::Unit(WORKER));
+        assert_eq!(table.key(Key::R), std::slice::from_ref(&road));
+    }
 }

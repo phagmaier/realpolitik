@@ -30,7 +30,7 @@ use rivals::{Memory, Turn};
 use serde_json::{Value, json};
 use session::Session;
 use sim::{
-    ActorId, CityView, Hex, MapSize, Order, Unit, UnitDefinition, UnitId, UnitKind,
+    ActorId, CityView, Hex, MapSize, Moves, Order, Unit, UnitDefinition, UnitId, UnitKind,
     WorldDefinition, Yields,
 };
 use table::{Hands, RULES, Table, fresh_folder, overlapping};
@@ -276,7 +276,7 @@ fn look(table: &mut Table, looking: Looking) {
         }
         Looking::ForARoute => {
             let mut units = observation.map.units.iter();
-            let unit = units.find(|unit| unit.movement > 0).unwrap();
+            let unit = units.find(|unit| unit.movement > Moves::ZERO).unwrap();
             table.select(Hands::Keyboard, unit.at, Selection::Unit(unit.id));
             hop(table, Modifiers::NONE, Key::Y);
         }

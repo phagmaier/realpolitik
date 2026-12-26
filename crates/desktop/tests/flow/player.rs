@@ -50,7 +50,7 @@ fn subject(order: &Order) -> Subject {
         | Order::ReleaseCitizen { city, .. }
         | Order::BuyTile { city, .. } => Subject::City(city),
         Order::SetResearch { .. } => Subject::Research,
-        Order::GrantPassage(_) | Order::WithdrawPassage { .. } | Order::SetLink { .. } => {
+        Order::GrantPassage(_) | Order::WithdrawPassage { .. } => {
             unreachable!("only a script gives orders for links")
         }
         Order::EndTurn => unreachable!("ending the turn is nobody's order"),

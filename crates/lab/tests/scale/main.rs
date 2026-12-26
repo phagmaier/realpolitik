@@ -1,5 +1,4 @@
 mod clock;
-mod roads;
 mod world;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,9 +8,8 @@ use std::path::{Path, PathBuf};
 
 use clock::Clock;
 use rivals::{Memory, Turn};
-use roads::{Network, lay_roads, lets_through};
 use session::Session;
-use sim::{ActorId, CITY_SPACING, Event, Order, World, fingerprint};
+use sim::{ActorId, CITY_SPACING, Connection, Event, Order, World, fingerprint};
 use world::{
     CITY_STATES, EMPIRES, HUMAN, Holdings, Land, ROUND, SEED, definition, is_city_state,
     play_human_orders, write_save, write_save_with_history,
@@ -19,7 +17,6 @@ use world::{
 
 const WAITS: usize = 20;
 const ORDER_LIMIT: usize = 4096;
-const REPEATS: usize = 20;
 
 fn path(name: &str) -> PathBuf {
     Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("scale-{name}.json"))
@@ -94,20 +91,24 @@ fn every_seat_ends_its_own_turn_and_a_resumed_game_plays_the_same_round() {
 }
 
 #[test]
-fn stand_in_roads_join_every_city_until_foreign_links_close() {
-    let land = Land::new();
-    let network = Network::derive(&land, lay_roads(&land));
-    let capital = land.centers(HUMAN)[0];
-    let open = network.routes(capital, |_| true);
-    for site in &land.sites {
-        let route = &open[&site.at];
-        let costs = route.links.iter().map(|&link| network.links[link].cost);
-        assert_eq!(costs.sum::<u32>(), route.cost);
-        assert!(route.cost >= capital.distance(site.at));
+fn real_roads_join_every_city_of_the_player_and_nearly_all_others() {
+    let (_, game) = opened("roads", &Holdings::late_game());
+    let mut world = game.world().clone();
+    let mut joined = [0; EMPIRES as usize];
+    for (seat, joined) in joined.iter_mut().enumerate() {
+        world.begin_turn(seat, ROUND + 1);
+        let seen = world.observe();
+        assert!(seen.links.len() > 4_000, "{} links", seen.links.len());
+        for city in &seen.cities {
+            if let Connection::Connected(route) = &city.connection {
+                let steps = seen.cities[0].at.distance(city.at);
+                assert!(route.cost >= u64::from(steps));
+                *joined += 1;
+            }
+        }
     }
-    let closed = network.routes(capital, |controller| controller == HUMAN);
-    assert!(land.centers(HUMAN).iter().all(|at| closed.contains_key(at)));
-    assert!(closed.len() < open.len());
+    assert_eq!(joined[0], 12);
+    assert!(joined.iter().sum::<usize>() >= 90, "{joined:?}");
 }
 
 fn hand_over(world: &mut World, clock: &mut Clock) {
@@ -179,29 +180,6 @@ fn measure_single_steps(world: &World, clock: &mut Clock) {
     clock.time("one order's checkpoint", || world.checkpoint(false));
 }
 
-fn measure_stand_in_connections(clock: &mut Clock) {
-    let land = Land::new();
-    let roads = lay_roads(&land);
-    let network = Network::derive(&land, roads.clone());
-    println!(
-        "stand-in roads: {} hexes, {} links",
-        network.roads.len(),
-        network.links.len()
-    );
-    for _ in 0..REPEATS {
-        let roads = roads.clone();
-        clock.time("stand-in: derive every link", || {
-            Network::derive(&land, roads)
-        });
-        for traveler in (1..=EMPIRES).map(ActorId) {
-            let capital = land.centers(traveler)[0];
-            clock.time("stand-in: route one empire", || {
-                network.routes(capital, |controller| lets_through(traveler, controller))
-            });
-        }
-    }
-}
-
 #[test]
 #[ignore = "takes two minutes; run alone in a release build"]
 fn measure_late_waits() {
@@ -240,7 +218,6 @@ fn measure_late_waits() {
         game.world().round(),
         fs::metadata(&autosave).unwrap().len() / 1_000_000
     );
-    measure_stand_in_connections(&mut singles);
     waits.report_calls();
     systems.report_waits();
     singles.report_calls();

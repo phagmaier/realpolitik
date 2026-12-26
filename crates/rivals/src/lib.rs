@@ -2,13 +2,14 @@ mod expansion;
 mod growth;
 mod memory;
 mod outlook;
+mod roads;
 mod scouting;
 mod trace;
 
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
-use sim::{CityId, Hex, Journeys, Observation, Order, Rulebook, Unit, UnitId, UnitKind};
+use sim::{CityId, Hex, Journeys, Moves, Observation, Order, Rulebook, Unit, UnitId, UnitKind};
 
 use outlook::Outlook;
 
@@ -49,7 +50,7 @@ impl<'a> Turn<'a> {
             .units
             .iter()
             .filter(|unit| {
-                (unit.movement > 0 || unit.kind == UnitKind::Settler)
+                (unit.movement > Moves::ZERO || unit.kind == UnitKind::Settler)
                     && kinds.contains(&unit.kind)
                     && !self.finished_units.contains(&unit.id)
             })
@@ -78,7 +79,7 @@ impl<'a> Turn<'a> {
             other.id != unit.id
                 && other.at == *next
                 && other.kind.same_slot(unit.kind)
-                && other.movement > 0
+                && other.movement > Moves::ZERO
         })?;
         let exits = map.reachable(blocker.id).ok()?;
         let exit = exits.iter().map(|exit| exit.at).min_by_key(|at| {

@@ -2,91 +2,16 @@
 mod common;
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
+use common::closed_pass::*;
 use common::{RULES, assert_rejected, lab, printed, run_text};
 use serde_json::{Value, json};
 use session::Session;
 use sim::{
-    ActorId, Blocked, CityId, CityReport, CityView, Connection, Event, LinkChange, LinkCondition,
-    LinkId, Order, Refusal, Resource, Settlement, Stock, UnitKind, WorldDefinition,
+    ActorId, Blocked, CityId, CityReport, CityView, Connection, Hex, LinkChange, Refusal, Resource,
+    RoadCondition, Stock, UnitKind,
 };
-
-const A: CityId = CityId(1);
-const B: CityId = CityId(2);
-
-fn fixture_path() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenarios/closed-pass.json")
-}
-
-fn fixture() -> Value {
-    serde_json::from_str(&fs::read_to_string(fixture_path()).unwrap()).unwrap()
-}
-
-fn path(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("passage-{name}.json"))
-}
-
-fn opened(world: &Value) -> Session {
-    let world: WorldDefinition = serde_json::from_value(world.clone()).unwrap();
-    Session::new(world, RULES).unwrap()
-}
-
-fn give(game: &mut Session, order: &Value) -> Result<Vec<Event>, Refusal> {
-    let order: Order = serde_json::from_value(order.clone()).unwrap();
-    let actor = game.world().map().actor;
-    game.play(actor, &order).map(|committed| committed.events)
-}
-
-fn end_turn(game: &mut Session) -> Settlement {
-    match give(game, &json!("end_turn")).unwrap().pop() {
-        Some(Event::Settled(settlement)) => settlement,
-        other => panic!("expected a settlement, got {other:?}"),
-    }
-}
-
-fn next_round(game: &mut Session, rival_orders: &[Value]) -> Settlement {
-    end_turn(game);
-    for order in rival_orders {
-        give(game, order).unwrap();
-    }
-    end_turn(game)
-}
-
-fn withdraw() -> Value {
-    json!({"withdraw_passage": {"link": "p2", "empire": 1}})
-}
-
-fn grant() -> Value {
-    json!({"grant_passage": {"link": "p2", "empire": 1}})
-}
-
-fn set(link: &str, condition: &str) -> Value {
-    json!({"set_link": {"link": link, "condition": condition}})
-}
-
-fn link(id: &str) -> LinkId {
-    LinkId(id.into())
-}
-
-fn preview(game: &Session, id: &str, change: LinkChange) -> Result<Vec<CityView>, Refusal> {
-    let world = game.world();
-    world
-        .observe()
-        .preview_link(world.rulebook(), &link(id), change)
-}
-
-fn connection(game: &Session) -> Value {
-    json!(game.world().inspect_city(B).unwrap().connection)
-}
-
-fn connected(cost: u32, links: &[&str]) -> Value {
-    json!({"connected": {"cost": cost, "links": links}})
-}
-
-fn isolated(unhappy: u32, blocked_by: &[&str]) -> Value {
-    json!({"isolated": {"unhappy": unhappy, "blocked_by": blocked_by}})
-}
 
 fn iron() -> Resource {
     Resource::named("iron")
@@ -154,88 +79,46 @@ fn everything(game: &Session) -> [Value; 2] {
 }
 
 #[test]
-fn every_step_matches_the_table() {
-    let results: Vec<Value> =
-        serde_json::from_value(printed(common::run_lab(&fixture_path()))).unwrap();
-    let mut science = 0;
-    let rows: Vec<_> = results
-        .iter()
-        .filter_map(|result| result["outcome"]["accepted"].as_array())
-        .flatten()
-        .filter_map(|event| event.get("settled"))
-        .filter(|settlement| settlement["actor"] == 1)
-        .map(|settlement| {
-            let city = &settlement["cities"][1];
-            science += settlement["research"]["science"].as_i64().unwrap();
-            let totals = [
-                city["production_stored"].as_i64().unwrap(),
-                science,
-                settlement["gold"].as_i64().unwrap(),
-            ];
-            assert_eq!(settlement["cities"][0]["connection"], connected(0, &[]));
-            let iron = city["resources"]["iron"]["supply"].as_u64().unwrap();
-            (city["connection"].clone(), iron, totals)
-        })
-        .collect();
-    assert_eq!(
-        rows,
-        [
-            (connected(2, &["p1", "p2"]), 2, [3, 2, 4]),
-            (isolated(2, &["p2"]), 0, [6, 4, 4]),
-            (connected(4, &["q1", "q2"]), 2, [9, 6, 8]),
-            (connected(2, &["p1", "p2"]), 2, [12, 8, 12]),
-        ]
-    );
-    let last = &results.last().unwrap()["outcome"]["observed"];
-    assert_eq!(last["research"]["progress"]["furrows"], 8);
-    assert_eq!(last["cities"][1]["population"], 6);
-}
-
-#[test]
 fn looking_and_refused_closures_change_nothing() {
     let mut game = opened(&fixture()["world"]);
     next_round(&mut game, &[]);
     let before = everything(&game);
-    let first = preview(&game, "p2", LinkChange::Passage(false)).unwrap();
+    let first = preview(&game, PASS, LinkChange::Passage(false)).unwrap();
     assert_eq!(
         first,
-        preview(&game, "p2", LinkChange::Passage(false)).unwrap()
+        preview(&game, PASS, LinkChange::Passage(false)).unwrap()
     );
     assert_eq!(
         game.world().preview_settlement(),
         game.world().preview_settlement()
     );
-    let not_yours = Refusal::NotController(link("p2"));
-    for order in [withdraw(), grant(), set("p2", "damaged")] {
+    let not_yours = Refusal::NotController(link(PASS));
+    for order in [withdraw(), grant()] {
         assert_eq!(give(&mut game, &order), Err(not_yours.clone()));
         assert_eq!(everything(&game), before);
     }
     let open = next_round(&mut game, &[]);
-    assert_eq!(
-        json!(open.cities[1].connection),
-        connected(2, &["p1", "p2"])
-    );
+    assert_eq!(json!(open.cities[1].connection), over_the_pass());
     assert_eq!(open.gold.hundredths(), 800);
 }
 
 #[test]
 fn a_preview_shows_the_whole_city_as_the_change_then_leaves_it() {
     let mut game = opened(&fixture()["world"]);
-    let closed = preview(&game, "p2", LinkChange::Passage(false)).unwrap();
+    let closed = preview(&game, PASS, LinkChange::Passage(false)).unwrap();
     let [closed] = &closed[..] else {
         panic!("only B depends on the pass: {closed:?}")
     };
-    assert_eq!(json!(closed.connection), isolated(2, &["p2"]));
+    assert_eq!(json!(closed.connection), cut_off_by(PASS));
     assert_eq!(closed.output.gold.hundredths(), 0);
     assert_eq!(closed.output.production.hundredths(), 300);
-    assert_eq!(
-        preview(&game, "q1", LinkChange::Condition(LinkCondition::Damaged)),
-        Ok(vec![])
-    );
-    assert_eq!(preview(&game, "p1", LinkChange::Passage(false)), Ok(vec![]));
+    let damaged = LinkChange::Condition(RoadCondition::Damaged);
+    assert_eq!(preview(&game, BYPASS_ROUTE[0], damaged), Ok(vec![]));
+    let own = preview(&game, PASS_ROUTE[0], LinkChange::Passage(false));
+    assert_eq!(own, Ok(vec![]));
 
     end_turn(&mut game);
-    assert_eq!(preview(&game, "p2", LinkChange::Passage(false)), Ok(vec![]));
+    assert_eq!(preview(&game, PASS, LinkChange::Passage(false)), Ok(vec![]));
     give(&mut game, &withdraw()).unwrap();
     end_turn(&mut game);
     let now = game.world().inspect_city(B).unwrap();
@@ -244,13 +127,14 @@ fn a_preview_shows_the_whole_city_as_the_change_then_leaves_it() {
         (&closed.connection, closed.output)
     );
 
-    let bypass = preview(&game, "q2", LinkChange::Condition(LinkCondition::Complete)).unwrap();
-    give(&mut game, &set("q2", "complete")).unwrap();
-    assert_eq!(bypass, [game.world().inspect_city(B).unwrap()]);
-    assert_eq!(json!(bypass[0].connection), connected(4, &["q1", "q2"]));
+    let world = game.world();
+    let bypass = world.observe().preview_roads(world.rulebook(), &[GAP]);
+    let finished = with_road(&game, GAP, "complete");
+    assert_eq!(bypass, [finished.world().inspect_city(B).unwrap()]);
+    assert_eq!(json!(bypass[0].connection), over_the_bypass());
 
-    let reopened = preview(&game, "p2", LinkChange::Passage(true)).unwrap();
-    assert_eq!(json!(reopened[0].connection), connected(2, &["p1", "p2"]));
+    let reopened = preview(&finished, PASS, LinkChange::Passage(true)).unwrap();
+    assert_eq!(json!(reopened[0].connection), over_the_pass());
 }
 
 #[test]
@@ -280,9 +164,8 @@ fn connection_gold_follows_the_size_of_the_city_in_ledgers_and_forecasts() {
 
 #[test]
 fn a_bypass_finished_before_the_closure_misses_and_repeats_no_payment() {
-    let mut game = opened(&fixture()["world"]);
-    give(&mut game, &set("q2", "complete")).unwrap();
-    assert_eq!(connection(&game), connected(2, &["p1", "p2"]));
+    let mut game = opened(&with_bypass());
+    assert_eq!(connection(&game), over_the_pass());
     let mut totals = Vec::new();
     for rival_orders in [vec![], vec![withdraw()], vec![], vec![grant()]] {
         let settled = next_round(&mut game, &rival_orders);
@@ -293,7 +176,7 @@ fn a_bypass_finished_before_the_closure_misses_and_repeats_no_payment() {
             city.production_stored.hundredths() / 100,
         ));
     }
-    let [pass, bypass] = [connected(2, &["p1", "p2"]), connected(4, &["q1", "q2"])];
+    let [pass, bypass] = [over_the_pass(), over_the_bypass()];
     assert_eq!(
         totals,
         [
@@ -384,7 +267,7 @@ fn a_mine_of_its_own_serves_a_city_that_is_cut_off_and_nobody_else() {
     swordsmen_at_a(&mut world, 1);
     let mut game = opened(&world);
     assert_eq!(iron_of(&game), [stock([3, 1, 2, 0]); 2]);
-    let closed = preview(&game, "p2", LinkChange::Passage(false)).unwrap();
+    let closed = preview(&game, PASS, LinkChange::Passage(false)).unwrap();
     let now = [stock([2, 1, 1, 0]), stock([1, 0, 1, 0])];
     let promised: Vec<_> = closed.iter().map(|city| city.resources[&iron()]).collect();
     assert_eq!(promised, now);
@@ -414,7 +297,7 @@ fn a_withheld_mine_leaves_the_rest_short_without_promising_its_iron_twice() {
     give(&mut game, &make(A, &["swordsman"])).unwrap();
     assert_eq!(made(&next_round(&mut game, &[]).cities[0]), [3, 0, 3]);
 
-    let forecast = preview(&game, "p2", LinkChange::Passage(false)).unwrap();
+    let forecast = preview(&game, PASS, LinkChange::Passage(false)).unwrap();
     let cut = next_round(&mut game, &[withdraw()]);
     let short = [stock([2, 3, 0, 1]), stock([1, 0, 0, 0])];
     assert_eq!(iron_of(&game), short);
@@ -439,78 +322,59 @@ fn a_withheld_mine_leaves_the_rest_short_without_promising_its_iron_twice() {
 
 #[test]
 fn equal_paths_are_chosen_by_length_then_by_link_id_whatever_the_input_order() {
+    let at = |column, row| Hex { column, row };
     let mut world = fixture()["world"].clone();
-    let links = &mut world["map"]["links"];
-    links[3]["condition"] = json!("complete");
-    for index in [2, 3] {
-        links[index]["cost"] = json!(1);
-    }
-    let links = links.as_array().unwrap().clone();
-    for turn in 0..links.len() {
-        for reversed in [false, true] {
-            let mut order = links.clone();
-            order.rotate_left(turn);
-            if reversed {
-                order.reverse();
-                for link in &mut order {
-                    link["ends"].as_array_mut().unwrap().reverse();
-                }
-            }
-            world["map"]["links"] = json!(order);
-            assert_eq!(connection(&opened(&world)), connected(2, &["p1", "p2"]));
+    world["rivals"] = json!([]);
+    world["units"] = json!([]);
+    world["passage_rights"] = json!([]);
+    world["cities"].as_array_mut().unwrap().pop();
+    let tiles = world["map"]["tiles"].as_array_mut().unwrap();
+    tiles.retain(|tile| tile.get("road").is_none() && tile["terrain"] != "mountain");
+    for (row, columns) in [(1, 2..=7), (3, 2..=7)] {
+        for column in columns {
+            tile_of(&mut world, at(column, row))["road"] = json!("complete");
         }
     }
-    let mut direct = links[0].clone();
-    direct["id"] = json!("z");
-    direct["ends"][1] = links[1]["ends"][1].clone();
-    direct["cost"] = json!(2);
-    world["map"]["links"].as_array_mut().unwrap().push(direct);
-    assert_eq!(connection(&opened(&world)), connected(2, &["z"]));
+    let north = connected(9, &["2,1>3,1", "3,1>2,1", "7,1>6,1"]);
+    let south = connected(9, &["2,2>2,3", "3,3>2,3", "7,3>6,3"]);
+    let mut check = |expected: &Value| {
+        let tiles = world["map"]["tiles"].as_array().unwrap().clone();
+        for turn in 0..tiles.len() {
+            for reversed in [false, true] {
+                let mut order = tiles.clone();
+                order.rotate_left(turn);
+                if reversed {
+                    order.reverse();
+                }
+                world["map"]["tiles"] = json!(order);
+                assert_eq!(connection(&opened(&world)), *expected);
+            }
+        }
+    };
+    check(&north);
+    tile_of(&mut world, at(3, 0))["road"] = json!("complete");
+    let game = opened(&world);
+    assert_eq!(connection(&game), south);
 }
 
 #[test]
 fn damage_to_either_remaining_link_isolates_and_repair_reconnects() {
-    let mut game = opened(&fixture()["world"]);
-    give(&mut game, &set("q2", "complete")).unwrap();
+    let mut game = opened(&with_bypass());
     next_round(&mut game, &[withdraw()]);
-    let bypass = connected(4, &["q1", "q2"]);
-    for remaining in ["q1", "q2"] {
-        assert_eq!(connection(&game), bypass);
-        give(&mut game, &set(remaining, "damaged")).unwrap();
-        assert_eq!(connection(&game), isolated(2, &["p2"]));
-        let gold = game.world().observe().gold;
-        assert_eq!(next_round(&mut game, &[]).gold, gold);
-        give(&mut game, &set(remaining, "complete")).unwrap();
+    let [own, unowned] = [(1, 3), (3, 4)].map(|(column, row)| Hex { column, row });
+    for remaining in [own, unowned] {
+        assert_eq!(connection(&game), over_the_bypass());
+        let mut damaged = with_road(&game, remaining, "damaged");
+        assert_eq!(connection(&damaged), cut_off_by(PASS));
+        let gold = damaged.world().observe().gold;
+        assert_eq!(next_round(&mut damaged, &[]).gold, gold);
+        game = with_road(&damaged, remaining, "complete");
     }
-    assert_eq!(connection(&game), bypass);
+    assert_eq!(connection(&game), over_the_bypass());
 
-    give(&mut game, &set("p1", "damaged")).unwrap();
-    give(&mut game, &set("q1", "damaged")).unwrap();
-    assert_eq!(connection(&game), isolated(2, &["q1"]));
-}
-
-#[test]
-fn a_link_changes_only_the_way_work_or_damage_could_change_it() {
-    let mut game = opened(&fixture()["world"]);
-    let is = |id: &str, condition| {
-        Err(Refusal::LinkIs {
-            link: link(id),
-            condition,
-        })
-    };
-    for (id, wanted, now) in [
-        ("p1", "complete", LinkCondition::Complete),
-        ("p1", "unbuilt", LinkCondition::Complete),
-        ("q2", "damaged", LinkCondition::Unbuilt),
-        ("q2", "unbuilt", LinkCondition::Unbuilt),
-    ] {
-        assert_eq!(give(&mut game, &set(id, wanted)), is(id, now));
-    }
-    give(&mut game, &set("q1", "damaged")).unwrap();
-    assert_eq!(
-        give(&mut game, &set("q1", "damaged")),
-        is("q1", LinkCondition::Damaged)
-    );
+    let near_a = Hex { column: 3, row: 2 };
+    let game = with_road(&with_road(&game, near_a, "damaged"), own, "damaged");
+    assert_eq!(connection(&game), cut_off_by(BYPASS_ROUTE[0]));
 }
 
 #[test]
@@ -519,14 +383,11 @@ fn a_grant_that_ends_isolates_without_an_order_and_the_forecast_says_so() {
     world["passage_rights"][0]["until"] = json!(3);
     let mut game = opened(&world);
     let first = next_round(&mut game, &[]);
-    assert_eq!(
-        json!(first.cities[1].connection),
-        connected(2, &["p1", "p2"])
-    );
+    assert_eq!(json!(first.cities[1].connection), over_the_pass());
     let forecast = game.world().preview_settlement();
     let second = next_round(&mut game, &[]);
     assert_eq!(second, forecast);
-    assert_eq!(json!(second.cities[1].connection), isolated(2, &["p2"]));
+    assert_eq!(json!(second.cities[1].connection), cut_off_by(PASS));
     assert_eq!(
         (first.gold.hundredths(), second.gold.hundredths()),
         (400, 400)
@@ -534,9 +395,9 @@ fn a_grant_that_ends_isolates_without_an_order_and_the_forecast_says_so() {
     assert_eq!(json!(game.world().observe().passage_rights), json!([]));
 
     end_turn(&mut game);
-    let until = |round: u32| json!({"grant_passage": {"link": "p2", "empire": 1, "until": round}});
+    let until = |round: u32| json!({"grant_passage": {"link": PASS, "empire": 1, "until": round}});
     assert_eq!(give(&mut game, &until(3)), Err(Refusal::RoundBegan(3)));
-    let open = connected(2, &["p1", "p2"]);
+    let open = over_the_pass();
     give(&mut game, &until(4)).unwrap();
     give(&mut game, &until(5)).unwrap();
     end_turn(&mut game);
@@ -544,7 +405,7 @@ fn a_grant_that_ends_isolates_without_an_order_and_the_forecast_says_so() {
     next_round(&mut game, &[until(9), until(6)]);
     assert_eq!(connection(&game), open);
     next_round(&mut game, &[]);
-    assert_eq!(connection(&game), isolated(2, &["p2"]));
+    assert_eq!(connection(&game), cut_off_by(PASS));
 }
 
 #[test]
@@ -555,8 +416,8 @@ fn every_third_citizen_pays_while_connected_and_is_unhappy_while_not() {
         let game = opened(&world);
         let city = game.world().inspect_city(B).unwrap();
         assert_eq!(city.output.gold.hundredths(), gold * 100);
-        let cut = preview(&game, "p2", LinkChange::Passage(false)).unwrap();
-        assert_eq!(json!(cut[0].connection), isolated(unhappy, &["p2"]));
+        let cut = preview(&game, PASS, LinkChange::Passage(false)).unwrap();
+        assert_eq!(json!(cut[0].connection), isolated(unhappy, &[PASS]));
         assert_eq!(cut[0].output.gold.hundredths(), 0);
     }
 }
@@ -582,195 +443,129 @@ fn a_save_after_the_closure_resumes_and_replays_like_uninterrupted_play() {
         whole.as_array().unwrap()[done..]
     );
     let observed = printed(lab().arg("resume").arg(&save).output().unwrap());
-    assert_eq!(observed["cities"][1]["connection"], isolated(2, &["p2"]));
+    assert_eq!(observed["passage_rights"], json!([]));
+    assert_eq!(observed["cities"][1]["connection"], over_the_bypass());
     assert_eq!(
         printed(lab().arg("replay").arg(&save).output().unwrap()),
         observed
     );
 }
 
-fn far_road() -> Value {
-    let hex = |column: u16, row: u16| json!({"column": column, "row": row});
-    let mut world = fixture()["world"].clone();
-    world["map"]["columns"] = json!(14);
-    world["map"]["rows"] = json!(9);
-    world["map"]["links"] = json!([
-        {"id": "a", "ends": [hex(2, 2), hex(5, 8)], "cost": 6, "controller": 1},
-        {"id": "b", "ends": [hex(9, 8), hex(8, 2)], "cost": 6, "controller": 1},
-        {"id": "s", "ends": [hex(5, 8), hex(9, 8)], "cost": 4}
-    ]);
-    world["passage_rights"] = json!([]);
-    world["units"] = json!([
-        {"owner": 1, "id": 2, "kind": "scout", "at": hex(2, 8)},
-        {"owner": 2, "id": 1, "kind": "warrior", "at": hex(10, 8)}
-    ]);
-    world
-}
-
-fn walk(steps: &[u16]) -> Value {
-    let path: Vec<_> = steps
-        .iter()
-        .map(|column| json!({"column": column, "row": 8}))
-        .collect();
-    json!({"move": {"unit": 2, "path": path}})
-}
-
-#[test]
-fn a_road_out_of_sight_changes_no_report_preview_or_refusal() {
-    let mut world = far_road();
-    let mut with = opened(&world);
-    world["map"]["links"].as_array_mut().unwrap().pop();
-    let mut without = opened(&world);
-    for _ in 0..2 {
-        assert_eq!(with.world().observe(), without.world().observe());
-        assert_eq!(connection(&with), isolated(2, &[]));
-        let change = LinkChange::Condition(LinkCondition::Damaged);
-        let nothing = Err(Refusal::NoSuchLink(link("s")));
-        assert_eq!(preview(&with, "s", change), nothing);
-        assert_eq!(preview(&without, "s", change), nothing);
-        for order in [
-            set("s", "damaged"),
-            json!({"grant_passage": {"link": "s", "empire": 2}}),
-        ] {
-            let refusal = give(&mut with, &order).unwrap_err();
-            assert_eq!(refusal, Refusal::NoSuchLink(link("s")));
-            assert_eq!(give(&mut without, &order), Err(refusal));
-        }
-        assert_eq!(next_round(&mut with, &[]), next_round(&mut without, &[]));
-    }
-}
-
 #[test]
 fn a_used_road_gives_notice_of_damage_but_an_unseen_repair_does_not() {
-    let mut game = opened(&far_road());
-    give(&mut game, &walk(&[3, 2, 1, 0])).unwrap();
-    let open = connected(16, &["a", "s", "b"]);
+    let mut game = opened(&hidden_road(LOOKOUT));
+    give(&mut game, &walk([5, 6, 7])).unwrap();
+    let open = connected(10, &HIDDEN_ROUTE);
     assert_eq!(connection(&game), open);
     assert_eq!(json!(next_round(&mut game, &[]).cities[1].connection), open);
 
-    let cut = next_round(&mut game, &[set("s", "damaged")]);
-    assert_eq!(json!(cut.cities[1].connection), isolated(2, &["s"]));
-    next_round(&mut game, &[set("s", "complete")]);
-    assert_eq!(connection(&game), isolated(2, &["s"]));
-    assert_eq!(
-        give(&mut game, &set("s", "complete")),
-        Err(Refusal::LinkOutOfSight(link("s")))
-    );
-    let hoped = preview(&game, "s", LinkChange::Condition(LinkCondition::Complete)).unwrap();
+    let cut = with_road(&game, HIDDEN, "damaged");
+    let middle = HIDDEN_ROUTE[1];
+    assert_eq!(connection(&cut), cut_off_by(middle));
+    let mut game = with_road(&cut, HIDDEN, "complete");
+    assert_eq!(connection(&game), cut_off_by(middle));
+    next_round(&mut game, &[]);
+    assert_eq!(connection(&game), cut_off_by(middle));
+    let hoped = preview(
+        &game,
+        middle,
+        LinkChange::Condition(RoadCondition::Complete),
+    )
+    .unwrap();
     assert_eq!(json!(hoped[0].connection), open);
 
     let save = path("remembered");
     game.save(&save).unwrap();
     let loaded = Session::load(&save, RULES).unwrap();
     assert_eq!(everything(&loaded), everything(&game));
-    assert_eq!(json!(loaded.replay(RULES).unwrap()), everything(&game)[0]);
 
-    give(&mut game, &walk(&[1, 2, 3])).unwrap();
+    give(&mut game, &walk([6, 5, 4])).unwrap();
     assert_eq!(connection(&game), open);
 }
 
 #[test]
 fn a_route_that_relies_on_an_old_report_is_marked_uncertain() {
-    let mut world = far_road();
-    world["map"]["links"][0]["condition"] = json!("damaged");
+    let near_a = Hex { column: 3, row: 2 };
+    let mut world = hidden_road(LOOKOUT);
+    tile_of(&mut world, near_a)["road"] = json!("damaged");
     let mut game = opened(&world);
-    give(&mut game, &walk(&[3, 2, 1, 0])).unwrap();
-    let repaired = LinkChange::Condition(LinkCondition::Complete);
-    let seen_now = preview(&game, "a", repaired).unwrap();
-    assert_eq!(
-        json!(seen_now[0].connection),
-        connected(16, &["a", "s", "b"])
-    );
+    let repaired = LinkChange::Condition(RoadCondition::Complete);
+    let open = connected(10, &HIDDEN_ROUTE);
+    let seen_now = preview(&game, HIDDEN_ROUTE[0], repaired).unwrap();
+    assert_eq!(json!(seen_now[0].connection), open);
 
-    next_round(&mut game, &[set("s", "damaged")]);
-    let mut remembered = connected(16, &["a", "s", "b"]);
+    give(&mut game, &walk([5, 6, 7])).unwrap();
+    let game = with_road(&game, HIDDEN, "damaged");
+    let mut remembered = open;
     remembered["connected"]["uncertain"] = json!(true);
-    assert_eq!(
-        json!(preview(&game, "a", repaired).unwrap()[0].connection),
-        remembered
-    );
-    give(&mut game, &set("a", "complete")).unwrap();
-    assert_eq!(connection(&game), isolated(2, &["s"]));
+    let hoped = preview(&game, HIDDEN_ROUTE[0], repaired).unwrap();
+    assert_eq!(json!(hoped[0].connection), remembered);
+    let game = with_road(&game, near_a, "complete");
+    assert_eq!(connection(&game), cut_off_by(HIDDEN_ROUTE[1]));
+}
+
+fn known(game: &Session) -> Vec<String> {
+    let links = game.world().observe().links;
+    links
+        .iter()
+        .map(|known| known.link.id.to_string())
+        .collect()
 }
 
 #[test]
-fn work_and_damage_out_of_sight_are_known_to_the_empire_that_ordered_them() {
-    let mut game = opened(&far_road());
-    give(&mut game, &walk(&[3, 2, 1, 0])).unwrap();
-    let open = connected(16, &["a", "s", "b"]);
-    next_round(&mut game, &[set("s", "damaged")]);
-    assert_eq!(connection(&game), isolated(2, &["s"]));
-
-    for (change, now, expected) in [
-        ("complete", LinkCondition::Complete, open.clone()),
-        ("damaged", LinkCondition::Damaged, isolated(2, &["s"])),
-        ("complete", LinkCondition::Complete, open.clone()),
-    ] {
-        give(&mut game, &set("s", change)).unwrap();
-        assert_eq!(connection(&game), expected);
-        let again = Refusal::LinkIs {
-            link: link("s"),
-            condition: now,
-        };
-        assert_eq!(give(&mut game, &set("s", change)), Err(again));
+fn a_right_taken_back_before_the_holders_first_turn_tells_it_nothing() {
+    let near_a = PASS_ROUTE[0];
+    let mut world = fixture()["world"].clone();
+    world["passage_rights"] = json!([{"link": near_a, "empire": 2}]);
+    let withdrawn = json!({"withdraw_passage": {"link": near_a, "empire": 2}});
+    for (orders, shown) in [(vec![], true), (vec![withdrawn], false)] {
+        let mut game = opened(&world);
+        for order in orders {
+            give(&mut game, &order).unwrap();
+        }
+        end_turn(&mut game);
+        assert_eq!(known(&game).iter().any(|id| id == near_a), shown);
+        let seen = game.world().observe();
+        let capital = seen.map.tiles.get(&Hex { column: 2, row: 2 });
+        assert_eq!(capital.is_some(), shown);
     }
-    let settled = next_round(&mut game, &[]);
-    assert_eq!(json!(settled.cities[1].connection), open);
 }
 
 #[test]
-fn a_seat_that_has_not_played_yet_remembers_nothing() {
-    let mut world = fixture()["world"].clone();
-    world["map"]["links"][2]["controller"] = json!(1);
-    world["map"]["links"][3] = json!({
-        "id": "q2",
-        "ends": [{"column": 5, "row": 4}, {"column": 8, "row": 2}],
-        "cost": 2,
-        "controller": 1
-    });
-    world["passage_rights"] = json!([{"link": "q1", "empire": 2}, {"link": "q2", "empire": 2}]);
-    let withdrawn = json!({"withdraw_passage": {"link": "q1", "empire": 2}});
-    let mut game = opened(&world);
-    give(&mut game, &set("q1", "damaged")).unwrap();
-    give(&mut game, &withdrawn).unwrap();
-    end_turn(&mut game);
-    let known = game.world().observe().links;
-    let known: Vec<_> = known.iter().map(|link| link.id.0.as_str()).collect();
-    assert_eq!(known, ["p1", "p2", "q2"]);
-}
-
-#[test]
-fn a_link_names_its_controller_only_to_an_empire_that_has_met_them() {
-    let mut world = fixture()["world"].clone();
-    world["map"]["columns"] = json!(30);
-    world["units"][0]["at"] = json!({"column": 28, "row": 2});
-    let mut game = opened(&world);
-    let seen = |game: &Session| {
+fn a_right_shows_the_road_it_covers_and_whose_it_is() {
+    let pass = "6,2>5,2";
+    let mut world = with_the_pass_out_of_sight();
+    let controller = |game: &Session| {
         let links = game.world().observe().links;
-        let pass = links.into_iter().find(|link| link.id.0 == "p2").unwrap();
-        (pass.controller, pass.permitted)
+        let pass = links.iter().find(|known| known.link.id == link(pass));
+        pass.map(|known| (known.link.controller, known.permitted))
     };
-    assert_eq!(seen(&game), (None, true));
-    let cut = preview(&game, "p2", LinkChange::Passage(false)).unwrap();
-    assert_eq!(json!(cut[0].connection), isolated(2, &["p2"]));
+    let untold = opened(&world);
+    assert_eq!(controller(&untold), None);
+    assert_eq!(connection(&untold), isolated(2, &[]));
+    assert!(!untold.world().observe().map.tiles.contains_key(&HIDDEN));
 
-    next_round(&mut game, &[withdraw()]);
-    assert_eq!(seen(&game), (None, false));
-    let still_cut = preview(&game, "p2", LinkChange::Passage(false)).unwrap();
-    assert_eq!(still_cut, []);
-
-    let met = opened(&fixture()["world"]);
-    assert_eq!(seen(&met), (Some(ActorId(2)), true));
+    world["passage_rights"] = json!([{"link": pass, "empire": 1}]);
+    let mut game = opened(&world);
+    assert_eq!(controller(&game), Some((Some(RIVAL), true)));
+    let route = ["2,2>3,2", "4,2>3,2", pass, "7,2>6,2", "9,2>8,2"];
+    assert_eq!(connection(&game), connected(12, &route));
+    let withdrawn = json!({"withdraw_passage": {"link": pass, "empire": 1}});
+    next_round(&mut game, &[withdrawn]);
+    assert_eq!(controller(&game), Some((Some(RIVAL), false)));
+    assert_eq!(connection(&game), cut_off_by(pass));
 }
 
 #[test]
 fn the_order_of_rights_does_not_hint_at_a_hidden_one() {
     let mut world = fixture()["world"].clone();
     world["rivals"] = json!([{"actor": 2}, {"actor": 3}]);
-    world["map"]["links"][0]["controller"] = json!(2);
-    world["map"]["links"][2]["controller"] = json!(2);
-    let shown = [json!([]), json!([{"link": "p1", "empire": 3}])].map(|hidden| {
-        let mut rights = vec![json!({"link": "q1", "empire": 1})];
+    world["units"] = json!([]);
+    let cities = world["cities"].as_array_mut().unwrap();
+    cities.push(json!({"owner": 2, "at": GAP}));
+    let later = "5,4>6,4";
+    let shown = [json!([]), json!([{"link": PASS, "empire": 3}])].map(|hidden| {
+        let mut rights = vec![json!({"link": later, "empire": 1})];
         rights.extend(hidden.as_array().unwrap().clone());
         world["passage_rights"] = json!(rights);
         let mut game = opened(&world);
@@ -781,7 +576,8 @@ fn the_order_of_rights_does_not_hint_at_a_hidden_one() {
         json!(game.world().observe().passage_rights)
     });
     assert_eq!(shown[0], shown[1]);
-    assert_eq!(shown[0][0]["link"], "p2");
+    assert_eq!(shown[0][0]["link"], PASS);
+    assert_eq!(shown[0][1]["link"], later);
 }
 
 #[test]
@@ -791,78 +587,74 @@ fn a_smaller_city_is_previewed_with_fewer_unhappy_citizens() {
     let game = opened(&world);
     let seen = game.world().observe();
     let city = &seen.cities[1];
-    assert_eq!(json!(city.connection), isolated(2, &["p2"]));
+    assert_eq!(json!(city.connection), cut_off_by(PASS));
     let settler = seen
         .preview_product(game.world().rulebook(), city, "settler")
         .unwrap();
-    assert_eq!(json!(settler.with.connection), isolated(1, &["p2"]));
+    assert_eq!(json!(settler.with.connection), isolated(1, &[PASS]));
 }
 
 #[test]
 fn a_scenario_step_previews_a_link() {
     let mut scenario = fixture();
     scenario["steps"] = json!([
-        {"preview_link": {"link": "p2", "change": {"passage": false}}},
-        {"preview_link": {"link": "p1", "change": {"condition": "damaged"}}},
-        {"preview_link": {"link": "nowhere", "change": {"passage": true}}}
+        {"preview_link": {"link": PASS, "change": {"passage": false}}},
+        {"preview_link": {"link": PASS_ROUTE[0], "change": {"condition": "damaged"}}},
+        {"preview_link": {"link": "0,0>1,0", "change": {"passage": true}}}
     ]);
     let file = path("preview_link");
     std::fs::write(&file, scenario.to_string()).unwrap();
     let results = printed(common::run_lab(&file));
-    for (index, blocked) in [(0, "p2"), (1, "p1")] {
+    for (index, blocked) in [(0, PASS), (1, PASS_ROUTE[0])] {
         let cities = &results[index]["outcome"]["previewed_cities"];
         assert_eq!(cities.as_array().unwrap().len(), 1);
-        assert_eq!(cities[0]["connection"], isolated(2, &[blocked]));
+        assert_eq!(cities[0]["connection"], cut_off_by(blocked));
     }
     assert!(results[2]["outcome"].get("refused").is_some(), "{results}");
-}
-
-#[test]
-fn another_empires_plan_stays_hidden_and_a_right_tells_of_the_link() {
-    let mut world = fixture()["world"].clone();
-    world["map"]["links"][1]["condition"] = json!("unbuilt");
-    world["passage_rights"] = json!([]);
-    let known = |game: &Session| -> Vec<String> {
-        let links = game.world().observe().links;
-        links.into_iter().map(|link| link.id.0).collect()
-    };
-    let mut game = opened(&world);
-    assert_eq!(known(&game), ["p1", "q1", "q2"]);
-    next_round(&mut game, &[grant()]);
-    assert_eq!(known(&game), ["p1", "p2", "q1", "q2"]);
-    assert_eq!(connection(&game), isolated(2, &["p2"]));
-    end_turn(&mut game);
-    assert_eq!(known(&game), ["p1", "p2"]);
 }
 
 #[test]
 fn a_right_is_known_only_to_the_two_empires_it_concerns() {
     let mut world = fixture()["world"].clone();
     world["rivals"] = json!([{"actor": 2}, {"actor": 3}]);
-    let mut game = opened(&world);
-    let mut shown = Vec::new();
-    for _ in 0..3 {
-        shown.push(json!(game.world().observe().passage_rights));
-        end_turn(&mut game);
+    let right = |empire: u32| json!({"link": PASS, "empire": empire});
+    for (setup, shown) in [
+        (vec![1], [vec![1], vec![1], vec![]]),
+        (vec![3, 1], [vec![1], vec![1, 3], vec![3]]),
+    ] {
+        world["passage_rights"] = setup.into_iter().map(right).collect();
+        let mut game = opened(&world);
+        for empires in shown {
+            let expected: Value = empires.into_iter().map(right).collect();
+            assert_eq!(json!(game.world().observe().passage_rights), expected);
+            end_turn(&mut game);
+        }
     }
-    let right = json!([{"link": "p2", "empire": 1}]);
-    assert_eq!(shown, [right.clone(), right, json!([])]);
 }
 
 #[test]
 fn rights_that_end_together_leave_no_detour_for_a_round() {
     let mut world = fixture()["world"].clone();
-    world["map"]["links"][3]["condition"] = json!("complete");
-    world["map"]["links"][3]["controller"] = json!(2);
-    world["passage_rights"] = json!([
-        {"link": "q2", "empire": 1, "until": 3},
-        {"link": "p2", "empire": 1, "until": 3}
-    ]);
-    let mut game = opened(&world);
-    let settled = [(); 2].map(|()| next_round(&mut game, &[]));
-    let gold = settled.each_ref().map(|settled| settled.gold.hundredths());
-    assert_eq!(gold, [400, 400]);
-    assert_eq!(connection(&game), isolated(2, &["p2"]));
+    world["units"] = json!([]);
+    let cities = world["cities"].as_array_mut().unwrap();
+    cities.push(json!({"owner": 2, "at": GAP}));
+    let until = |link: &str, round: u32| json!({"link": link, "empire": 1, "until": round});
+    let detour = |round| [until("4,4>3,4", round), until("5,4>6,4", round)];
+    for (end, second) in [(3, cut_off_by(PASS)), (9, json!(null))] {
+        let mut rights = vec![until(PASS, 3)];
+        rights.extend(detour(end));
+        world["passage_rights"] = json!(rights);
+        let mut game = opened(&world);
+        assert_eq!(connection(&game), over_the_pass());
+        let settled = [(); 2].map(|()| next_round(&mut game, &[]));
+        let gold = settled.each_ref().map(|settled| settled.gold.hundredths());
+        if second.is_null() {
+            assert_eq!(gold, [400, 800]);
+        } else {
+            assert_eq!(gold, [400, 400]);
+            assert_eq!(connection(&game), second);
+        }
+    }
 }
 
 #[test]
@@ -876,13 +668,13 @@ fn passage_is_granted_only_to_empires_met_and_withdrawn_only_once() {
         order["grant_passage"]["empire"] = json!(stranger);
         assert_eq!(
             give(&mut game, &order),
-            Err(Refusal::NotMet(sim::ActorId(stranger)))
+            Err(Refusal::NotMet(ActorId(stranger)))
         );
     }
     give(&mut game, &withdraw()).unwrap();
     let none = Refusal::NoPassage {
-        link: link("p2"),
-        empire: sim::ActorId(1),
+        link: link(PASS),
+        empire: ActorId(1),
     };
     assert_eq!(give(&mut game, &withdraw()), Err(none));
 }
@@ -914,44 +706,24 @@ fn malformed_links_and_rights_name_their_field_and_a_missing_route_is_no_error()
         change(&mut scenario["world"]);
         cases.push((field, scenario));
     };
-    case("world.map.links[2].id", |w| {
-        w["map"]["links"][2]["id"] = json!("p1")
+    case("world.map.tiles[7].road", |w| {
+        assert_eq!(w["map"]["tiles"][7]["terrain"], "mountain");
+        w["map"]["tiles"][7]["road"] = json!("complete")
     });
-    case("world.map.links[0].id", |w| {
-        w["map"]["links"][0]["id"] = json!("")
+    case("world.map.tiles[11].road", |w| {
+        w["map"]["tiles"][11]["road"] = json!("flooded")
     });
-    case("world.map.links[1]: missing field `ends`", |w| {
-        w["map"]["links"][1].as_object_mut().unwrap().remove("ends");
-    });
-    case("world.map.links[1].ends", |w| {
-        w["map"]["links"][1]["ends"].as_array_mut().unwrap().pop();
-    });
-    case("world.map.links[1].ends", |w| {
-        w["map"]["links"][1]["ends"][1] = w["map"]["links"][1]["ends"][0].clone();
-    });
-    case("world.map.links[1].ends[1]", |w| {
-        w["map"]["links"][1]["ends"][1]["row"] = json!(5);
-    });
-    case("world.map.links[3].cost", |w| {
-        w["map"]["links"][3]["cost"] = json!(0)
-    });
-    case("world.map.links[3].cost", |w| {
-        w["map"]["links"][3]["cost"] = json!(-1)
-    });
-    case("world.map.links[3].condition", |w| {
-        w["map"]["links"][3]["condition"] = json!("flooded")
-    });
-    case("world.map.links[1].controller", |w| {
-        w["map"]["links"][1]["controller"] = json!(3)
+    case("world.map.links: unknown field `links`", |w| {
+        w["map"]["links"] = json!([])
     });
     case("world.passage_rights[0].link", |w| {
-        w["passage_rights"][0]["link"] = json!("p9")
+        w["passage_rights"][0]["link"] = json!("p2")
     });
     case("world.passage_rights[0].link", |w| {
-        w["map"]["links"][1]
-            .as_object_mut()
-            .unwrap()
-            .remove("controller");
+        w["passage_rights"][0]["link"] = json!("5,4>4,4")
+    });
+    case("world.passage_rights[0].link", |w| {
+        w["passage_rights"][0]["link"] = json!("4,2>3,2")
     });
     case("world.passage_rights[0].empire", |w| {
         w["passage_rights"][0]["empire"] = json!(3)
@@ -980,6 +752,19 @@ fn malformed_links_and_rights_name_their_field_and_a_missing_route_is_no_error()
             "at": {"column": 8, "row": 2}, "terrain": "mountain"
         }));
     });
+    case("world.cities[2].land[0]", |w| {
+        w["cities"][2]["land"][0]["row"] = json!(1)
+    });
+    case("world.cities[2].land[0]", |w| {
+        w["cities"][2]["land"][0]["row"] = json!(4)
+    });
+    case("world.cities[2].land[0]", |w| {
+        w["cities"][2]["land"][0] = json!({"column": 3, "row": 2})
+    });
+    case("world.cities[2].land[1]", |w| {
+        let again = w["cities"][2]["land"][0].clone();
+        w["cities"][2]["land"].as_array_mut().unwrap().push(again);
+    });
     case("world.cities[1].population", |w| {
         w["cities"][1]["population"] = json!(0)
     });
@@ -995,7 +780,9 @@ fn malformed_links_and_rights_name_their_field_and_a_missing_route_is_no_error()
     }
 
     let mut world = fixture()["world"].clone();
-    world["map"]["links"].as_array_mut().unwrap().truncate(1);
+    for tile in world["map"]["tiles"].as_array_mut().unwrap() {
+        tile.as_object_mut().unwrap().remove("road");
+    }
     world["passage_rights"] = json!([]);
     assert_eq!(connection(&opened(&world)), isolated(2, &[]));
 }
@@ -1009,44 +796,103 @@ fn a_save_with_impossible_links_leaves_the_live_game_alone() {
     next_round(&mut game, &[withdraw()]);
     let live = everything(&game);
     let position = "/payload/position";
-    let own_right = json!([{"link": "p1", "empire": 1}]);
-    let twice = json!([{"link": "p2", "empire": 1}, {"link": "p2", "empire": 1, "until": 5}]);
+    let roads = &good["payload"]["position"]["roads"];
+    let with = |road: Value| {
+        let mut roads = roads.as_array().unwrap().clone();
+        roads.push(road);
+        json!(roads)
+    };
+    let hex = |column: u16, row: u16| json!({"column": column, "row": row});
+    let road = |at: Value| json!({"at": at, "condition": "complete"});
+    let mut no_center = roads.as_array().unwrap().clone();
+    no_center.retain(|road| road["at"] != hex(8, 2));
+    let right =
+        |from: Value, to: Value, empire: u32| json!([{"from": from, "to": to, "empire": empire}]);
+    let twice = json!([
+        {"from": hex(5, 2), "to": hex(4, 2), "empire": 1},
+        {"from": hex(5, 2), "to": hex(4, 2), "empire": 1, "until": 5}
+    ]);
+    let mut unpaved = roads.as_array().unwrap().clone();
+    unpaved.retain(|road| road["at"] != hex(3, 2));
+    let memory = format!("{position}/actors/1/exploration/view/tiles");
+    let remembered = good.pointer(&memory).unwrap().as_array().unwrap();
+    let recalled = |change: Value| {
+        let mut tiles = remembered.clone();
+        let mut last = tiles.pop().unwrap();
+        for (field, value) in change.as_object().unwrap() {
+            *last.pointer_mut(field).unwrap() = value.clone();
+        }
+        tiles.push(last);
+        json!(tiles)
+    };
+    let mut paved = remembered.last().unwrap().clone();
+    assert!(paved["tile"].get("road").is_none());
+    paved["tile"]["road"] = json!("complete");
+    let with_memory = |seen: Value| {
+        let mut tiles = remembered.clone();
+        tiles.push(seen);
+        json!(tiles)
+    };
+    let rights = format!("{position}/passage_rights");
+    let saved_roads = format!("{position}/roads");
     for (field, value, problem) in [
         (
-            "/payload/initial/map/links/1/ends/1/row".into(),
-            json!(5),
-            "map.links[1].ends[1]",
+            "/payload/initial/map/tiles/11/terrain".into(),
+            json!("mountain"),
+            "map.tiles[11].road",
+        ),
+        (saved_roads.clone(), with(road(hex(11, 2))), "saved road at"),
+        (saved_roads.clone(), with(road(hex(4, 1))), "saved road at"),
+        (saved_roads.clone(), with(road(hex(3, 2))), "saved road at"),
+        (saved_roads.clone(), json!(unpaved), "saved road at"),
+        (saved_roads, json!(no_center), "saved city"),
+        (
+            format!("{position}/improvements"),
+            json!([{"at": hex(1, 1), "improvement": "road"}]),
+            "saved improvement",
+        ),
+        (memory.clone(), with_memory(paved), "is listed twice"),
+        (
+            memory.clone(),
+            recalled(json!({"/tile": {"at": hex(1, 1), "road": "complete"}})),
+            "saved memory of",
         ),
         (
-            format!("{position}/links/conditions"),
-            json!({"p1": "complete"}),
-            "saved links",
+            memory.clone(),
+            recalled(json!({"/tile/at": hex(60, 60)})),
+            "saved memory of",
         ),
         (
-            format!("{position}/links/rights/0/link"),
-            json!("p9"),
+            memory.clone(),
+            recalled(json!({"/last_seen": 2})),
+            "saved memory of",
+        ),
+        (
+            memory,
+            recalled(json!({"/last_seen": 0})),
+            "saved memory of",
+        ),
+        (
+            rights.clone(),
+            right(hex(5, 2), hex(7, 2), 1),
             "saved passage right",
         ),
         (
-            format!("{position}/links/rights"),
-            own_right,
+            rights.clone(),
+            right(hex(5, 1), hex(5, 2), 1),
             "saved passage right",
         ),
         (
-            format!("{position}/links/rights"),
-            twice,
+            rights.clone(),
+            right(hex(3, 2), hex(4, 2), 1),
             "saved passage right",
         ),
         (
-            format!("{position}/actors/0/exploration/links"),
-            json!({"p9": {"condition": "complete", "last_seen": 1}}),
-            "saved knowledge of link \"p9\"",
+            rights.clone(),
+            right(hex(5, 2), hex(4, 2), 9),
+            "saved passage right",
         ),
-        (
-            format!("{position}/actors/0/exploration/links/p1/last_seen"),
-            json!(2),
-            "saved knowledge of link \"p1\"",
-        ),
+        (rights, twice, "is listed twice"),
     ] {
         let mut bad = good.clone();
         *bad.pointer_mut(&field)
@@ -1077,7 +923,7 @@ fn replay_names_the_order_where_a_grant_departs() {
         .replay(RULES)
         .unwrap_err();
     assert!(
-        error.contains("order 3") && error.contains("state.links"),
+        error.contains("order 3") && error.contains("state.passage_rights"),
         "{error}"
     );
 }
@@ -1093,7 +939,7 @@ fn a_city_given_by_the_setup_is_an_ordinary_city() {
     assert_eq!(workshop_city.territory.len(), 7);
     assert_eq!(workshop_city.worked_tiles.len(), 6);
     assert_eq!(workshop_city.food_surplus.hundredths(), 0);
-    assert_eq!(seen.workers, 1);
+    assert_eq!(seen.workers, 2);
     assert!(matches!(&capital.connection, Connection::Connected(route) if route.cost == 0));
     let opening = &game.notices()[0];
     assert_eq!(opening.at, capital.at);

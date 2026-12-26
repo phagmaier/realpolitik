@@ -16,7 +16,7 @@ pub struct Checkpoint {
     exploration: u64,
     contacts: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    links: Option<u64>,
+    passage_rights: Option<u64>,
     world_step: Option<u64>,
 }
 
@@ -33,7 +33,7 @@ impl World {
             units: fingerprint(&actor.exploration.view.units),
             exploration: fingerprint(&actor.exploration),
             contacts: fingerprints(self.actors.iter().map(|a| &a.exploration.met)),
-            links: (!self.links.is_empty()).then(|| fingerprint(&self.links)),
+            passage_rights: (!self.rights.is_empty()).then(|| fingerprint(&self.rights)),
             world_step: world_step.then(|| fingerprint(&self.position())),
         }
     }

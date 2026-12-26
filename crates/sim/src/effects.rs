@@ -72,6 +72,7 @@ impl Effects {
                     entry.source,
                     Source::Training { .. }
                         | Source::Improvement { .. }
+                        | Source::Road { .. }
                         | Source::Resource(_)
                         | Source::Process
                         | Source::Connection
@@ -133,6 +134,7 @@ impl Effects {
             (
                 Source::Training { .. }
                 | Source::Improvement { .. }
+                | Source::Road { .. }
                 | Source::Resource(_)
                 | Source::Process
                 | Source::Connection
@@ -205,6 +207,7 @@ impl Effects {
             Source::Connection => situation.connected,
             Source::Training { .. }
             | Source::Improvement { .. }
+            | Source::Road { .. }
             | Source::Resource(_)
             | Source::Process
             | Source::Civilization(_) => false,

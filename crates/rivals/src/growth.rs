@@ -1,5 +1,5 @@
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use sim::{CityView, Hex, Improvement, Order, Product, ProductKind, Quantity, UnitKind, Unlocked};
@@ -52,6 +52,9 @@ impl Outlook<'_> {
                         .iter()
                         .map(|city| (self.building_gain(city, &with, id) * HORIZON - cost).max(0))
                         .sum::<Points>();
+                }
+                Unlocked::Improvement(road) if self.book.is_road(road) => {
+                    buildings += self.gain_from_every_road(&with) * HORIZON;
                 }
                 Unlocked::Improvement(improvement) => {
                     let mut opening = self.jobs(&with);
@@ -226,23 +229,41 @@ impl Turn<'_> {
             return None;
         }
         let jobs = outlook.jobs(outlook.effects());
+        let roads = outlook.road_plans(outlook.effects());
         for unit in workers {
             let journeys = outlook.observation.map.journeys(unit);
-            let taken = self
-                .memory
-                .errands(outlook.observation, UnitKind::Worker, Some(unit.id));
-            let mut options = ranked(jobs.iter().filter_map(|job| {
-                let turns = Points::from(journeys.turns(job.at)?);
-                let rounds = Points::from(job.rounds);
-                (!taken.contains(&job.at)).then(|| Candidate {
-                    item: Site {
-                        at: job.at,
-                        improvement: job.improvement,
-                    },
-                    score: job.gain * 100 / (turns + rounds),
-                    factors: [("yields", job.gain), ("turns", turns), ("rounds", rounds)],
+            let mut taken =
+                self.memory
+                    .errands(outlook.observation, UnitKind::Worker, Some(unit.id));
+            taken.extend(
+                outlook
+                    .observation
+                    .projects
+                    .iter()
+                    .map(|project| project.at),
+            );
+            let nearest = |hexes: &[Hex]| {
+                let free = hexes.iter().filter(|at| !taken.contains(at));
+                free.filter_map(|&at| Some((journeys.turns(at)?, at))).min()
+            };
+            let rate = |hexes: &[Hex], improvement, rounds: u16, gain| {
+                let (turns, at) = nearest(hexes)?;
+                let (turns, rounds) = (Points::from(turns), Points::from(rounds));
+                Some(Candidate {
+                    item: Site { at, improvement },
+                    score: gain * 100 / (turns + rounds),
+                    factors: [("yields", gain), ("turns", turns), ("rounds", rounds)],
                 })
-            }));
+            };
+            let land = jobs
+                .iter()
+                .filter_map(|job| rate(&[job.at], job.improvement, job.rounds, job.gain));
+            let paving = roads
+                .iter()
+                .filter_map(|plan| rate(&plan.missing, plan.road, plan.rounds, plan.gain));
+            let mut options = ranked(land.chain(paving));
+            let mut listed = BTreeSet::new();
+            options.retain(|option| listed.insert(option.item));
             let intended = self.memory.errands.get(&unit.id);
             let continued = resume_plan(&mut options, |site| Some(&site.at) == intended);
             let Some(best) = options.first().map(|option| option.item) else {
@@ -250,13 +271,14 @@ impl Turn<'_> {
                 self.finished_units.insert(unit.id);
                 continue;
             };
-            self.memory.errands.insert(unit.id, best.at);
             let order = if best.at == unit.at {
+                self.memory.errands.remove(&unit.id);
                 Some(Order::Improve {
                     worker: unit.id,
                     improvement: best.improvement,
                 })
             } else {
+                self.memory.errands.insert(unit.id, best.at);
                 self.march(outlook.observation, unit, &journeys, best.at)
             };
             match order {

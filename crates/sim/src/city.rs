@@ -439,6 +439,10 @@ impl City {
         )
     }
 
+    pub(crate) fn holds(&self, at: Hex) -> bool {
+        self.at.distance(at) <= u32::from(WORK_RADIUS) && self.territory.contains(&at)
+    }
+
     pub(crate) fn release(&mut self, tile: Hex) -> Result<(), Refusal> {
         release_tile(tile, &mut self.locked_tiles)
     }

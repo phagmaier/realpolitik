@@ -404,7 +404,12 @@ impl Table {
                 self.select_unit(hands, *worker);
                 let start = format!("Build a {} in ", improvement.id());
                 let (name, _) = self.button_starting(&start);
-                self.press_or(hands, &name, Key::I)
+                let key = if improvement.id() == "road" {
+                    Key::R
+                } else {
+                    Key::I
+                };
+                self.press_or(hands, &name, key)
             }
             Order::SetProduction { city, queue } => {
                 let at = self.app().view().city(*city).unwrap().at;
@@ -452,7 +457,7 @@ impl Table {
                     }
                 }
             }
-            Order::GrantPassage(_) | Order::WithdrawPassage { .. } | Order::SetLink { .. } => {
+            Order::GrantPassage(_) | Order::WithdrawPassage { .. } => {
                 unreachable!("the window offers no orders for links")
             }
             Order::EndTurn => self.end_turn(hands),

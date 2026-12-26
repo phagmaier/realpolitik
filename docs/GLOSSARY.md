@@ -20,7 +20,7 @@ The **capital** is the city the empire is currently governed from, and the refer
 
 ## Link, passage right and route
 
-A **link** is physical infrastructure between two places. A **passage right** lets another empire's connections use one link. **Open borders** cover units and every link. A **route** is the path the game currently finds for one empire. A **trade route** is a separate thing: a convoy between two named cities for a set term. Closing passage does not demolish a link.
+A **link** is an unbroken run of road on one owner's land between two **places**: a city, a junction, a dead end or a border crossing. A **passage right** lets another empire's connections use one link. **Open borders** cover units and every link. A **route** is the path the game currently finds for one empire. A **trade route** is a separate thing: a convoy between two named cities for a set term. Closing passage does not demolish a link.
 
 ## Connected and isolated
 
