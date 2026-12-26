@@ -2,10 +2,12 @@ use eframe::egui::Ui;
 use sim::Hex;
 
 use super::parts;
-use crate::app::{Action, App};
+use crate::app::{Action, App, Selection};
 use crate::atlas::yield_groups;
 use crate::decisions::Place;
 use crate::{symbols, theme, wording};
+
+const TIGHT_ROW: f32 = 18.0;
 
 pub(super) fn show(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
     let observation = &app.view.observation;
@@ -52,13 +54,18 @@ pub(super) fn hex(app: &App, ui: &mut Ui) {
     if let Some(improvement) = seen.tile.improvement {
         name = format!("{name} with a {}", improvement.id());
     }
-    ui.label(theme::strong(name));
-    ui.label(theme::quiet(position(at)));
-    ui.horizontal(|ui| {
-        for (resource, count) in yield_groups(seen.tile.yields) {
-            parts::icon(ui, symbols::of_resource(resource), 7.0, theme::INK);
-            ui.label(format!("{count} {}", wording::resource(resource)));
-        }
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size.y = TIGHT_ROW;
+        ui.horizontal(|ui| {
+            ui.label(theme::strong(name));
+            ui.label(theme::quiet(position(at)));
+        });
+        ui.horizontal(|ui| {
+            for (resource, count) in yield_groups(seen.tile.yields) {
+                parts::icon(ui, symbols::of_resource(resource), 7.0, theme::INK);
+                ui.label(format!("{count} {}", wording::resource(resource)));
+            }
+        });
     });
     match seen.tile.terrain.land_cost() {
         Some(1) => ui.label("1 move to enter"),
@@ -69,6 +76,7 @@ pub(super) fn hex(app: &App, ui: &mut Ui) {
         .cities
         .iter()
         .find(|city| city.territory.contains(&at))
+        .filter(|city| app.selection != Selection::City(city.city))
         .map(|city| format!("Belongs to {}", wording::city(city.city)))
         .or(seen
             .foreign_owner

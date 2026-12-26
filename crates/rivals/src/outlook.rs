@@ -85,16 +85,12 @@ impl<'a> Outlook<'a> {
     }
 
     pub(crate) fn building_gain(&self, city: &CityView, effects: &Effects, id: &str) -> Points {
+        let content = self.book.content();
+        let round = self.observation.round;
+        let Some((with, workers)) = effects.with_building(content, id, city.city, round) else {
+            return 0;
+        };
         let land = self.land(city);
-        let mut with = effects.clone();
-        let workers = with
-            .acquire(
-                self.book.content(),
-                id,
-                Some(city.city),
-                self.observation.round,
-            )
-            .unwrap_or_default();
         let gain =
             worth(self.next_size(city, &with, &land)) - worth(self.next_size(city, effects, &land));
         gain + Points::from(workers) * self.worker_gain(effects)

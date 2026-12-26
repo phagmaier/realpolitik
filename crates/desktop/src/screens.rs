@@ -1,3 +1,4 @@
+pub(crate) mod choices;
 pub(crate) mod city;
 pub(crate) mod guide;
 mod overview;
@@ -14,6 +15,7 @@ use eframe::egui::{
 use sim::{Quantity, Resource};
 
 use crate::app::{Action, App, Screen, Selection};
+use crate::changes::output_of;
 use crate::decisions;
 use crate::{symbols, theme, wording};
 
@@ -82,7 +84,7 @@ fn empire_yield(app: &App, ui: &mut Ui, resource: Resource, actions: &mut Vec<Ac
     let observation = &app.view.observation;
     let cities = &observation.cities;
     let income = cities.iter().fold(Quantity::default(), |sum, city| {
-        sum + parts::output_of(&city.output, resource)
+        sum + output_of(&city.output, resource)
     });
     parts::icon(ui, symbols::of_resource(resource), 8.0, theme::INK);
     let name = wording::resource(resource);
@@ -107,7 +109,7 @@ fn empire_yield(app: &App, ui: &mut Ui, resource: Resource, actions: &mut Vec<Ac
                 wording::capitalized(name)
             )));
             for city in cities {
-                let amount = wording::signed(parts::output_of(&city.output, resource));
+                let amount = wording::signed(output_of(&city.output, resource));
                 let label = format!("{}  {amount}", wording::city(city.city));
                 if ui.button(label).clicked() {
                     actions.push(Action::Visit(decisions::Place::City(city.city)));

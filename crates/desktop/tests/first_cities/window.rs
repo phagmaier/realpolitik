@@ -20,8 +20,20 @@ use wayland_protocols_wlr::virtual_pointer::v1::client::{
     zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1,
 };
 
-pub const PIXELS_PER_POINT: f32 = 2.0;
-const SCREEN: (u32, u32) = (1128, 752);
+#[derive(Clone, Copy, Debug)]
+pub struct Display {
+    pub points: (u32, u32),
+    pub scale: u32,
+}
+
+pub const LAPTOP: Display = Display {
+    points: (1128, 752),
+    scale: 2,
+};
+pub const MONITOR: Display = Display {
+    points: (1920, 1080),
+    scale: 1,
+};
 const PATIENCE: Duration = Duration::from_secs(5);
 const POINTER_PAUSE: Duration = Duration::from_millis(18);
 const FOCUS_PAUSE: Duration = Duration::from_millis(35);
@@ -34,10 +46,6 @@ const KEYMAP: &str = r#"xkb_keymap {
     xkb_compat { include "complete" };
     xkb_symbols { include "pc+us+inet(evdev)" };
 };"#;
-const SWAY: &str = "xwayland disable
-output HEADLESS-1 mode 2256x1504@60Hz scale 2 bg #000000 solid_color
-default_border none
-";
 
 #[derive(Clone, Copy, Debug)]
 pub enum Gesture {
@@ -47,6 +55,7 @@ pub enum Gesture {
 }
 
 pub struct Stage {
+    screen: Display,
     sway: Child,
     game: Option<Child>,
     runtime: PathBuf,
@@ -70,12 +79,29 @@ pub fn wait_for<T>(what: &str, ready: impl FnMut() -> Option<T>) -> T {
     patiently(ready).unwrap_or_else(|| panic!("timed out waiting for {what}"))
 }
 
+impl Display {
+    pub fn pixels(self) -> (u32, u32) {
+        (self.points.0 * self.scale, self.points.1 * self.scale)
+    }
+
+    fn compositor_settings(self) -> String {
+        let (width, height) = self.pixels();
+        let scale = self.scale;
+        format!(
+            "xwayland disable
+output HEADLESS-1 mode {width}x{height}@60Hz scale {scale} bg #000000 solid_color
+default_border none
+"
+        )
+    }
+}
+
 impl Stage {
-    pub fn open(folder: &Path) -> Self {
+    pub fn open(folder: &Path, screen: Display) -> Self {
         let runtime = folder.join("run");
         fs::create_dir_all(&runtime).unwrap();
         let config = folder.join("sway.conf");
-        fs::write(&config, SWAY).unwrap();
+        fs::write(&config, screen.compositor_settings()).unwrap();
         let log = folder.join("sway.log");
         let sway = Command::new("sway")
             .arg("--debug")
@@ -96,6 +122,7 @@ impl Stage {
             names.find(|name| name.starts_with("wayland-") && !name.ends_with(".lock"))
         });
         Self {
+            screen,
             sway,
             game: None,
             runtime,
@@ -180,7 +207,7 @@ impl Stage {
     }
 
     pub fn hands(&self) -> VirtualHands {
-        VirtualHands::connect(&self.runtime.join(&self.display))
+        VirtualHands::connect(&self.runtime.join(&self.display), self.screen)
     }
 
     pub fn capture(&self) -> Capture {
@@ -190,7 +217,7 @@ impl Stage {
             .stderr(Stdio::inherit())
             .output()
             .unwrap();
-        Capture::parse(&output.stdout)
+        Capture::parse(&output.stdout, self.screen.scale as f32)
     }
 
     pub fn keep_capture(&self, path: &Path) {
@@ -211,11 +238,12 @@ impl Drop for Stage {
 pub struct Capture {
     pub width: usize,
     pub height: usize,
+    pub pixels_per_point: f32,
     pixels: Vec<u8>,
 }
 
 impl Capture {
-    fn parse(ppm: &[u8]) -> Self {
+    fn parse(ppm: &[u8], pixels_per_point: f32) -> Self {
         let mut fields = ppm.splitn(4, |byte| byte.is_ascii_whitespace());
         assert_eq!(fields.next(), Some(&b"P6"[..]));
         let mut number = || {
@@ -227,6 +255,7 @@ impl Capture {
         Self {
             width,
             height,
+            pixels_per_point,
             pixels,
         }
     }
@@ -240,13 +269,13 @@ impl Capture {
     }
 
     pub fn at(&self, point: Pos2) -> Color32 {
-        let pixel = (point * PIXELS_PER_POINT).floor();
+        let pixel = (point * self.pixels_per_point).floor();
         self.pixel(pixel.x as usize, pixel.y as usize)
     }
 
     pub fn within(&self, area: Rect) -> impl Iterator<Item = (Pos2, Color32)> + '_ {
-        let low = (area.min * PIXELS_PER_POINT).ceil();
-        let high = (area.max * PIXELS_PER_POINT).floor();
+        let low = (area.min * self.pixels_per_point).ceil();
+        let high = (area.max * self.pixels_per_point).floor();
         let columns = low.x as usize..(high.x as usize).min(self.width);
         let rows = low.y as usize..(high.y as usize).min(self.height);
         rows.flat_map(move |y| {
@@ -276,6 +305,7 @@ delegate_noop!(Silent: ZwpVirtualKeyboardManagerV1);
 delegate_noop!(Silent: ZwpVirtualKeyboardV1);
 
 pub struct VirtualHands {
+    screen: Display,
     queue: EventQueue<Silent>,
     pointer: ZwlrVirtualPointerV1,
     keyboard: ZwpVirtualKeyboardV1,
@@ -284,7 +314,7 @@ pub struct VirtualHands {
 }
 
 impl VirtualHands {
-    fn connect(socket: &Path) -> Self {
+    fn connect(socket: &Path, screen: Display) -> Self {
         let stream = std::os::unix::net::UnixStream::connect(socket).unwrap();
         let connection = Connection::from_socket(stream).unwrap();
         let (globals, queue) = registry_queue_init::<Silent>(&connection).unwrap();
@@ -301,6 +331,7 @@ impl VirtualHands {
         let format = wl_keyboard::KeymapFormat::XkbV1.into();
         keyboard.keymap(format, keymap.as_fd(), KEYMAP.len() as u32 + 1);
         let mut hands = Self {
+            screen,
             queue,
             pointer,
             keyboard,
@@ -326,7 +357,8 @@ impl VirtualHands {
         match gesture {
             Gesture::Point(at) => {
                 let fine = 64.0;
-                let (width, height) = (SCREEN.0 * 64, SCREEN.1 * 64);
+                let (width, height) = self.screen.points;
+                let (width, height) = (width * 64, height * 64);
                 let (x, y) = ((at.x * fine) as u32, (at.y * fine) as u32);
                 self.pointer.motion_absolute(time, x, y, width, height);
                 self.pointer.frame();
@@ -393,6 +425,7 @@ fn key_code(key: Key) -> u32 {
         Key::I => 23,
         Key::Enter => 28,
         Key::F => 33,
+        Key::C => 46,
         Key::B => 48,
         Key::M => 50,
         Key::Space => 57,

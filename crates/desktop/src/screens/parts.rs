@@ -1,5 +1,5 @@
 use eframe::egui::{Align, Button, Color32, Layout, Response, Sense, Ui, WidgetText, vec2};
-use sim::{Amount, LedgerLine, Output, Quantity, Resource};
+use sim::{Amount, LedgerLine, Quantity, Resource};
 
 use crate::symbols::{self, Symbol};
 use crate::{theme, wording};
@@ -26,16 +26,6 @@ pub(super) fn row(ui: &mut Ui, label: impl Into<WidgetText>, value: impl Into<Wi
         ui.label(label);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(value));
     });
-}
-
-pub(super) fn output_of(output: &Output, resource: Resource) -> Quantity {
-    match resource {
-        Resource::Food => output.food,
-        Resource::Production => output.production,
-        Resource::Gold => output.gold,
-        Resource::Science => output.science,
-        Resource::Culture => output.culture,
-    }
 }
 
 pub(super) fn ledger(ui: &mut Ui, lines: &[LedgerLine], resource: Resource, total: Quantity) {

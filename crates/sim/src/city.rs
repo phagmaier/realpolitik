@@ -70,6 +70,13 @@ pub(crate) struct City {
     production_overflow: Quantity,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Prospect {
+    pub without: CityView,
+    pub with: CityView,
+    pub free_workers: u32,
+}
+
 struct ProductionResult {
     added: Quantity,
     lost: Quantity,
@@ -221,25 +228,68 @@ impl Observation {
         Ok(self.with_locks(book, city, locked))
     }
 
-    fn with_locks(&self, book: &Rulebook, city: &CityView, locked: Vec<Hex>) -> CityView {
+    fn with_locks(&self, book: &Rulebook, city: &CityView, locked_tiles: Vec<Hex>) -> CityView {
+        let city = CityView {
+            locked_tiles,
+            ..city.clone()
+        };
+        self.recounted(book, &self.effects, city)
+    }
+
+    pub fn preview_product(&self, book: &Rulebook, city: &CityView, id: &str) -> Option<Prospect> {
+        let product = book.product(id)?;
+        if !Rulebook::can_train(city.population, product.kind) {
+            return None;
+        }
+        let mut without = city.clone();
+        let mut with = city.clone();
+        let mut free_workers = 0;
+        match product.kind {
+            ProductKind::Building => {
+                let content = book.content();
+                let (effects, workers) = self
+                    .effects
+                    .with_building(content, id, city.city, self.round)?;
+                with.buildings.insert(id.to_owned());
+                with = self.recounted(book, &effects, with);
+                free_workers = workers;
+            }
+            ProductKind::Unit(UnitKind::Settler) => {
+                with.population -= 1;
+                release_surplus(&mut with.locked_tiles, with.population);
+                with = self.recounted(book, &self.effects, with);
+            }
+            ProductKind::Unit(_) => {}
+            ProductKind::Process => {
+                without.queue.clear();
+                without = self.recounted(book, &self.effects, without);
+                with.queue = vec![id.to_owned()];
+                with = self.recounted(book, &self.effects, with);
+            }
+        }
+        Some(Prospect {
+            without,
+            with,
+            free_workers,
+        })
+    }
+
+    fn recounted(&self, book: &Rulebook, effects: &Effects, city: CityView) -> CityView {
         let land = city.territory.iter().filter(|&&at| at != city.at);
         let land = land.filter_map(|at| self.map.tiles.get(at));
-        let worked = assign_citizens(land.map(|seen| seen.tile), &locked, city.population);
-        let ledger = ledger_of(
-            book,
-            &self.effects,
-            city.city,
-            self.round,
-            &worked,
-            &city.queue,
+        let worked = assign_citizens(
+            land.map(|seen| seen.tile),
+            &city.locked_tiles,
+            city.population,
         );
+        let ledger = ledger_of(book, effects, city.city, self.round, &worked, &city.queue);
         CityView {
             output: ledger.total,
             sources: ledger.lines,
             food_surplus: food_surplus(ledger.total, city.population),
+            food_to_grow: Quantity::whole(food_to_grow(city.population)),
             worked_tiles: worked.iter().map(|tile| tile.at).collect(),
-            locked_tiles: locked,
-            ..city.clone()
+            ..city
         }
     }
 

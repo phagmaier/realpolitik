@@ -50,6 +50,7 @@ pub(crate) fn show(ui: &mut Ui) {
             ui.label(theme::heading("Map symbols"));
             legend(ui);
             ui.add_space(4.0);
+            ui.label("Your cities show citizens, turns to growth, then their work and its turns. – means no growth, ! that food is running out.");
             ui.label("A solid blue line is your border. A dashed red line is a rival's. A flag marks the end of a long walk.");
             ui.label("Round marks are your units, filled while they can still act. Red diamonds are rivals.");
             ui.label("With a city open, a yellow ring marks a citizen you placed. + and − show where one would come and leave.");
@@ -84,10 +85,11 @@ fn legend(ui: &mut Ui) {
         ui,
         terrain.map(|kind| (symbols::of_terrain(kind), wording::terrain(kind).into())),
     );
-    entries(
-        ui,
-        units.map(|kind| (symbols::of_unit(kind), wording::unit(kind).into())),
-    );
+    let improvements =
+        Improvement::ALL.map(|kind| (symbols::of_improvement(kind), wording::title(kind.id())));
+    let units = units.map(|kind| (symbols::of_unit(kind), wording::unit(kind).into()));
+    let citizen = (symbols::CITIZEN, "Citizen".into());
+    entries(ui, units.into_iter().chain(improvements).chain([citizen]));
     entries(
         ui,
         yields.map(|kind| {
@@ -95,13 +97,9 @@ fn legend(ui: &mut Ui) {
             (symbols::of_resource(kind), name)
         }),
     );
-    entries(
-        ui,
-        Improvement::ALL.map(|kind| (symbols::of_improvement(kind), wording::title(kind.id()))),
-    );
 }
 
-fn entries<const N: usize>(ui: &mut Ui, entries: [(Symbol, String); N]) {
+fn entries(ui: &mut Ui, entries: impl IntoIterator<Item = (Symbol, String)>) {
     ui.horizontal(|ui| {
         for (symbol, name) in entries {
             parts::icon(ui, symbol, 10.0, theme::INK);

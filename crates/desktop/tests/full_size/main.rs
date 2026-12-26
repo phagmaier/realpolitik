@@ -11,7 +11,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{Color32, Key, Modifiers, PointerButton, Pos2, pos2};
-use window::{Capture, Gesture, Stage, VirtualHands, wait_for};
+use window::{Capture, Gesture, LAPTOP, Stage, VirtualHands, wait_for};
 use world::{Holdings, write_save_with_history};
 
 const PANNING: Duration = Duration::from_secs(10);
@@ -141,7 +141,7 @@ fn measure_panning(stage: &Stage, hands: &mut VirtualHands, log: &Path, name: &s
 fn measure_panning_across_a_full_size_world() {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("full-size");
     let _ = fs::remove_dir_all(&folder);
-    let mut stage = Stage::open(&folder);
+    let mut stage = Stage::open(&folder, LAPTOP);
     fs::create_dir_all(stage.saves()).unwrap();
     let save = stage.saves().join("quicksave.json");
     write_save_with_history(&save, &Holdings::shipped());

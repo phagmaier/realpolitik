@@ -1,13 +1,15 @@
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use eframe::egui::{
-    Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2,
-    vec2,
+    Align2, Color32, CornerRadius, FontId, Galley, Painter, Pos2, Rect, Shape, Stroke, StrokeKind,
+    Vec2, pos2, vec2,
 };
 use sim::{ActorId, CityView, Hex, Journeys, MapView, Resource, Unit, UnitId, UnitKind, Yields};
 
 use crate::app::Walk;
-use crate::camera::{Projection, SIDES, neighbor};
+use crate::banners::{self, Details, Work};
+use crate::camera::{EAST, Projection, SIDES, WEST, neighbor};
 use crate::citizens::Move;
 use crate::desk::View;
 use crate::symbols::{self, Symbol};
@@ -25,7 +27,13 @@ const PLATE_ROW: f32 = 0.52;
 const UNIT_ROW: f32 = 0.3;
 const FOOT_ROW: f32 = 0.7;
 const UNIT_COLUMN: f32 = 0.38;
+const UNIT_SIZE: f32 = 0.3;
 const PLATE_REACH: u32 = 2;
+const ROW_BELOW: f32 = 1.5;
+
+const LARGEST_BANNER: f32 = 16.0;
+const BANNER_PADDING: f32 = 4.0;
+const GROWTH_BAR: f32 = 3.0;
 
 pub(crate) struct Scene<'a> {
     pub(crate) view: &'a View,
@@ -117,6 +125,16 @@ impl<'a> Atlas<'a> {
         let seen = self.map().tiles.get(&hex);
         observation.cities.iter().any(|city| city.at == hex)
             || seen.is_some_and(|seen| seen.foreign_city)
+    }
+
+    fn is_beside_a_city(&self, hex: Hex) -> bool {
+        let size = self.map().size;
+        let mut beside = [EAST, WEST].into_iter();
+        beside.any(|side| neighbor(hex, side, size).is_some_and(|at| self.has_city(at)))
+    }
+
+    fn yield_size(&self) -> f32 {
+        (self.place.radius * 0.36).clamp(10.0, 16.0)
     }
 
     fn label_size(&self) -> f32 {
@@ -377,7 +395,7 @@ impl<'a> Atlas<'a> {
             return;
         };
         let groups: Vec<_> = yield_groups(seen.tile.yields).collect();
-        let size = (self.place.radius * 0.36).clamp(10.0, 16.0);
+        let size = self.yield_size();
         let step = size * 1.55;
         let start = -step * (groups.len() as f32 - 1.0) / 2.0;
         for (index, (resource, count)) in groups.into_iter().enumerate() {
@@ -442,21 +460,12 @@ impl<'a> Atlas<'a> {
     }
 
     fn cities(&self) {
-        let view = self.scene.view;
-        let own = view.observation.cities.iter().map(|city| {
-            let label = format!("{}  {}", wording::city(city.city), city.population);
-            (city.at, label, theme::OWN)
-        });
-        let foreign = self
-            .map()
-            .tiles
-            .iter()
-            .filter(|(_, seen)| seen.foreign_city)
-            .map(|(&at, seen)| {
-                let owner = seen.foreign_owner.map(wording::empire);
-                (at, owner.unwrap_or_default(), theme::FOREIGN)
-            });
-        for (at, label, color) in own.chain(foreign) {
+        for banner in banners::all(self.scene.view) {
+            let at = banner.at;
+            let color = match banner.own {
+                Some(_) => theme::OWN,
+                None => theme::FOREIGN,
+            };
             symbols::draw(
                 self.painter,
                 symbols::CITY,
@@ -464,7 +473,108 @@ impl<'a> Atlas<'a> {
                 self.place.radius * 0.3,
                 color,
             );
-            self.plate(self.place.offset(at, 0.0, PLATE_ROW), &label, color);
+            match &banner.own {
+                Some(details) => self.banner(at, &banner.name, details),
+                None => {
+                    self.plate(self.place.offset(at, 0.0, PLATE_ROW), &banner.name, color);
+                }
+            }
+        }
+    }
+
+    fn written(&self, text: &str, font: FontId, color: Color32) -> Arc<Galley> {
+        self.painter.layout_no_wrap(text.to_owned(), font, color)
+    }
+
+    fn banner(&self, at: Hex, name: &str, details: &Details) {
+        let size = (self.place.radius * 0.36).clamp(SMALLEST_LABEL, LARGEST_BANNER);
+        let bold = |text: &str, color| self.written(text, theme::bold(size), color);
+        let citizens = bold(&details.citizens, theme::OWN);
+        let name = bold(name, Color32::WHITE);
+        let growth = bold(&details.growth, Color32::WHITE);
+        let line = name.size().y;
+        let middle = self.place.offset(at, 0.0, PLATE_ROW);
+        let height = line + 2.0 + GROWTH_BAR;
+        let work_top = middle.y + height / 2.0 + 1.0;
+        let work_bottom = work_top + line + 2.0;
+        let limit = |row| self.place.offset(at, 0.0, ROW_BELOW + row).y;
+        let shows_growth = work_bottom <= limit(UNIT_ROW - UNIT_SIZE);
+        let shows_work = shows_growth
+            && !(self.shows_yields() && work_bottom > limit(FEATURE_ROW) - self.yield_size() * 0.6);
+
+        let chip = citizens.size().x + 2.0 * BANNER_PADDING;
+        let symbol = size * 0.72;
+        let growth_width = BANNER_PADDING + symbol + 1.0 + growth.size().x;
+        let growth_width = if shows_growth { growth_width } else { 0.0 };
+        let width = chip + name.size().x + 2.0 * BANNER_PADDING + growth_width;
+        let plate = Rect::from_center_size(middle, vec2(width, height));
+        let corners = CornerRadius::same(2);
+        let edge = Stroke::new(1.0, theme::PAPER);
+        self.painter
+            .rect(plate, corners, theme::OWN, edge, StrokeKind::Outside);
+        let bar = plate.with_min_y(plate.bottom() - GROWTH_BAR);
+        let chip = plate.with_max_x(plate.left() + chip).with_max_y(bar.top());
+        self.painter.rect_filled(chip, corners, theme::PAPER);
+        let top = plate.top() + 1.0;
+        let left = plate.left() + BANNER_PADDING;
+        self.painter.galley(pos2(left, top), citizens, theme::OWN);
+        let left = chip.right() + BANNER_PADDING;
+        let name_end = left + name.size().x;
+        self.painter.galley(pos2(left, top), name, Color32::WHITE);
+        if !shows_growth {
+            return;
+        }
+        let left = name_end + BANNER_PADDING;
+        let center = pos2(left + symbol / 2.0, top + line / 2.0);
+        symbols::draw(
+            self.painter,
+            symbols::FOOD,
+            center,
+            symbol / 2.0,
+            Color32::WHITE,
+        );
+        self.painter
+            .galley(pos2(left + symbol + 1.0, top), growth, Color32::WHITE);
+        self.painter
+            .rect_filled(bar, CornerRadius::ZERO, theme::OWN_PRESSED);
+        let grown = bar.with_max_x(bar.left() + bar.width() * details.grown);
+        self.painter
+            .rect_filled(grown, CornerRadius::ZERO, theme::MARKED);
+        if shows_work {
+            self.work(pos2(middle.x, work_top), size, &details.work);
+        }
+    }
+
+    fn work(&self, top: Pos2, size: f32, work: &Work) {
+        let (name, turns, ink) = match work {
+            Work::Nothing => ("Nothing queued", None, theme::WARNING),
+            Work::Underway { name, turns } => (name.as_str(), turns.as_ref(), theme::INK),
+        };
+        let font = match work {
+            Work::Nothing => theme::bold(size),
+            Work::Underway { .. } => FontId::proportional(size),
+        };
+        let name = self.written(name, font, ink);
+        let turns = turns.map(|turns| self.written(turns, theme::bold(size), ink));
+        let gap = size * 0.4;
+        let extra = turns.as_ref().map_or(0.0, |turns| gap + turns.size().x);
+        let inner = vec2(name.size().x + extra, name.size().y);
+        let plate = Rect::from_min_size(
+            pos2(top.x - inner.x / 2.0 - BANNER_PADDING, top.y),
+            inner + vec2(2.0 * BANNER_PADDING, 2.0),
+        );
+        self.painter.rect(
+            plate,
+            CornerRadius::same(2),
+            theme::PAPER,
+            Stroke::new(1.0, theme::OWN),
+            StrokeKind::Inside,
+        );
+        let start = plate.min + vec2(BANNER_PADDING, 1.0);
+        let end = start + vec2(name.size().x + gap, 0.0);
+        self.painter.galley(start, name, ink);
+        if let Some(turns) = turns {
+            self.painter.galley(end, turns, ink);
         }
     }
 
@@ -475,14 +585,14 @@ impl<'a> Atlas<'a> {
             } else {
                 -UNIT_COLUMN
             };
-            let row = if self.has_city(hex) {
+            let row = if self.has_city(hex) || self.is_beside_a_city(hex) {
                 GARRISON_ROW
             } else {
                 UNIT_ROW
             };
             self.place.offset(hex, column, row)
         };
-        let radius = self.place.radius * 0.3;
+        let radius = self.place.radius * UNIT_SIZE;
         for unit in &self.map().units {
             let at = spot(unit.at, unit.kind);
             let ready = unit.movement > 0

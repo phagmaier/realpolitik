@@ -8,6 +8,8 @@ const LARGEST: f32 = 80.0;
 const COMFORTABLE_MARGIN: f32 = 2.0;
 
 pub(crate) const SIDES: usize = 6;
+pub(crate) const EAST: usize = 0;
+pub(crate) const WEST: usize = 3;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Camera {

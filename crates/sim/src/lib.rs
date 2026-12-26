@@ -11,7 +11,9 @@ mod research;
 mod rulebook;
 mod world;
 
-pub use city::{CITY_SPACING, CityId, CityReport, CityView, FOOD_PER_CITIZEN, WORK_RADIUS};
+pub use city::{
+    CITY_SPACING, CityId, CityReport, CityView, FOOD_PER_CITIZEN, Prospect, WORK_RADIUS,
+};
 pub use civilian::{Delivery, Project};
 pub use content::{Amount, Condition, Content, Count, Effect, Era, Granted, Kind, Resource};
 pub use definition::{

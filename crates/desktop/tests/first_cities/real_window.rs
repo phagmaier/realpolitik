@@ -1,114 +1,24 @@
-use std::cell::RefCell;
-use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use crate::measure::{Pair, cursor_marks, lettering, measure, near, open_both};
 use crate::played_to;
-use crate::table::{Hands, Table, fresh_folder, plan_turn};
-use crate::window::{Capture, Gesture, PIXELS_PER_POINT, Stage, VirtualHands, patiently, wait_for};
+use crate::table::{Hands, Table, plan_turn};
+use crate::window::{Capture, LAPTOP, Stage, patiently, wait_for};
 use desktop::Selection;
-use eframe::egui::{Color32, Key, Modifiers, Pos2, Rect, Vec2, vec2};
+use eframe::egui::{Color32, Key, Modifiers, Rect, Vec2, vec2};
 use rivals::Memory;
 use session::Session;
 use sim::{Hex, Order, UnitId};
 
-const INK: Color32 = Color32::from_rgb(0x1c, 0x28, 0x33);
 const OWN: Color32 = Color32::from_rgb(0x1d, 0x4f, 0x91);
 const HALFWAY: u32 = 38;
 const LAST_ROUND: u32 = 60;
 const REPLY_PAUSE: Duration = Duration::from_millis(70);
-const PAINT_PAUSE: Duration = Duration::from_millis(60);
 const MOVING_ON: Duration = Duration::from_millis(400);
 const PRESS_IN_THE_WINDOW: Duration = Duration::from_millis(17);
 const CHOICE: &str = "Move on to the next decision automatically";
-
-fn near(a: Color32, b: Color32, tolerance: u8) -> bool {
-    (0..3).all(|channel| a[channel].abs_diff(b[channel]) <= tolerance)
-}
-
-fn cursor_marks(capture: &Capture, table: &Table, hex: Hex) -> usize {
-    let place = table.app().projection();
-    let center = place.center_of(hex);
-    let corners = place.corners(hex);
-    (0..6)
-        .filter(|&side| {
-            let edge = corners[side].lerp(corners[(side + 1) % 6], 0.5);
-            let on_line = center + (edge - center) * 0.94;
-            place.area.contains(on_line) && near(capture.at(on_line), INK, 40)
-        })
-        .count()
-}
-
-fn luminance(color: Color32) -> f32 {
-    let linear = |channel: u8| {
-        let share = f32::from(channel) / 255.0;
-        if share <= 0.040_45 {
-            share / 12.92
-        } else {
-            ((share + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    0.2126 * linear(color.r()) + 0.7152 * linear(color.g()) + 0.0722 * linear(color.b())
-}
-
-fn contrast(a: Color32, b: Color32) -> f32 {
-    let (a, b) = (luminance(a), luminance(b));
-    (a.max(b) + 0.05) / (a.min(b) + 0.05)
-}
-
-struct Lettering {
-    ink: Rect,
-    contrast: f32,
-}
-
-fn lettering(capture: &Capture, area: Rect) -> Lettering {
-    let mut colors: BTreeMap<[u8; 4], usize> = BTreeMap::new();
-    for (_, color) in capture.within(area) {
-        *colors.entry(color.to_array()).or_default() += 1;
-    }
-    let (&[red, green, blue, _], _) = colors.iter().max_by_key(|&(_, count)| count).unwrap();
-    let paper = Color32::from_rgb(red, green, blue);
-    let mut ink = Rect::NOTHING;
-    let mut strongest: f32 = 1.0;
-    for (at, color) in capture.within(area.shrink(1.5)) {
-        let contrast = contrast(color, paper);
-        strongest = strongest.max(contrast);
-        if contrast > 2.0 {
-            ink.extend_with(at);
-            ink.extend_with(at + vec2(1.0, 1.0));
-        }
-    }
-    Lettering {
-        ink,
-        contrast: strongest,
-    }
-}
-
-fn measure_labels(capture: &Capture, table: &Table, screen: &str) {
-    let window = table.harness.ctx.content_rect();
-    let (mut shortest, mut faintest, mut count) = (f32::INFINITY, f32::INFINITY, 0);
-    for (name, rect) in table.texts() {
-        assert!(window.contains_rect(rect), "{screen}: {name} at {rect}");
-        let found = lettering(capture, rect);
-        assert!(found.ink.is_positive(), "{screen}: {name} is not drawn");
-        let edge = rect.shrink(0.5);
-        let edge = Rect::from_min_max(
-            (edge.min.to_vec2() * PIXELS_PER_POINT).to_pos2(),
-            (edge.max.to_vec2() * PIXELS_PER_POINT).to_pos2(),
-        );
-        assert!(edge.contains_rect(found.ink), "{screen}: {name} is clipped");
-        assert!(found.contrast >= 4.5, "{screen}: {name} {}", found.contrast);
-        shortest = shortest.min(found.ink.height());
-        faintest = faintest.min(found.contrast);
-        count += 1;
-    }
-    println!(
-        "{screen}: {count} texts inside the window, shortest {shortest} px, weakest contrast {faintest:.1}"
-    );
-}
 
 fn measure_flag(capture: &Capture, table: &Table, hex: Hex) {
     let place = table.app().projection();
@@ -145,7 +55,7 @@ fn measure_citizen(capture: &Capture, table: &Table, from: Hex, to: Hex) {
         assert!(is(corner, OWN) && is(-corner, OWN), "{name} at {hex}");
         println!(
             "citizen: {name} at {hex}, {:.0} px wide",
-            radius * 1.6 * PIXELS_PER_POINT
+            radius * 1.6 * capture.pixels_per_point
         );
     }
 }
@@ -183,44 +93,6 @@ fn place_and_release(stage: &Stage, table: &mut Table) {
     assert_eq!(city(table), before);
 }
 
-struct Pair {
-    stage: Stage,
-    table: Table,
-    hands: Rc<RefCell<VirtualHands>>,
-    folder: PathBuf,
-}
-
-fn open_both(name: &str, prepared: Option<&Session>) -> Pair {
-    let folder = fresh_folder(name);
-    let mut stage = Stage::open(&folder);
-    let shadow = folder.join("shadow");
-    if let Some(session) = prepared {
-        for saves in [&shadow, &stage.saves()] {
-            fs::create_dir_all(saves).unwrap();
-            session.save(&saves.join("quicksave.json")).unwrap();
-        }
-    }
-    let mut table = Table::open(shadow, vec2(1128.0, 752.0));
-    let hands = Rc::new(RefCell::new(stage.hands()));
-    stage.launch();
-    let drawn = wait_for("the first frame", || {
-        let capture = stage.capture();
-        (cursor_marks(&capture, &table, table.app().cursor()) == 6).then_some(capture)
-    });
-    assert_eq!((drawn.width, drawn.height), (2256, 1504));
-    assert!(stage.game_uses_the_graphics_device());
-    let mirror = hands.clone();
-    table.mirror = Some(Box::new(move |gesture| {
-        mirror.borrow_mut().perform(gesture)
-    }));
-    Pair {
-        stage,
-        table,
-        hands,
-        folder,
-    }
-}
-
 #[test]
 #[ignore = "needs a graphics device and the window-check shell"]
 fn the_early_rounds_in_a_real_window() {
@@ -239,7 +111,7 @@ fn rounds_match(name: &str, prepared: Option<&Session>, last_round: u32) {
         mut table,
         hands,
         folder,
-    } = open_both(name, prepared);
+    } = open_both(name, prepared, LAPTOP);
     if prepared.is_some() {
         table.key(Key::F9);
         sleep(REPLY_PAUSE);
@@ -295,7 +167,7 @@ fn rounds_match(name: &str, prepared: Option<&Session>, last_round: u32) {
 fn clicks_in_a_real_window_mark_the_right_hex() {
     let Pair {
         stage, mut table, ..
-    } = open_both("window-picking", None);
+    } = open_both("window-picking", None, LAPTOP);
     let place = table.app().projection();
     let size = table.app().view().observation.map.size;
     let home = table.app().cursor();
@@ -326,7 +198,7 @@ fn every_screen_is_readable_in_a_real_window() {
         mut stage,
         mut table,
         ..
-    } = open_both("window-screens", Some(&prepared));
+    } = open_both("window-screens", Some(&prepared), LAPTOP);
     send_the_scout_exploring(&stage, &mut table);
     table.key(Key::F9);
     assert_eq!(table.app().view().observation, prepared.world().observe());
@@ -339,16 +211,6 @@ fn every_screen_is_readable_in_a_real_window() {
     let [expected, saved] = [table.folder.clone(), stage.saves()]
         .map(|folder| fs::read(folder.join("quicksave.json")).unwrap());
     assert!(expected == saved, "quitting lost the last save");
-}
-
-fn measure(stage: &Stage, table: &mut Table, name: &str) {
-    let kept = Path::new(env!("CARGO_TARGET_TMPDIR")).join("captures");
-    fs::create_dir_all(&kept).unwrap();
-    table.gesture(Gesture::Point(Pos2::new(810.0, 745.0)));
-    table.settle();
-    sleep(PAINT_PAUSE);
-    stage.keep_capture(&kept.join(format!("{name}.png")));
-    measure_labels(&stage.capture(), table, name);
 }
 
 fn send_the_scout_exploring(stage: &Stage, table: &mut Table) {

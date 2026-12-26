@@ -1,19 +1,12 @@
 use eframe::egui::{Button, ProgressBar, Ui};
-use sim::{CityView, Output, Product, ProductKind, Quantity, Refusal, Resource};
+use sim::{CityView, ProductKind, Quantity, Resource};
 
-use super::{overview, parts};
+use super::{choices, overview, parts};
 use crate::app::{Action, App};
+use crate::changes::{self, Figure, RESOURCES, output_of};
 use crate::citizens::Change;
 use crate::desk::View;
 use crate::{symbols, theme, wording};
-
-const RESOURCES: [Resource; 5] = [
-    Resource::Food,
-    Resource::Production,
-    Resource::Gold,
-    Resource::Science,
-    Resource::Culture,
-];
 
 pub(super) fn show(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
     let Some(city) = app.selected_city() else {
@@ -35,9 +28,10 @@ pub(super) fn show(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
 fn yields(app: &App, ui: &mut Ui, city: &CityView, actions: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 3.0;
+        ui.spacing_mut().button_padding.x = 5.0;
         for resource in RESOURCES {
             parts::icon(ui, symbols::of_resource(resource), 7.0, theme::INK);
-            let amount = wording::amount(parts::output_of(&city.output, resource));
+            let amount = wording::amount(output_of(&city.output, resource));
             let open = app.explained == Some(resource);
             let button = ui.add(Button::selectable(open, amount));
             let name = format!("City {}", wording::resource(resource));
@@ -50,7 +44,7 @@ fn yields(app: &App, ui: &mut Ui, city: &CityView, actions: &mut Vec<Action>) {
         ui.label(theme::strong(wording::capitalized(wording::resource(
             resource,
         ))));
-        let total = parts::output_of(&city.output, resource);
+        let total = output_of(&city.output, resource);
         parts::ledger(ui, &city.sources, resource, total);
         if resource == Resource::Food {
             let eaten = city.output.food - city.food_surplus;
@@ -69,10 +63,9 @@ fn yields(app: &App, ui: &mut Ui, city: &CityView, actions: &mut Vec<Action>) {
 }
 
 fn progress(ui: &mut Ui, stored: Quantity, goal: Quantity, text: String) {
-    let share = stored.hundredths() as f32 / goal.hundredths().max(1) as f32;
     ui.label(text);
     ui.add(
-        ProgressBar::new(share.clamp(0.0, 1.0))
+        ProgressBar::new(wording::share(stored, goal))
             .desired_height(7.0)
             .fill(theme::OWN),
     );
@@ -100,29 +93,6 @@ fn growth(ui: &mut Ui, city: &CityView) {
     let goal = wording::amount(city.food_to_grow);
     let text = format!("{stored} of {goal} food, {when}");
     progress(ui, city.food_stored, city.food_to_grow, text);
-}
-
-pub(crate) fn options<'a>(
-    view: &'a View,
-    city: &'a CityView,
-) -> Vec<(Product<'a>, Option<Refusal>)> {
-    let mut options: Vec<_> = view
-        .book
-        .offers(city, &view.observation.effects)
-        .filter(|(_, refusal)| !matches!(refusal, Some(Refusal::AlreadyBuilt(_))))
-        .filter(|(product, _)| {
-            product.kind != ProductKind::Building || !city.queue.iter().any(|id| id == product.id)
-        })
-        .collect();
-    options.sort_by_key(|(product, refusal)| {
-        let kind = match product.kind {
-            ProductKind::Unit(_) => 0,
-            ProductKind::Building => 1,
-            ProductKind::Process => 2,
-        };
-        (refusal.is_some(), kind, product.cost, product.id)
-    });
-    options
 }
 
 fn is_process(view: &View, id: &str) -> bool {
@@ -173,51 +143,7 @@ fn production(app: &App, ui: &mut Ui, city: &CityView, actions: &mut Vec<Action>
         });
     }
     ui.add_space(4.0);
-    ui.label(theme::strong("Add to the queue"));
-    let mut locked = Vec::new();
-    for (index, (product, refusal)) in options(view, city).into_iter().enumerate() {
-        let name = wording::title(product.id);
-        let converts = product.kind == ProductKind::Process;
-        let effects = view.book.effects(product.id).iter();
-        let effects: Vec<_> = effects
-            .map(|effect| wording::effect(effect, converts))
-            .collect();
-        if let Some(Refusal::Locked(technology)) = &refusal {
-            locked.push(format!("{name} ({})", wording::title(technology)));
-            continue;
-        }
-        if let Some(refusal) = refusal {
-            ui.label(theme::quiet(format!(
-                "{name}: {}",
-                wording::refusal(&refusal)
-            )))
-            .on_hover_text(effects.join("\n"));
-            continue;
-        }
-        let time = match product.cost {
-            Some(_) => wording::estimate(view.book.turns_to_finish(city, product.id)),
-            None => "ongoing".into(),
-        };
-        let key = if index < 9 {
-            (index + 1).to_string()
-        } else {
-            String::new()
-        };
-        let label = format!("{name}, {time}");
-        let button = parts::command(ui, app.accepts_orders(), &label, &key);
-        let button = button.accessible_name(format!("Add {name}"));
-        let cost = product
-            .cost
-            .map(|cost| format!("Costs {} production", wording::amount(cost)));
-        let details: Vec<_> = cost.into_iter().chain(effects).collect();
-        if button.on_hover_text(details.join("\n")).clicked() {
-            actions.push(Action::Enqueue(product.id.to_owned()));
-        }
-    }
-    if !locked.is_empty() {
-        let text = format!("Research first: {}.", locked.join(", "));
-        ui.label(theme::quiet(text));
-    }
+    choices::show(app, ui, city, actions);
 }
 
 fn current_work(view: &View, ui: &mut Ui, city: &CityView, id: &str) {
@@ -258,9 +184,12 @@ fn land(app: &App, ui: &mut Ui, city: &CityView, actions: &mut Vec<Action>) {
         if parts::command(ui, app.accepts_orders(), label, "W").clicked() {
             actions.push(Action::Work);
         }
-        for line in consequences(&app.view, city, &change) {
-            ui.label(theme::quiet(line));
-        }
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            for line in consequences(&app.view, city, &change) {
+                ui.label(theme::quiet(line));
+            }
+        });
     } else if observation.claimable(city).any(|at| at == tile) {
         let price = observation.preview_purchase(city, tile);
         let cost = wording::amount(city.purchase_cost);
@@ -282,7 +211,7 @@ fn land(app: &App, ui: &mut Ui, city: &CityView, actions: &mut Vec<Action>) {
 
 fn consequences(view: &View, city: &CityView, change: &Change) -> Vec<String> {
     let after = &change.after;
-    let yields = yield_changes(&city.output, &after.output);
+    let yields = yield_changes(city, after);
     let Some(moves) = &change.moves else {
         let stays = if change.releases {
             "The governor keeps the citizen here for now."
@@ -317,21 +246,10 @@ fn consequences(view: &View, city: &CityView, change: &Change) -> Vec<String> {
     lines
 }
 
-fn yield_changes(before: &Output, after: &Output) -> String {
-    let changes: Vec<_> = RESOURCES
-        .into_iter()
-        .map(|resource| {
-            let old = parts::output_of(before, resource);
-            (resource, parts::output_of(after, resource) - old)
-        })
-        .filter(|&(_, difference)| difference != Quantity::default())
-        .map(|(resource, difference)| {
-            format!(
-                "{} {}",
-                wording::signed(difference),
-                wording::resource(resource)
-            )
-        })
+fn yield_changes(before: &CityView, after: &CityView) -> String {
+    let changes: Vec<_> = changes::yields(before, after)
+        .iter()
+        .map(Figure::words)
         .collect();
     if changes.is_empty() {
         "Yields stay the same.".into()

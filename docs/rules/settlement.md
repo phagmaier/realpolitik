@@ -47,6 +47,17 @@ A city needs four citizens to add a settler to its queue. One already queued may
 
 A **process** turns production into another yield instead of making something. It never finishes, so it can only be last in the queue. While it is first, each settlement collects a share of that settlement's production as the other yield, rounded down to a hundredth. The city ledger shows the share as its own line. Stored overflow is not converted; it waits for the next item. Day labor pays 25% in gold: a city making 10 production and 2 gold with 4 overflow collects 4.50 gold and still has 4 overflow.
 
+**What a choice would change.** Beside each choice stands the difference between two ledgers of this city, both worked out from what the player sees now: one without the item and one with it finished. Food counts what is left after the citizens eat.
+
+- A building is added to the city, with the governor free to move citizens. A free worker is promised only while the grant is unpaid.
+- A settler takes its citizen and releases surplus locks.
+- A process is compared with an empty queue, so its gain shows even while it runs.
+- Other units change nothing here and show only their time.
+
+The time is as if the item were next, with the progress and overflow it already has.
+
+**Example.** On founding, the capital of [the rival opening](../../scenarios/rival.json) can add a worker in 9 turns, a storehouse in 8 for 2 more food, or a workshop in 15 for 3 more production and a free worker. Day labor pays 0.50 gold for as long as it runs. A settler needs four citizens first.
+
 ## Fixture: `expand`
 
 Start with one settler and no discoveries. At three science per settlement the first farm unlocks in round 5. Build a workshop and train a worker. Use both civilians to improve the capital's land. Send two settlers east along the same row, founding at columns 5 and 9, exactly four hexes apart. By round 60 the empire should have three cities, two workers and all eight ancient technologies. A second workshop must not create another worker.

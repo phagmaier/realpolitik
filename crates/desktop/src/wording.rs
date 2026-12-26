@@ -37,6 +37,11 @@ pub(crate) fn signed(quantity: Quantity) -> String {
     }
 }
 
+pub(crate) fn share(stored: Quantity, goal: Quantity) -> f32 {
+    let share = stored.hundredths() as f32 / goal.hundredths().max(1) as f32;
+    share.clamp(0.0, 1.0)
+}
+
 pub(crate) fn turns(count: impl Into<i128>) -> String {
     match count.into() {
         1 => "1 turn".into(),

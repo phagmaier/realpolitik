@@ -685,7 +685,7 @@ impl App {
         }
         if let Action::Build(index) = action
             && let Some(city) = self.selected_city()
-            && let Some((product, None)) = screens::city::options(&self.view, city).get(index)
+            && let Some((product, None)) = screens::choices::options(&self.view, city).get(index)
         {
             return Action::Enqueue(product.id.to_owned());
         }
@@ -804,7 +804,7 @@ impl App {
                 }
             }
             Action::Build(index) => self.set_queue(|view, city| {
-                let options = screens::city::options(view, city);
+                let options = screens::choices::options(view, city);
                 let (product, refusal) = options.get(index)?;
                 let id = refusal.is_none().then_some(product.id)?;
                 Some(screens::city::queue_with(view, city, id))

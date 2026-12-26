@@ -133,6 +133,18 @@ impl Effects {
         Ok(0)
     }
 
+    pub fn with_building(
+        &self,
+        content: &Content,
+        id: &str,
+        city: CityId,
+        round: u32,
+    ) -> Option<(Self, u32)> {
+        let mut with = self.clone();
+        let free_workers = with.acquire(content, id, Some(city), round).ok()?;
+        Some((with, free_workers))
+    }
+
     pub fn has(&self, id: &str) -> bool {
         self.state.acquired.contains_key(id)
     }

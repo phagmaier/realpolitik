@@ -4,10 +4,10 @@
 
 ## Pickup
 
-- **Next: RP-043.** RP-044, RP-046, RP-018, RP-019, RP-024 and RP-031 depend on nothing and can go ahead at any time. IDs name tasks; the order on this page is the order of work.
-- **Last done: RP-042** on 2026-12-25. The key and button that lock a citizen to a tile now also [give it back](rules/settlement.md#citizens). Before either, the map marks the tile that gains the citizen and the one that loses it, and the city panel shows [what changes](evidence/rp-042.md#what-the-player-sees). All lab, desktop, session and simulation checks, Clippy and formatting passed.
-- **Still valid:** the [real-window evidence](evidence/rp-042.md#real-window), until `content/`, `crates/*/src`, the opening scenario, the fonts or the locked shell change.
-- **Out of date:** the RP-016 [timings](evidence/rp-016.md), last [rerun for RP-017](evidence/rp-017.md#reruns). RP-039 changed `crates/session`, path searches in `crates/sim` and the map drawing, and the laptop was on battery, so they were not repeated. Rivals follow the same rules as before. RP-018 needs a fresh baseline anyway; take it on AC power before changing anything.
+- **Next: RP-044.** RP-046, RP-018, RP-019, RP-024 and RP-031 depend on nothing and can go ahead at any time. IDs name tasks; the order on this page is the order of work.
+- **Last done: RP-043** on 2026-12-26. Every production choice shows its time and [what it would change](rules/settlement.md#production) in the city, and the player's banners show growth, current work and turns left. [Evidence](evidence/rp-043.md). All lab, desktop, session, simulation and rival checks, Clippy and formatting passed.
+- **Still valid:** the [real-window evidence](evidence/rp-043.md#real-window), until `content/`, `crates/*/src`, the opening scenario, the fonts or the locked shell change.
+- **Out of date:** the RP-016 turn [timings](evidence/rp-016.md), last [rerun for RP-017](evidence/rp-017.md#reruns). RP-039 changed `crates/session`, path searches in `crates/sim` and the map drawing, and the laptop was on battery, so they were not repeated. Rivals follow the same rules as before. RP-018 needs a fresh baseline anyway; take it on AC power before changing anything. Frame times were [measured again](evidence/rp-043.md#real-window) for RP-043 and still hold.
 - **Owner build 1 is answered.** The [record](evidence/owner-build-1.md) traces every point to a task. Turn rhythm, city management and the map are the owner's high priorities; the atlas stays, but the world in it should come alive. The owner noticed nothing wrong.
 - **Known limit from RP-016:** zoomed all the way out with yields shown, the figures of neighboring hexes [run into each other](evidence/rp-016.md#limits). The owner wants it fixed; RP-045 does.
 - **Known limit from RP-014:** a wider probe of seeds 200 to 299 passed the same checks except seed 206. There the other seat held 20 cities, and the rival stopped at two: its settler spent rounds 77 to 99 walking to better sites that proved taken, and never tried the one poor hill still open. Judge this with the rival's later strategy work, not by tuning to one seed.
@@ -49,15 +49,11 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
 
 ### What build 1 asked for
 
-- [ ] **RP-043 — See what a city is doing and could do.** No dependency. [Production and banners](SPEC.md#interface).
-  - Show the time and the change to this city beside every choice, without hovering. The rival planner already works out a city with one building added; share that rather than writing it twice. Put growth, current work and turns left on the player's banners.
-  - Check `cargo test -p desktop --test cities`: each figure equals the difference between the city's ledgers without and with the building. A foreign banner never shows what was not observed. Measure both in a real window at the reference sizes.
-
 - [ ] **RP-044 — Name the cities and their peoples.** No dependency. [Names](SPEC.md#cities).
   - Choose the first two of the eight civilizations. Give each a name and a list of at least 20 historical city names with a source, as content that RP-035 builds on. Compile the lists from history, never from another game's. Replace "Empire 2" and "City 2" everywhere.
   - Check `cargo test -p lab --test names`: names never repeat in a game, even when a list runs out, and survive a save. The same seed gives the same names. Seeing one foreign city says nothing about how many there are.
 
-- [ ] **RP-045 — Read the map at every zoom.** Depends on RP-043 and RP-044. [Camera and zoom](SPEC.md#interface).
+- [ ] **RP-045 — Read the map at every zoom.** Depends on RP-044. [Camera and zoom](SPEC.md#interface).
   - Stop the camera from showing mostly blank paper, choose what to draw at each zoom, and tint territory. Make unexplored land look unexplored rather than missing, and tell it apart from land out of sight. The yellow ring around a placed citizen [touches the yields above it](evidence/rp-042.md#limits); keep them apart.
   - Check `cargo test -p desktop --test map`: from every hex and at five zooms, no text touches another or falls below 13 points, and the view never passes the spec's edge. Own, foreign and unclaimed land differ in a grayscale capture. Then rerun `full_size`, because this redraws the map.
 
@@ -143,9 +139,9 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
   - Add governor focuses, and workers that [improve land by themselves](SPEC.md#standing-orders). Let choosing the city center release every placed citizen at once, as its [parity row](PARITY.md#playing-the-turn) says; RP-042 releases one tile at a time.
   - Check `cargo test -p lab --test governor`: each focus changes the right yield without starving the city and leaves locked tiles alone, and automation uses only the player's own observation. Report how often a 60-round game asks the player to reopen a city that has not changed.
 
-- [ ] **RP-050 — Run every city from one screen.** Depends on RP-030 and RP-043. [Screens](SPEC.md#interface).
+- [ ] **RP-050 — Run every city from one screen.** Depends on RP-030. [Screens](SPEC.md#interface).
   - List every city with its growth, yields, happiness, current work and turns left. Sort it, and change production or focus in place.
-  - Check `cities`: with 12 cities, every city that needs work can be given some by pointer or by keyboard without opening its own screen, and each order matches the one the city screen would give. It fits the reference sizes. Record decisions per city and round.
+  - Extend `cities`: with 12 cities, every city that needs work can be given some by pointer or by keyboard without opening its own screen, and each order matches the one the city screen would give. It fits the reference sizes. Record decisions per city and round.
 
 ### Knowledge and government
 

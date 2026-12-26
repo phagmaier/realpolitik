@@ -1,5 +1,8 @@
+mod measure;
 mod real_window;
+#[allow(dead_code)]
 mod table;
+#[allow(dead_code)]
 mod window;
 
 use std::fs;

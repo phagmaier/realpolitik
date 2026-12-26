@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use desktop::{App, Command, Desk, Saves, Selection, Settings};
 use eframe::egui::accesskit::Role;
-use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2};
+use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Shape, Vec2};
 use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable, by};
 use egui_kittest::{Harness, Node};
 use rivals::{Memory, Turn};
@@ -170,6 +170,39 @@ impl Table {
         let mut texts = self.nodes(written);
         texts.retain(|(text, _)| !text.is_empty());
         texts
+    }
+
+    pub fn described(&self, name: &str) -> String {
+        let named = |node: &AccessKitNode| node.label().as_deref() == Some(name);
+        let node = self.harness.get(by().predicate(named));
+        node.accesskit_node().description().unwrap_or_default()
+    }
+
+    pub fn painted(&self) -> Vec<(String, Rect)> {
+        fn collect(shape: &Shape, clip: Rect, texts: &mut Vec<(String, Rect)>) {
+            match shape {
+                Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, clip, texts)),
+                Shape::Text(text) => {
+                    let rect = text.galley.rect.translate(text.pos.to_vec2());
+                    if clip.contains(rect.center()) {
+                        texts.push((text.galley.text().to_owned(), rect));
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut texts = Vec::new();
+        for shape in &self.harness.output().shapes {
+            collect(&shape.shape, shape.clip_rect, &mut texts);
+        }
+        texts
+    }
+
+    pub fn painted_in(&self, area: Rect) -> Vec<String> {
+        let mut texts = self.painted();
+        texts.retain(|(_, rect)| area.contains(rect.center()));
+        texts.sort_by(|a, b| a.1.left().total_cmp(&b.1.left()));
+        texts.into_iter().map(|(text, _)| text).collect()
     }
 
     fn button_starting(&self, start: &str) -> (String, Rect) {
