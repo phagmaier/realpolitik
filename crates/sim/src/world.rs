@@ -123,6 +123,8 @@ pub enum Refusal {
     InsufficientMovement(Hex),
     AlreadyThere,
     NoKnownWay(Hex),
+    CannotExplore,
+    NothingLeftToSee(UnitKind),
     NoSuchSettler(UnitId),
     NoSuchCity(CityId),
     NoSuchBuilding(String),
@@ -163,6 +165,11 @@ impl fmt::Display for Refusal {
             }
             Refusal::AlreadyThere => write!(formatter, "the unit is already there"),
             Refusal::NoKnownWay(tile) => write!(formatter, "no known way leads to {tile}"),
+            Refusal::CannotExplore => write!(formatter, "only scouts and warriors explore"),
+            Refusal::NothingLeftToSee(UnitKind::Warrior) => {
+                write!(formatter, "nothing near your cities is left to see")
+            }
+            Refusal::NothingLeftToSee(_) => write!(formatter, "nothing in reach is left to see"),
             Refusal::NoSuchSettler(UnitId(id)) => write!(formatter, "there is no settler {id}"),
             Refusal::NoSuchCity(CityId(id)) => write!(formatter, "there is no city {id}"),
             Refusal::NoSuchBuilding(id) => write!(formatter, "there is no building {id:?}"),

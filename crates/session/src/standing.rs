@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use sim::{Event, Hex, MapView, Order, Refusal, Unit, UnitId, Unresolved};
+use sim::{
+    Event, Hex, Journeys, MapView, Order, Refusal, Unit, UnitId, UnitKind, Unresolved, World,
+};
 
 use crate::replay::Instructed;
 use crate::{Committed, Session};
@@ -10,7 +12,14 @@ use crate::{Committed, Session};
 #[serde(rename_all = "snake_case")]
 pub enum Standing {
     GoTo(Hex),
+    Explore,
     Sleep,
+}
+
+impl Standing {
+    fn moves(self) -> bool {
+        self != Self::Sleep
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,11 +43,12 @@ fn in_words<S: serde::Serializer>(reason: &Refusal, serializer: S) -> Result<S::
 
 pub(crate) fn validate(standing: &BTreeMap<UnitId, Standing>, map: &MapView) -> Result<(), String> {
     for (&id, order) in standing {
-        let on_the_map = match order {
+        let fits = |unit: &Unit| match order {
             Standing::GoTo(to) => map.size.contains(*to),
+            Standing::Explore => UnitKind::EXPLORERS.contains(&unit.kind),
             Standing::Sleep => true,
         };
-        if map.unit(id).is_none() || !on_the_map {
+        if !map.unit(id).is_some_and(fits) {
             return Err(format!("invalid saved standing order for unit {}", id.0));
         }
     }
@@ -51,6 +61,36 @@ pub(crate) fn commanded_unit(order: &Order) -> Option<UnitId> {
         | Order::FoundCity { settler: unit }
         | Order::Improve { worker: unit, .. } => Some(unit),
         _ => None,
+    }
+}
+
+struct Way {
+    to: Hex,
+    journeys: Journeys,
+}
+
+fn choose_way(
+    world: &World,
+    unit: Unit,
+    order: Standing,
+    closed: &BTreeSet<Hex>,
+) -> Result<Option<Way>, Refusal> {
+    let map = world.map();
+    match order {
+        Standing::Sleep => Ok(None),
+        Standing::GoTo(to) => {
+            let journeys = map.journeys_to(unit, to, closed)?;
+            Ok(Some(Way { to, journeys }))
+        }
+        Standing::Explore if !UnitKind::EXPLORERS.contains(&unit.kind) => {
+            Err(Refusal::CannotExplore)
+        }
+        Standing::Explore => {
+            let journeys = map.journeys_avoiding(unit, closed);
+            let to = rivals::where_to_look(&world.observe(), unit, &journeys)
+                .ok_or(Refusal::NothingLeftToSee(unit.kind))?;
+            Ok(Some(Way { to, journeys }))
+        }
     }
 }
 
@@ -89,10 +129,9 @@ impl Session {
             return Err(Refusal::NotYourTurn);
         }
         let Instruction { unit: id, order } = instruction;
-        let map = self.world.map();
-        let unit = *map.unit(id).ok_or(Refusal::NoSuchUnit(id))?;
-        if let Some(Standing::GoTo(to)) = order {
-            map.journeys_to(unit, to, &BTreeSet::new())?;
+        let unit = *self.world.map().unit(id).ok_or(Refusal::NoSuchUnit(id))?;
+        if let Some(order) = order {
+            choose_way(&self.world, unit, order, &BTreeSet::new())?;
         }
         self.dismiss(id);
         if let Some(order) = order {
@@ -104,42 +143,41 @@ impl Session {
     }
 
     pub(crate) fn continue_standing(&mut self, committed: &mut Committed) {
-        let walkers: Vec<_> = self.standing.keys().copied().collect();
-        let mut stuck: BTreeSet<_> = walkers.iter().copied().collect();
+        let mut in_line: Vec<_> = self.standing.keys().copied().collect();
+        let mut stuck: BTreeSet<_> = in_line.iter().copied().collect();
         loop {
             let mut anyone_moved = false;
-            for &id in &walkers {
+            in_line.retain(|&id| {
                 if self.walk(id, committed) {
                     anyone_moved = true;
                     stuck.remove(&id);
                 }
-            }
+                self.own_unit_in_the_way(id).is_some()
+            });
             if !anyone_moved {
                 break;
             }
         }
-        for id in walkers {
+        for id in in_line {
             if let Some(blocker) = self.own_unit_in_the_way(id)
-                && (stuck.contains(&id) || self.destination(blocker.id).is_none())
+                && (stuck.contains(&id) || self.moving_order(blocker.id).is_none())
             {
                 self.halt(id, Refusal::Occupied(blocker.at), committed);
             }
         }
     }
 
-    fn destination(&self, id: UnitId) -> Option<Hex> {
-        match self.standing.get(&id)? {
-            Standing::GoTo(to) => Some(*to),
-            Standing::Sleep => None,
-        }
+    fn moving_order(&self, id: UnitId) -> Option<Standing> {
+        let order = self.standing.get(&id).copied();
+        order.filter(|order| order.moves())
     }
 
     fn own_unit_in_the_way(&self, id: UnitId) -> Option<Unit> {
-        let to = self.destination(id)?;
+        let order = self.moving_order(id)?;
         let map = self.world.map();
         let walker = *map.unit(id).filter(|unit| unit.movement > 0)?;
-        let journeys = map.journeys_to(walker, to, self.detours.get(&id)?).ok()?;
-        let next = *journeys.route(to).first()?;
+        let way = choose_way(&self.world, walker, order, self.detours.get(&id)?).ok()??;
+        let next = *way.journeys.route(way.to).first()?;
         let in_the_way = |other: &&Unit| other.at == next && other.kind.same_slot(walker.kind);
         map.units.iter().find(in_the_way).copied()
     }
@@ -156,7 +194,7 @@ impl Session {
 
     fn walk(&mut self, id: UnitId, committed: &mut Committed) -> bool {
         let mut moved = false;
-        while let Some(to) = self.destination(id) {
+        while let Some(order) = self.moving_order(id) {
             let map = self.world.map();
             let unit = *map.unit(id).expect("a standing order has a living unit");
             if unit.movement == 0 {
@@ -165,8 +203,8 @@ impl Session {
             let closed = self.detours.entry(id).or_default();
             closed.retain(|at| !map.visible.contains(at));
             closed.extend(map.contacts.iter().map(|other| other.at));
-            let path = match map.journeys_to(unit, to, closed) {
-                Ok(journeys) => journeys.steps_this_turn(to),
+            let path = match choose_way(&self.world, unit, order, closed) {
+                Ok(way) => way.map_or_else(Vec::new, |way| way.journeys.steps_this_turn(way.to)),
                 Err(reason) => {
                     self.halt(id, reason, committed);
                     break;
@@ -190,6 +228,9 @@ impl Session {
             moved = true;
             let contacts = &self.world.map().contacts;
             let met = |hex: &Hex| contacts.iter().any(|other| other.at == *hex);
+            let Standing::GoTo(to) = order else {
+                continue;
+            };
             if at == to {
                 self.dismiss(id);
             } else if let Some(blocked) = stopped_before.filter(met) {

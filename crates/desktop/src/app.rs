@@ -63,8 +63,9 @@ pub(crate) enum Action {
     Improve,
     Found,
     Skip,
+    Explore,
     Sleep,
-    StopWalking,
+    StopMoving,
     Work,
     Buy,
     Build(usize),
@@ -610,9 +611,15 @@ impl App {
         }
     }
 
-    fn stop_walking(&mut self) {
+    fn explore(&mut self) {
+        if let Some(&Unit { id, .. }) = self.selected_unit() {
+            self.instruct(id, Some(Standing::Explore));
+        }
+    }
+
+    fn stop_moving(&mut self) {
         if let Some(&Unit { id, .. }) = self.selected_unit()
-            && self.walk.is_some()
+            && let Some(Standing::GoTo(_) | Standing::Explore) = self.standing()
         {
             self.instruct(id, None);
         }
@@ -759,8 +766,9 @@ impl App {
                 }
             }
             Action::Skip => self.skip(),
+            Action::Explore => self.explore(),
             Action::Sleep => self.sleep(),
-            Action::StopWalking => self.stop_walking(),
+            Action::StopMoving => self.stop_moving(),
             Action::Work => {
                 if let Selection::City(city) = self.selection {
                     let tile = self.cursor;
@@ -912,7 +920,8 @@ impl App {
             Key::I => Some(Action::Improve),
             Key::S => Some(Action::Skip),
             Key::Z => Some(Action::Sleep),
-            Key::X => Some(Action::StopWalking),
+            Key::E => Some(Action::Explore),
+            Key::X => Some(Action::StopMoving),
             Key::W => Some(Action::Work),
             Key::B => Some(Action::Buy),
             _ => option.map(Action::Build),

@@ -29,6 +29,8 @@ pub enum UnitKind {
 }
 
 impl UnitKind {
+    pub const EXPLORERS: [Self; 2] = [Self::Scout, Self::Warrior];
+
     pub fn allowance(self) -> u8 {
         match self {
             Self::Scout => 4,

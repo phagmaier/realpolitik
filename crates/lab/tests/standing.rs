@@ -2,10 +2,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use rivals::{Goal, Memory, Turn};
 use serde_json::{Value, json};
 use session::{Committed, Halted, Instruction, Session, Standing};
 use sim::{
-    ActorId, Event, Hex, Improvement, Observation, Order, Refusal, Unit, UnitId, Unresolved,
+    ActorId, Event, Hex, Improvement, Observation, Order, Refusal, Unit, UnitId, UnitKind,
+    Unresolved,
 };
 
 const CONTENT: &str = include_str!("../../../content/rules.json");
@@ -188,6 +190,19 @@ fn units_walking_in_line_wait_for_each_other_but_not_for_one_that_stays() {
         assert_eq!(next_turn(&mut game).halted, []);
         assert_eq!([WARRIOR, SECOND].map(|id| column(&game, id)), reached);
     }
+
+    let tired = unit(HUMAN, SECOND, "warrior", at(4));
+    let mut game = with_warrior(1, json!([]), &[tired]);
+    let back = Order::Move {
+        unit: SECOND,
+        path: [3, 2, 1].map(at).to_vec(),
+    };
+    game.play(HUMAN, &back).unwrap();
+    send(&mut game, SECOND, 10);
+    send(&mut game, WARRIOR, 9);
+    assert_eq!([WARRIOR, SECOND].map(|id| column(&game, id)), [0, 1]);
+    assert_eq!(next_turn(&mut game).halted, []);
+    assert_eq!([WARRIOR, SECOND].map(|id| column(&game, id)), [3, 4]);
 
     let mut game = with_warrior(1, json!([]), &[ahead]);
     send(&mut game, WARRIOR, 9);
@@ -457,6 +472,11 @@ fn a_save_with_a_standing_order_for_nobody_is_refused() {
             "standing order for unit 9",
         ),
         (
+            "standing",
+            json!({"1":"explore"}),
+            "standing order for unit 1",
+        ),
+        (
             "instructions",
             json!([{"after_orders":99,"instruction":{"unit":2,"order":"sleep"}}]),
             "instructions",
@@ -495,4 +515,261 @@ fn replay_names_a_standing_order_that_its_instructions_do_not_lead_to() {
         assert!(problem.contains(part), "{problem} should name {part}");
     }
     game.replay(CONTENT).unwrap();
+}
+
+const SCOUT: UnitId = SECOND;
+const NOTHING_LEFT: Refusal = Refusal::NothingLeftToSee(UnitKind::Scout);
+
+fn with_scout(rows: u16, tiles: Value, start: u16, others: &[Value]) -> Session {
+    let mut units = vec![unit(HUMAN, SCOUT, "scout", at(start))];
+    units.extend_from_slice(others);
+    open(plains(rows, tiles, &units))
+}
+
+fn wild_land(seed: u64, computer: bool) -> Value {
+    let camps = [Hex { column: 4, row: 7 }, Hex { column: 19, row: 7 }];
+    let hexes = (0..24).flat_map(|column| (0..14).map(move |row| Hex { column, row }));
+    let tiles = hexes.filter_map(|hex| {
+        let terrain = match sim::fingerprint(&(seed, hex)) % 12 {
+            0 | 1 => "mountain",
+            2 | 3 => "hill",
+            4 | 5 => "woodland",
+            6 => "coast",
+            _ => return None,
+        };
+        let open = camps.iter().all(|camp| camp.distance(hex) > 1);
+        open.then(|| json!({"at":hex,"terrain":terrain}))
+    });
+    let scout = |camp: Hex| Hex {
+        column: camp.column + 1,
+        ..camp
+    };
+    let [home, abroad] = camps;
+    json!({
+        "map":{"columns":24,"rows":14,"tiles":tiles.collect::<Vec<_>>()},
+        "city_center":{"food":3,"production":2,"science":1}, "buildings":[],
+        "settler":{"id":SETTLER,"at":home},
+        "rivals":[{"actor":RIVAL,"computer":computer}],
+        "units":[
+            unit(HUMAN, WARRIOR, "warrior", home),
+            unit(HUMAN, SCOUT, "scout", scout(home)),
+            unit(RIVAL, SETTLER, "settler", abroad),
+            unit(RIVAL, WARRIOR, "warrior", abroad),
+            unit(RIVAL, SCOUT, "scout", scout(abroad))
+        ]
+    })
+}
+
+fn explore_as_a_rival_would(game: &mut Session) -> Vec<UnitId> {
+    let mut sent = Vec::new();
+    let mut world = game.world().clone();
+    let mut memory = Memory::default();
+    let mut turn = Turn::new(&mut memory);
+    loop {
+        let decision = turn.next(&world.observe(), world.rulebook());
+        world.apply(&decision.order).unwrap();
+        match decision.goal {
+            Goal::Research => {}
+            Goal::Explore => {
+                game.play(HUMAN, &decision.order).unwrap();
+                let Order::Move { unit, .. } = decision.order else {
+                    panic!("{decision:?}")
+                };
+                sent.push(unit);
+            }
+            _ => return sent,
+        }
+    }
+}
+
+fn rounds_explored_as_a_rival_would(world: &Value) -> u32 {
+    let [mut alone, mut by_hand] = [(); 2].map(|()| open(world.clone()));
+    let found = Order::FoundCity { settler: SETTLER };
+    for game in [&mut alone, &mut by_hand] {
+        game.play(HUMAN, &found).unwrap();
+    }
+    for unit in [WARRIOR, SCOUT] {
+        instruct(&mut alone, unit, Some(Standing::Explore));
+    }
+    for round in 1..=60 {
+        let sent = explore_as_a_rival_would(&mut by_hand);
+        let [map, expected] = [&alone, &by_hand].map(|game| game.world().map());
+        let in_sight = |hex: &Hex| map.contacts.iter().any(|other| other.at == *hex);
+        let one_stepped_aside = !sent.is_sorted();
+        let remembers_a_rival = !alone.detours().values().flatten().all(in_sight);
+        if one_stepped_aside || remembers_a_rival {
+            return round - 1;
+        }
+        assert!(map == expected, "round {round}: {:?}", map.units);
+        if alone.standing().len() < 2 {
+            return round;
+        }
+        for game in [&mut alone, &mut by_hand] {
+            game.play(HUMAN, &Order::EndTurn).unwrap();
+        }
+    }
+    60
+}
+
+#[test]
+fn exploring_units_go_where_a_rival_would_send_them() {
+    let mut compared = [0, 0];
+    for seed in 0..20 {
+        let contested = wild_land(seed, true);
+        let mut empty = contested.clone();
+        empty["rivals"] = json!([]);
+        let units = empty["units"].as_array_mut().unwrap();
+        units.retain(|unit| unit["owner"] == json!(HUMAN));
+        for (rounds, world) in compared.iter_mut().zip([empty, contested]) {
+            *rounds += rounds_explored_as_a_rival_would(&world);
+        }
+    }
+    assert!(compared[0] > 600 && compared[1] > 100, "{compared:?}");
+}
+
+#[test]
+fn a_scout_asks_for_orders_once_nothing_in_reach_is_left_to_see() {
+    let mut game = with_scout(1, json!([]), 0, &[]);
+    let mut halted = instruct(&mut game, SCOUT, Some(Standing::Explore)).halted;
+    assert_eq!(column(&game, SCOUT), 4);
+    assert!(!is_waiting(&game, SCOUT));
+    while halted.is_empty() {
+        halted = next_turn(&mut game).halted;
+        assert!(game.world().round() < 6, "still exploring");
+    }
+    assert_eq!(halted, stopped(SCOUT, NOTHING_LEFT));
+    assert_eq!(game.world().map().tiles.len(), 12, "all of it was seen");
+    assert!(game.standing().is_empty());
+    assert!(is_waiting(&game, SCOUT));
+
+    let explore = Instruction {
+        unit: SCOUT,
+        order: Some(Standing::Explore),
+    };
+    instruct(&mut game, SCOUT, Some(Standing::Sleep));
+    assert_eq!(game.instruct(explore).unwrap_err(), NOTHING_LEFT);
+    assert_eq!(game.standing()[&SCOUT], Standing::Sleep);
+}
+
+#[test]
+fn only_scouts_explore_everywhere_and_warriors_only_near_a_city() {
+    let mut game = with_warrior(1, json!([]), &[]);
+    let explore = |unit| Instruction {
+        unit,
+        order: Some(Standing::Explore),
+    };
+    let refused = game.instruct(explore(SETTLER)).unwrap_err();
+    assert_eq!(refused, Refusal::CannotExplore);
+    let nothing = Refusal::NothingLeftToSee(UnitKind::Warrior);
+    assert_eq!(game.instruct(explore(WARRIOR)).unwrap_err(), nothing);
+    let found = Order::FoundCity { settler: SETTLER };
+    game.play(HUMAN, &found).unwrap();
+    game.instruct(explore(WARRIOR)).unwrap();
+    let mut halted = Vec::new();
+    while halted.is_empty() {
+        halted = next_turn(&mut game).halted;
+        assert!(game.world().round() < 6, "still exploring");
+    }
+    assert_eq!(halted, stopped(WARRIOR, nothing));
+    assert_eq!(column(&game, WARRIOR), 6);
+}
+
+#[test]
+fn an_exploring_scout_looks_elsewhere_instead_of_waiting_for_a_rival_to_move() {
+    let save = file("explore");
+    let mut game = with_scout(1, json!([]), 5, &[rival_warrior(8)]);
+    let mut halted = instruct(&mut game, SCOUT, Some(Standing::Explore)).halted;
+    while halted.is_empty() {
+        game.save(&save).unwrap();
+        game.restore(&save, CONTENT).unwrap();
+        halted = next_turn(&mut game).halted;
+        assert!(
+            game.world().round() < 8,
+            "to and fro at {}",
+            find(&game, SCOUT).at
+        );
+    }
+    assert_eq!(halted, stopped(SCOUT, NOTHING_LEFT));
+    let seen: Vec<_> = game.world().map().tiles.keys().copied().collect();
+    assert_eq!(seen, (0..=9).map(at).collect::<Vec<_>>());
+    assert_eq!(game.replay(CONTENT).unwrap(), game.world().observe());
+}
+
+#[test]
+fn an_exploring_scout_waits_for_a_unit_that_moves_but_not_for_one_that_stays() {
+    let ahead = unit(HUMAN, WARRIOR, "warrior", at(1));
+    let mut game = with_scout(1, json!([]), 0, std::slice::from_ref(&ahead));
+    instruct(&mut game, SCOUT, Some(Standing::Explore));
+    assert_eq!(column(&game, SCOUT), 0, "the way is closed for now");
+    send(&mut game, WARRIOR, 10);
+    assert_eq!(next_turn(&mut game).halted, []);
+    assert_eq!(column(&game, WARRIOR), 7);
+    assert_eq!(column(&game, SCOUT), 4);
+
+    let mut game = with_scout(1, json!([]), 0, &[ahead]);
+    instruct(&mut game, SCOUT, Some(Standing::Explore));
+    instruct(&mut game, WARRIOR, Some(Standing::Sleep));
+    let turn = next_turn(&mut game);
+    assert_eq!(turn.halted, stopped(SCOUT, Refusal::Occupied(at(1))));
+    assert_eq!(game.standing()[&WARRIOR], Standing::Sleep);
+}
+
+fn scouting_reports(world: Value) -> Vec<(Vec<Event>, Observation)> {
+    let mut game = open(world);
+    let mut turn = instruct(&mut game, SCOUT, Some(Standing::Explore));
+    let mut reports = Vec::new();
+    while reports.len() < 5 {
+        turn.events
+            .retain(|event| matches!(event, Event::Moved { .. }));
+        reports.push((turn.events, game.world().observe()));
+        turn = next_turn(&mut game);
+    }
+    reports
+}
+
+#[test]
+fn what_is_out_of_sight_never_changes_where_a_scout_looks() {
+    for seed in 0..20 {
+        let world = wild_land(seed, false);
+        let reports = scouting_reports(world.clone());
+        let seen = &reports.last().unwrap().1.map.tiles;
+        let hexes = (0..24).flat_map(|column| (0..14).map(move |row| Hex { column, row }));
+        let unseen: Vec<_> = hexes.filter(|hex| !seen.contains_key(hex)).collect();
+        assert!(unseen.len() > 100, "seed {seed}");
+
+        let mut changed = world;
+        let tiles = changed["map"]["tiles"].as_array_mut().unwrap();
+        tiles.retain(|tile| seen.keys().any(|hex| tile["at"] == json!(hex)));
+        let (army, ridge) = unseen.split_at(20);
+        tiles.extend(
+            ridge
+                .iter()
+                .map(|hex| json!({"at":hex,"terrain":"mountain"})),
+        );
+        let units = changed["units"].as_array_mut().unwrap();
+        units.retain(|unit| unit["owner"] == json!(HUMAN));
+        let soldiers = (1..).zip(army);
+        units.extend(soldiers.map(|(id, &hex)| unit(RIVAL, UnitId(id), "warrior", hex)));
+        assert!(scouting_reports(changed) == reports, "seed {seed}");
+    }
+}
+
+#[test]
+fn a_script_can_let_a_scout_explore() {
+    let units = [unit(HUMAN, SCOUT, "scout", at(0))];
+    let script = file("explore-script");
+    let steps = json!([
+        {"standing":{"unit":SCOUT,"order":"explore"}},
+        "standing_orders",
+        {"standing":{"unit":SETTLER,"order":"explore"}}
+    ]);
+    let scenario = json!({"world": plains(1, json!([]), &units), "steps": steps});
+    fs::write(&script, scenario.to_string()).unwrap();
+    let played = lab(&["run"], &[&script]).unwrap();
+    let orders = &played[1]["outcome"]["standing_orders"];
+    assert_eq!(*orders, json!({"3":"explore"}));
+    assert_eq!(
+        played[2]["outcome"]["refused"],
+        "only scouts and warriors explore"
+    );
 }

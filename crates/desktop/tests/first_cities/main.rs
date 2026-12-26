@@ -24,6 +24,7 @@ const OPENING: &str = include_str!("../../../../scenarios/rival.json");
 const HUMAN: ActorId = ActorId(1);
 const SETTLER: Selection = Selection::Unit(UnitId(1));
 const WARRIOR: Selection = Selection::Unit(UnitId(2));
+const SCOUT: Selection = Selection::Unit(UnitId(3));
 const CAPITAL: Selection = Selection::City(CityId(1));
 const START: Hex = Hex { column: 3, row: 3 };
 const LAPTOP: Vec2 = vec2(1128.0, 752.0);
@@ -526,6 +527,82 @@ fn a_walking_unit_leaves_the_decisions_until_it_is_told_to_stop() {
         prompts += 1;
         assert!(prompts < 5, "the warrior never asks");
     }
+}
+
+#[test]
+fn a_scout_explores_the_same_way_by_pointer_by_keyboard_and_headless() {
+    let [explore, stop] = [Some(Standing::Explore), None].map(|order| Instruction {
+        unit: UnitId(3),
+        order,
+    });
+    let folder = fresh_folder("explore-headless");
+    fs::create_dir_all(&folder).unwrap();
+    let mut plain = headless();
+    plain
+        .enable_autosave(&folder.join("autosave.json"))
+        .unwrap();
+    plain.instruct(explore).unwrap();
+    let mut tables = [Hands::Pointer, Hands::Keyboard].map(|hands| {
+        let mut table = opened(&format!("explore-{hands:?}"));
+        table.select(hands, Hex { column: 4, row: 3 }, SCOUT);
+        let answered = match hands {
+            Hands::Pointer => table.push("Explore"),
+            Hands::Keyboard => table.key(Key::E),
+        };
+        assert_eq!(answered, [Command::Instruct(explore)]);
+        (table, hands)
+    });
+    for _ in 0..6 {
+        plain.play(HUMAN, &Order::EndTurn).unwrap();
+        let expected = fs::read(folder.join("autosave.json")).unwrap();
+        for (table, hands) in &mut tables {
+            table.end_turn(*hands);
+            let written = fs::read(table.folder.join("autosave 1.json")).unwrap();
+            assert!(written == expected, "round {} by {hands:?}", round(table));
+            assert!(!table.reads("Give orders: Scout"));
+        }
+    }
+    for (table, hands) in &mut tables {
+        let at = table.app().view().unit(UnitId(3)).unwrap().at;
+        table.select(*hands, at, SCOUT);
+        assert!(table.reads("Exploring"));
+        assert!(!table.has_button("Explore"));
+        let answered = match hands {
+            Hands::Pointer => table.push("Stop exploring"),
+            Hands::Keyboard => table.key(Key::X),
+        };
+        assert_eq!(answered, [Command::Instruct(stop)]);
+        assert!(table.has_button("Explore"));
+        table.end_turn(*hands);
+        assert_eq!(table.app().view().unit(UnitId(3)).unwrap().at, at);
+    }
+}
+
+#[test]
+fn a_unit_that_cannot_explore_or_has_nothing_left_to_see_says_so() {
+    let mut table = opened("explore-refused");
+    table.select(Hands::Keyboard, START, SETTLER);
+    assert!(!table.has_button("Explore"));
+    table.key(Key::E);
+    let refused = "Only scouts and warriors explore.";
+    assert_eq!(table.app().notice(), Some(refused));
+    table.select(Hands::Keyboard, START, WARRIOR);
+    table.push("Explore");
+    let nothing = "Nothing near your cities is left to see.";
+    assert_eq!(table.app().notice(), Some(nothing));
+
+    let mut table = with_capital("explored");
+    table.select(Hands::Keyboard, START, WARRIOR);
+    table.push("Explore");
+    let alert = format!("Warrior stopped. {nothing}");
+    table.key(Key::Escape);
+    while !table.reads(&alert) {
+        table.key_with(Modifiers::SHIFT, Key::Enter);
+        assert!(round(&table) < 20, "still exploring");
+    }
+    table.push(&alert);
+    assert_eq!(table.app().selection(), WARRIOR);
+    assert!(table.has_button("Explore"));
 }
 
 #[test]

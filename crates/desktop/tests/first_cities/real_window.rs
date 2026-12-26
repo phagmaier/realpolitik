@@ -273,6 +273,7 @@ fn every_screen_is_readable_in_a_real_window() {
         mut table,
         ..
     } = open_both("window-screens", Some(&prepared));
+    send_the_scout_exploring(&stage, &mut table);
     table.key(Key::F9);
     assert_eq!(table.app().view().observation, prepared.world().observe());
     sleep(REPLY_PAUSE);
@@ -286,20 +287,39 @@ fn every_screen_is_readable_in_a_real_window() {
     assert!(expected == saved, "quitting lost the last save");
 }
 
-fn tour(stage: &Stage, table: &mut Table) {
+fn measure(stage: &Stage, table: &mut Table, name: &str) {
     let kept = Path::new(env!("CARGO_TARGET_TMPDIR")).join("captures");
     fs::create_dir_all(&kept).unwrap();
+    table.gesture(Gesture::Point(Pos2::new(810.0, 745.0)));
+    table.settle();
+    sleep(PAINT_PAUSE);
+    stage.keep_capture(&kept.join(format!("{name}.png")));
+    measure_labels(&stage.capture(), table, name);
+}
+
+fn send_the_scout_exploring(stage: &Stage, table: &mut Table) {
+    let scout = Selection::Unit(UnitId(3));
+    let start = Hex { column: 4, row: 3 };
+    table.select(Hands::Keyboard, start, scout);
+    assert!(table.has_button("Explore"));
+    measure(stage, table, "scout");
+    table.key(Key::E);
+    sleep(MOVING_ON);
+    let at = table.app().view().unit(UnitId(3)).unwrap().at;
+    assert_ne!(at, start);
+    table.select(Hands::Keyboard, at, scout);
+    assert!(table.has_button("Stop exploring"));
+    wait_for("the window to mark the scout", || {
+        (cursor_marks(&stage.capture(), table, at) >= 5).then_some(())
+    });
+    measure(stage, table, "exploring");
+}
+
+fn tour(stage: &Stage, table: &mut Table) {
     let capital = table.app().view().observation.cities[0].at;
     let city = sim::CityId(1);
     table.select(Hands::Pointer, capital, Selection::City(city));
-    let measure = |table: &mut Table, name: &str| {
-        table.gesture(Gesture::Point(Pos2::new(810.0, 745.0)));
-        table.settle();
-        sleep(PAINT_PAUSE);
-        stage.keep_capture(&kept.join(format!("{name}.png")));
-        measure_labels(&stage.capture(), table, name);
-    };
-    measure(table, "city");
+    measure(stage, table, "city");
     for (name, key) in [
         ("overview", Key::Escape),
         ("yields", Key::Y),
@@ -309,7 +329,7 @@ fn tour(stage: &Stage, table: &mut Table) {
         ("guide", Key::F1),
     ] {
         table.key(key);
-        measure(table, name);
+        measure(stage, table, name);
     }
     let kept = stage.saves().with_file_name("settings.json");
     assert!(!kept.exists());
@@ -330,7 +350,7 @@ fn tour(stage: &Stage, table: &mut Table) {
     let far = Hex { column: 0, row: 6 };
     table.point(Hands::Keyboard, far);
     assert!(table.reads("The way is partly out of sight."));
-    measure(table, "route");
+    measure(stage, table, "route");
     table.key(Key::M);
     sleep(MOVING_ON);
     let next = table.app().cursor();
@@ -338,12 +358,12 @@ fn tour(stage: &Stage, table: &mut Table) {
     wait_for("the window to move on", || {
         (cursor_marks(&stage.capture(), table, next) >= 5).then_some(())
     });
-    measure(table, "moved-on");
+    measure(stage, table, "moved-on");
     let at = table.app().view().unit(warrior.id).unwrap().at;
     table.select(Hands::Keyboard, at, Selection::Unit(warrior.id));
     assert!(table.has_button("Stop walking"));
     table.point(Hands::Keyboard, far);
     table.point(Hands::Keyboard, Hex { column: 1, ..far });
-    measure(table, "walk");
+    measure(stage, table, "walk");
     measure_flag(&stage.capture(), table, far);
 }

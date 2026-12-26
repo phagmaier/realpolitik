@@ -13,6 +13,7 @@ use sim::{CityId, Hex, Journeys, Observation, Order, Rulebook, Unit, UnitId, Uni
 use outlook::Outlook;
 
 pub use memory::Memory;
+pub use scouting::where_to_look;
 pub use trace::{Choice, Decision, Goal};
 
 pub struct Turn<'a> {

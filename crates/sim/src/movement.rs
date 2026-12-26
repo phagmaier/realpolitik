@@ -150,7 +150,11 @@ impl MapView {
     }
 
     pub fn journeys(&self, unit: Unit) -> Journeys {
-        self.search(unit, u32::MAX, &BTreeSet::new())
+        self.journeys_avoiding(unit, &BTreeSet::new())
+    }
+
+    pub fn journeys_avoiding(&self, unit: Unit, closed: &BTreeSet<Hex>) -> Journeys {
+        self.search(unit, u32::MAX, closed)
     }
 
     pub fn journeys_to(
@@ -165,7 +169,7 @@ impl MapView {
         if to == unit.at {
             return Err(Refusal::AlreadyThere);
         }
-        let journeys = self.search(unit, u32::MAX, closed);
+        let journeys = self.journeys_avoiding(unit, closed);
         if journeys.turns(to).is_some() {
             Ok(journeys)
         } else {

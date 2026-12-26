@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use desktop::Selection;
 use eframe::egui::{Key, Modifiers};
 use rivals::{Memory, Turn};
-use sim::{CityId, Order, UnitId, Unresolved};
+use sim::{CityId, Order, UnitId, UnitKind, Unresolved};
 
 use crate::table::{Hands, Table, title};
 
@@ -12,6 +12,12 @@ enum Subject {
     Research,
     City(CityId),
     Unit(UnitId),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scouting {
+    ByHand,
+    Left,
 }
 
 #[derive(Debug, Default)]
@@ -90,7 +96,15 @@ fn is_legal(table: &Table, order: &Order) -> bool {
     world.apply(order).is_ok()
 }
 
-fn give(table: &mut Table, order: &Order, presses: &mut Presses) {
+fn sends_an_explorer(table: &Table, order: &Order) -> bool {
+    let Order::Move { unit, .. } = order else {
+        return false;
+    };
+    let unit = table.app().view().unit(*unit).unwrap();
+    UnitKind::EXPLORERS.contains(&unit.kind)
+}
+
+fn give(table: &mut Table, order: &Order, scouting: Scouting, presses: &mut Presses) {
     let hands = Hands::Pointer;
     let start = table.presses;
     let view = table.app().view();
@@ -100,6 +114,9 @@ fn give(table: &mut Table, order: &Order, presses: &mut Presses) {
         Subject::Unit(id) => Some((view.unit(id).unwrap().at, Selection::Unit(id))),
     };
     if let Some((at, selection)) = chosen {
+        if shown(table) == Some(Subject::Research) {
+            table.key(Key::Escape);
+        }
         table.select(hands, at, selection);
     }
     presses.choosing_on_the_map += table.presses - start;
@@ -108,6 +125,7 @@ fn give(table: &mut Table, order: &Order, presses: &mut Presses) {
         Order::SetResearch { queue } if shown(table) == Some(Subject::Research) => {
             table.push(&title(queue.last().unwrap()))
         }
+        _ if scouting == Scouting::Left && sends_an_explorer(table, order) => table.key(Key::E),
         _ => table.give(hands, order),
     };
     assert!(
@@ -119,7 +137,12 @@ fn give(table: &mut Table, order: &Order, presses: &mut Presses) {
     presses.orders += 1;
 }
 
-pub fn play_a_turn(table: &mut Table, memory: &mut Memory, presses: &mut Presses) {
+pub fn play_a_turn(
+    table: &mut Table,
+    memory: &mut Memory,
+    scouting: Scouting,
+    presses: &mut Presses,
+) {
     let mut plan = orders_for_this_turn(table, memory);
     let mut commanded = BTreeSet::new();
     let mut passed = BTreeSet::new();
@@ -130,7 +153,11 @@ pub fn play_a_turn(table: &mut Table, memory: &mut Memory, presses: &mut Presses
             .iter()
             .position(|order| concerns(order) && is_legal(table, order));
         if let Some(index) = next {
-            give(table, &plan.remove(index), presses);
+            let order = plan.remove(index);
+            if scouting == Scouting::Left && sends_an_explorer(table, &order) {
+                plan.retain(|other| subject(other) != subject(&order));
+            }
+            give(table, &order, scouting, presses);
             commanded.extend(shown);
             continue;
         }
@@ -147,7 +174,7 @@ pub fn play_a_turn(table: &mut Table, memory: &mut Memory, presses: &mut Presses
         } else if waiting.is_empty() || !passed.insert(shown) {
             let order = plan.remove(0);
             if is_legal(table, &order) {
-                give(table, &order, presses);
+                give(table, &order, scouting, presses);
                 commanded.insert(subject(&order));
             }
         } else {

@@ -308,7 +308,7 @@ One small symbol per hex is a starting point. Move toward land that joins up, li
 
 Decisions come in a fixed order: research, cities, then units by number. The next one is the first after what the player is looking at, starting over at the end, so a decision passed over comes back last.
 
-After an order that leaves a unit nothing to do, the game goes where the button would lead. A setting turns this off. A move, a long walk, sleep, skipping and starting an improvement all count.
+After an order that leaves a unit nothing to do, the game goes where the button would lead. A setting turns this off. A move, a long walk, exploring, sleep, skipping and starting an improvement all count.
 
 - **Quick presses.** Wait 0.3 seconds after the order first. A hurried second press, such as a double right-click, then still goes to the unit that was shown and not to the next one.
 - **Looking around.** Any press, drag or scroll during that wait keeps the player where they are. Without a fresh order the view never moves.
@@ -322,7 +322,7 @@ After an order that leaves a unit nothing to do, the game goes where the button 
 A standing order saves the player from repeating a decision already made. It is not a new power. Each step is an ordinary order, recorded, replayed and refused like any other, and it is chosen from the player's own observation alone.
 
 - **Go to.** Sending a unit beyond this turn's reach uses this turn's movement and remembers the destination. Find the route again each turn from what is known by then.
-- **Explore.** The unit chooses where to look by the rule [computer rivals](#opening-economy) use, until nothing in reach is left to see.
+- **Explore.** A scout or warrior chooses where to look by the rule [computer rivals](#opening-economy) use, until nothing in reach is left to see. A warrior looks only near the player's cities, so it needs one first.
 - **Improve.** A worker takes jobs by the rivals' rule for workers.
 - **Sleep.** The unit stays quiet until woken.
 
@@ -333,6 +333,7 @@ Arriving ends the order. So does a blocked step or the loss of every known way: 
 - **A blocked step** is one where another unit stands. Land that turns out slower or impassable is not a reason to ask: the unit looks for another way at once. Asking each time would interrupt [three walks in four](evidence/rp-039.md#why-land-does-not-stop-a-walk) on unexplored land.
 - **Units in line** wait for each other: one behind another tries again after the rest have moved. If the unit in front stays where it is, the one behind stops and asks. It does not ask in the turn the order is given, because the player may be about to move the one in front.
 - **Going round a rival.** Each time a walking unit chooses its way, it notes the rivals' units in sight, and it avoids those hexes until the player sees them empty. Otherwise it would turn back as soon as the rival was out of sight, and walk to and fro. A new order starts without these notes.
+- **Exploring past other units.** An exploring unit has no destination to lose, so a rival's unit in the way does not make it ask. It looks elsewhere and keeps the same notes. Without them [a guarded pass](evidence/rp-041.md#why-a-scout-remembers-rivals) draws it back again and again, and much of the map stays unseen. One of the player's own units that stays in the way does make it ask. A rival's planner would move that unit aside, but a standing order never moves a unit the player did not send.
 
 **Example.** On a single row of plains, a warrior at column 0 is sent to column 8. One order takes it to 3, 6 and 8 on successive turns. If a rival's unit is standing in sight at 7 when the third turn opens, there is no way round. The warrior stays at 6 with all 3 movement, and asks.
 

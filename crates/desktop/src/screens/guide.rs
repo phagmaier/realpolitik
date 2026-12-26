@@ -12,7 +12,7 @@ const CONTROLS: [(&str, &str, &str); 17] = [
     ("Move a unit, near or far", "Right-click", "Arrows, then M"),
     ("Found a city", "Button", "F"),
     ("Build an improvement", "Button", "I"),
-    ("Skip, let sleep, stop a long walk", "Buttons", "S, Z, X"),
+    ("Skip, let sleep, explore, stop", "Buttons", "S, Z, E, X"),
     ("Add to a city's queue", "Buttons", "1 to 9"),
     ("Work or buy the marked hex", "Buttons", "W or B"),
     ("Technology tree", "Research button", "T"),

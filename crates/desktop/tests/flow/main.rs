@@ -13,7 +13,7 @@ use eframe::egui::{
     Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, TouchPhase, Vec2,
     vec2,
 };
-use player::{Presses, play_a_turn};
+use player::{Presses, Scouting, play_a_turn};
 use rivals::Memory;
 use session::Standing;
 use sim::{Event as Outcome, Hex, Order, UnitId};
@@ -50,30 +50,36 @@ fn commanded(command: &Command) -> UnitId {
     }
 }
 
-fn play_the_opening(name: &str, settings: &str) -> Presses {
+fn play_the_opening(name: &str, settings: &str, scouting: Scouting) -> Presses {
     let folder = fresh_folder(name);
     fs::write(settings_beside(&folder), settings).unwrap();
     let mut table = Table::open(folder, LAPTOP);
     let mut memory = Memory::default();
     let mut presses = Presses::default();
     while table.app().view().observation.round < LAST_ROUND {
-        play_a_turn(&mut table, &mut memory, &mut presses);
+        play_a_turn(&mut table, &mut memory, scouting, &mut presses);
     }
     assert_eq!(presses.total(), table.presses);
     presses
 }
 
 #[test]
-fn moving_on_spares_the_player_most_requests_for_the_next_decision() {
-    let staying = play_the_opening("count-staying", STAY);
-    let moving = play_the_opening("count-moving", "{}");
-    for (name, presses) in [("staying", &staying), ("moving on", &moving)] {
+fn moving_on_and_exploring_units_spare_the_player_presses() {
+    let staying = play_the_opening("count-staying", STAY, Scouting::ByHand);
+    let moving = play_the_opening("count-moving", "{}", Scouting::ByHand);
+    let exploring = play_the_opening("count-exploring", "{}", Scouting::Left);
+    for (name, presses) in [
+        ("staying", &staying),
+        ("moving on", &moving),
+        ("moving on and exploring", &exploring),
+    ] {
         let total = presses.total();
         let each = total as f32 / presses.ending_turns as f32;
         println!("{name}: {total} presses, {each:.1} a turn, {presses:?}");
     }
     assert_eq!(moving.orders, staying.orders);
     assert!(moving.asking_what_is_next * 2 < staying.asking_what_is_next);
+    assert!(exploring.total() < moving.total());
 }
 
 fn right_click(table: &Table, at: Pos2) {

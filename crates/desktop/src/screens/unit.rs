@@ -29,14 +29,14 @@ pub(super) fn show(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
     match unit.kind {
         UnitKind::Settler => found(app, ui, unit, actions),
         UnitKind::Worker => improve(app, ui, unit, actions),
-        UnitKind::Scout | UnitKind::Warrior => {}
+        UnitKind::Scout | UnitKind::Warrior => explore(app, ui, unit, actions),
     }
     let standing = app.standing();
     if let Some(walk) = &app.walk {
         ui.label(theme::strong(format!("Walking to {}", walk.to)));
         ui.label(wording::turns_left(walk));
         if parts::command(ui, app.accepts_orders(), "Stop walking", "X").clicked() {
-            actions.push(Action::StopWalking);
+            actions.push(Action::StopMoving);
         }
     }
     if standing.is_none() {
@@ -76,6 +76,22 @@ fn journey(app: &App, ui: &mut Ui, unit: &Unit) {
     };
     if journeys.is_uncertain(to) {
         ui.label(theme::warning("The way is partly out of sight."));
+    }
+}
+
+fn explore(app: &App, ui: &mut Ui, unit: &Unit, actions: &mut Vec<Action>) {
+    if app.standing() == Some(Standing::Explore) {
+        ui.label(theme::strong("Exploring"));
+        if parts::command(ui, app.accepts_orders(), "Stop exploring", "X").clicked() {
+            actions.push(Action::StopMoving);
+        }
+        return;
+    }
+    if parts::command(ui, app.accepts_orders(), "Explore", "E").clicked() {
+        actions.push(Action::Explore);
+    }
+    if unit.kind == UnitKind::Warrior {
+        ui.label(theme::quiet("A warrior explores only near your cities."));
     }
 }
 

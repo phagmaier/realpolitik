@@ -4,13 +4,14 @@
 
 ## Pickup
 
-- **Next: RP-041.** RP-042, RP-043, RP-044, RP-046, RP-018, RP-019, RP-024 and RP-031 depend on nothing and can go ahead at any time. IDs name tasks; the order on this page is the order of work.
-- **Last done: RP-040** on 2026-12-25. The game [moves on](SPEC.md#moving-on) by itself, and a settings screen turns that off. A scripted 60 rounds takes [462 presses instead of 554](evidence/rp-040.md#presses). All desktop and session checks and the lab's `resume` passed, as did Clippy and formatting.
-- **Still valid:** the [real-window evidence](evidence/rp-040.md#real-window), until `content/`, `crates/*/src`, the opening scenario, the fonts or the locked shell change.
+- **Next: RP-042.** RP-043, RP-044, RP-046, RP-018, RP-019, RP-024 and RP-031 depend on nothing and can go ahead at any time. IDs name tasks; the order on this page is the order of work.
+- **Last done: RP-041** on 2026-12-25. The player's scouts and warriors can [explore by themselves](SPEC.md#standing-orders), going [where a rival's would](evidence/rp-041.md#same-rule-as-the-rivals). A scripted 60 rounds takes [442 presses instead of 462](evidence/rp-041.md#presses). The lab's `standing`, `rival_opening`, `resume` and `explore`, all desktop and session checks, Clippy and formatting passed.
+- **Still valid:** the [real-window evidence](evidence/rp-041.md#real-window), until `content/`, `crates/*/src`, the opening scenario, the fonts or the locked shell change.
 - **Out of date:** the RP-016 [timings](evidence/rp-016.md), last [rerun for RP-017](evidence/rp-017.md#reruns). RP-039 changed `crates/session`, path searches in `crates/sim` and the map drawing, and the laptop was on battery, so they were not repeated. Rivals follow the same rules as before. RP-018 needs a fresh baseline anyway; take it on AC power before changing anything.
 - **Owner build 1 is answered.** The [record](evidence/owner-build-1.md) traces every point to a task. Turn rhythm, city management and the map are the owner's high priorities; the atlas stays, but the world in it should come alive. The owner noticed nothing wrong.
 - **Known limit from RP-016:** zoomed all the way out with yields shown, the figures of neighboring hexes [run into each other](evidence/rp-016.md#limits). The owner wants it fixed; RP-045 does.
 - **Known limit from RP-014:** a wider probe of seeds 200 to 299 passed the same checks except seed 206. There the other seat held 20 cities, and the rival stopped at two: its settler spent rounds 77 to 99 walking to better sites that proved taken, and never tried the one poor hill still open. Judge this with the rival's later strategy work, not by tuning to one seed.
+- **Known limit from RP-041:** a computer rival's scout does not [remember units that blocked it](evidence/rp-041.md#why-a-scout-remembers-rivals), so one unit parked in a pass can keep it walking to and fro. The player's scouts do remember. Give rivals the same memory with their later strategy work, not before RP-018, which has to show that their decisions stay the same.
 - **Saves are format 4.** Older saves are refused. RP-019 and RP-046 each change what a save holds; each takes the next number.
 - **Retired unstarted:** RP-001 to RP-008 on 2026-12-25, when the owner redirected the game toward Vox Populi. Their route fixture is now RP-020. Do not reuse those IDs.
 - **Review boundary:** M1 is reviewed through `898a8b6a3c65b79e55914a251210dd4fbbca8aff`. M2's review starts after it, so it also covers the RP-017 fixes. Review to a fixed end revision, never a moving branch.
@@ -47,10 +48,6 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
 - Fingerprints are third in the [measured order](evidence/rp-016.md#what-to-cache) but wait for RP-037. A new scheme changes what every save records, and the state it covers grows with each task here.
 
 ### What build 1 asked for
-
-- [ ] **RP-041 — Let a scout explore by itself.** No dependency. [Standing orders](SPEC.md#standing-orders).
-  - Give the player's scouts and warriors the scouting rule the rivals already use, from the player's own observation.
-  - Check `standing`: given the same observation and memory, a scout goes where a rival's would. It asks for orders once nothing in reach is left to see, and hidden differences never change its path.
 
 - [ ] **RP-042 — Give a citizen back.** No dependency. [Citizens](rules/settlement.md#citizens).
   - The player can lock a tile but not release it. Add the order, on the same key and click that locks. Before either, show which tile gains a citizen, which loses one, and the change in yields, growth and current work.
