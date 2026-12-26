@@ -4,19 +4,21 @@ use std::env;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use scenario::Scenario;
 use serde::Serialize;
 use session::Session;
-use sim::CityId;
+use sim::{CityId, Content};
 
 const USAGE: &str = "usage: lab run <scenario> [--save <file> [--at-round <n>] | --autosave <file>]
        lab explain <scenario> --city <id>
        lab trace <scenario> [--round <n>]
        lab resume <save> [scenario]
-       lab replay <save> [scenario]";
+       lab replay <save> [scenario]
+Every command reads content/rules.json unless it is given --rules <file>.";
+const SHIPPED_RULES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../content/rules.json");
 
 enum Command<'a> {
     Run {
@@ -71,13 +73,22 @@ fn parse(args: &[OsString]) -> Option<(&Path, Command<'_>)> {
     Some((Path::new(path), command))
 }
 
+fn take_rules(args: &mut Vec<OsString>) -> Option<PathBuf> {
+    let Some(flag) = args.iter().position(|arg| arg == "--rules") else {
+        return Some(SHIPPED_RULES.into());
+    };
+    let mut option = args.drain(flag..args.len().min(flag + 2));
+    option.nth(1).map(PathBuf::from)
+}
+
 fn main() -> ExitCode {
-    let args: Vec<_> = env::args_os().skip(1).collect();
-    let Some((path, command)) = parse(&args) else {
+    let mut args: Vec<_> = env::args_os().skip(1).collect();
+    let rules = take_rules(&mut args);
+    let Some((rules, (path, command))) = rules.zip(parse(&args)) else {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
-    match run(path, command) {
+    match run(path, command, &rules) {
         Ok(()) => ExitCode::SUCCESS,
         Err(problem) => {
             eprintln!("{problem}");
@@ -93,10 +104,14 @@ fn scenario(path: &Path) -> Result<Scenario, String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn run(path: &Path, command: Command<'_>) -> Result<(), String> {
-    let rules = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/rules.json");
-    let rules =
-        fs::read_to_string(rules).map_err(|error| format!("content/rules.json: {error}"))?;
+fn checked_rules(path: &Path) -> Result<String, String> {
+    let text = fs::read_to_string(path).map_err(|e| e.to_string());
+    text.and_then(|text| Content::load(&text).map(|_| text))
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn run(path: &Path, command: Command<'_>, rules: &Path) -> Result<(), String> {
+    let rules = checked_rules(rules)?;
     let at_path = |problem| format!("{}: {problem}", path.display());
     match command {
         Command::Run {

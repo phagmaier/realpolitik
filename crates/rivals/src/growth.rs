@@ -1,23 +1,31 @@
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::fmt;
 
 use sim::{CityView, Hex, Improvement, Order, Product, ProductKind, Quantity, UnitKind, Unlocked};
 
-use crate::outlook::{FOOD, HORIZON, Outlook, PRODUCTION, SCIENCE, price, worth};
+use crate::outlook::{FOOD, HORIZON, Job, Outlook, PRODUCTION, SCIENCE, price, worth};
 use crate::trace::{Candidate, Decision, Goal, Points, ranked, resume_plan};
 use crate::{Memory, Turn};
 
 const OPENING_JOBS: usize = 3;
 
+#[derive(Default)]
+struct Worth {
+    yields: Points,
+    buildings: Points,
+    openings: Vec<Vec<Job>>,
+}
+
 impl Outlook<'_> {
-    fn technology_worth(&self, technology: &str) -> (Points, Points) {
+    fn technology_worth(&self, technology: &str) -> Worth {
         let seen = self.observation;
         let mut with = self.effects().clone();
         if with
             .acquire(self.book.content(), technology, None, seen.round)
             .is_err()
         {
-            return (0, 0);
+            return Worth::default();
         }
         let yields: Points = seen
             .cities
@@ -28,28 +36,46 @@ impl Outlook<'_> {
                     - worth(self.next_size(city, self.effects(), &land))
             })
             .sum();
-        let unlocks: Points = self
-            .book
-            .unlocks(technology)
-            .map(|unlocked| match unlocked {
+        let mut buildings = 0;
+        let mut openings = Vec::new();
+        for unlocked in self.book.unlocks(technology) {
+            match unlocked {
                 Unlocked::Building(id) => {
                     let cost = self.book.product(id).and_then(|product| product.cost);
                     let cost = cost.map_or(0, |cost| price(cost, PRODUCTION));
-                    seen.cities
+                    buildings += seen
+                        .cities
                         .iter()
                         .map(|city| (self.building_gain(city, &with, id) * HORIZON - cost).max(0))
-                        .sum::<Points>()
+                        .sum::<Points>();
                 }
-                Unlocked::Improvement(improvement) => self
-                    .jobs(&with)
-                    .iter()
-                    .filter(|job| job.improvement == improvement)
-                    .take(OPENING_JOBS * seen.cities.len())
-                    .map(|job| job.gain * HORIZON)
-                    .sum(),
+                Unlocked::Improvement(improvement) => {
+                    let mut opening = self.jobs(&with);
+                    opening.retain(|job| job.improvement == improvement);
+                    openings.push(opening);
+                }
+            }
+        }
+        Worth {
+            yields: yields * HORIZON,
+            buildings,
+            openings,
+        }
+    }
+
+    fn opening_gain(&self, opening: &[Job], best: &mut BTreeMap<Hex, Points>) -> Points {
+        let mut gains: Vec<_> = opening
+            .iter()
+            .map(|job| {
+                let best = best.entry(job.at).or_default();
+                let gain = (job.gain - *best).max(0);
+                *best += gain;
+                gain
             })
-            .sum();
-        (yields * HORIZON, unlocks)
+            .collect();
+        gains.sort_by_key(|gain| Reverse(*gain));
+        gains.truncate(OPENING_JOBS * self.observation.cities.len());
+        gains.iter().sum()
     }
 
     fn product_worth(
@@ -119,15 +145,23 @@ impl Turn<'_> {
         let worths: BTreeMap<_, _> = unknown()
             .map(|id| (id.to_owned(), outlook.technology_worth(id)))
             .collect();
+        let mut usual = BTreeMap::new();
+        for job in outlook.jobs(outlook.effects()) {
+            usual.entry(job.at).or_insert(job.gain);
+        }
         let options = ranked(unknown().filter_map(|goal| {
             let path = outlook.book.research_path(goal, outlook.effects()).ok()?;
             let mut yields = 0;
             let mut unlocks = 0;
             let mut cost = 0;
+            let mut best = usual.clone();
             for id in &path {
-                let (direct, unlocked) = worths[id];
-                yields += direct;
-                unlocks += unlocked;
+                let worth = &worths[id];
+                yields += worth.yields;
+                unlocks += worth.buildings;
+                for opening in &worth.openings {
+                    unlocks += outlook.opening_gain(opening, &mut best) * HORIZON;
+                }
                 let full = outlook
                     .book
                     .research_cost(id, seen.cities.len(), &seen.discoveries)?;

@@ -12,7 +12,7 @@ use sim::{
 
 use crate::saves::{self, AutosaveSlot};
 
-const RULES: &str = include_str!("../../../content/rules.json");
+pub const SHIPPED_RULES: &str = include_str!("../../../content/rules.json");
 const OPENING: &str = include_str!("../../../scenarios/rival.json");
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,6 +95,7 @@ impl Link {
 
 pub struct Desk {
     session: Session,
+    rules: String,
     book: Arc<Rulebook>,
     folder: Option<PathBuf>,
     loaded: Option<PathBuf>,
@@ -107,6 +108,7 @@ pub struct Desk {
 
 impl Desk {
     pub(crate) fn open(
+        rules: String,
         folder: Option<PathBuf>,
         wake: Box<dyn Fn() + Send>,
     ) -> Result<(Self, Link, Arc<View>), String> {
@@ -117,13 +119,14 @@ impl Desk {
 
         let scenario: Scenario =
             serde_json::from_str(OPENING).map_err(|e| format!("opening scenario: {e}"))?;
-        let session = Session::new(scenario.world, RULES)?;
+        let session = Session::new(scenario.world, &rules)?;
         let book = Arc::new(session.world().rulebook().clone());
         let view = View::of(&session, book.clone());
         let (command_sender, commands) = mpsc::channel();
         let (replies, reply_receiver) = mpsc::channel();
         let desk = Self {
             session,
+            rules,
             book,
             folder,
             loaded: None,
@@ -167,7 +170,7 @@ impl Desk {
                 Ok(()) => Outcome::Saved(path),
                 Err(problem) => Outcome::Failed(format!("Not saved. {problem}")),
             },
-            Command::Load(path) => match self.session.restore(&path, RULES) {
+            Command::Load(path) => match self.session.restore(&path, &self.rules) {
                 Ok(()) => {
                     self.book = Arc::new(self.session.world().rulebook().clone());
                     self.loaded = Some(path.clone());

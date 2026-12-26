@@ -218,14 +218,16 @@ impl Effects {
         let mut gold = 0;
         let mut science = 0;
         let mut culture = 0;
-        let mut mines = 0;
+        let mut improved = BTreeMap::new();
         for (yields, improvement) in tiles {
             food += i64::from(yields.food);
             production += i64::from(yields.production);
             gold += i64::from(yields.gold);
             science += i64::from(yields.science);
             culture += i64::from(yields.culture);
-            mines += i64::from(improvement == Some(Improvement::Mine));
+            if let Some(improvement) = improvement {
+                *improved.entry(improvement).or_default() += 1;
+            }
         }
         let mut lines = Vec::new();
         for (resource, value) in [
@@ -261,7 +263,9 @@ impl Effects {
                 };
                 let count = match effect.per {
                     None => 1,
-                    Some(Count::WorkedMine) => mines,
+                    Some(Count::WorkedImprovement(counted)) => {
+                        improved.get(&counted).copied().unwrap_or_default()
+                    }
                 };
                 if count == 0 || !effect.conditions.iter().all(holds) {
                     continue;

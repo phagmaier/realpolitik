@@ -1,6 +1,7 @@
+#[allow(dead_code)]
 mod common;
 
-use common::{assert_rejected, refusal, results, run_text};
+use common::{RULES, assert_rejected, refusal, results, run_text};
 use serde_json::{Value, json};
 use sim::Content;
 
@@ -374,8 +375,7 @@ fn orphaned_or_empty_buildings_are_not_usable_unlocks() {
         json!([]),
         json!([{"kind":{"yield":"science"},"amount":{"flat":0}}]),
     ] {
-        let mut data: Value =
-            serde_json::from_str(include_str!("../../../content/rules.json")).unwrap();
+        let mut data: Value = serde_json::from_str(RULES).unwrap();
         data["entries"]["cistern"]["effects"] = effects;
         let error = Content::load(&data.to_string()).unwrap_err();
         assert!(
@@ -383,8 +383,7 @@ fn orphaned_or_empty_buildings_are_not_usable_unlocks() {
             "{error}"
         );
     }
-    let mut data: Value =
-        serde_json::from_str(include_str!("../../../content/rules.json")).unwrap();
+    let mut data: Value = serde_json::from_str(RULES).unwrap();
     data["entries"]["unreachable"] = data["entries"]["cistern"].clone();
     let error = Content::load(&data.to_string()).unwrap_err();
     assert!(
@@ -414,8 +413,7 @@ fn broken_graphs_and_unusable_unlocks_name_the_source_before_play() {
         ("/effects", json!([]), "unlock"),
         ("/effects/0/kind/unlock", json!("lost"), "lost"),
     ] {
-        let mut data: Value =
-            serde_json::from_str(include_str!("../../../content/rules.json")).unwrap();
+        let mut data: Value = serde_json::from_str(RULES).unwrap();
         *data["entries"]["furrows"].pointer_mut(field).unwrap() = value;
         let error = Content::load(&data.to_string()).unwrap_err();
         assert!(
@@ -487,8 +485,7 @@ fn a_process_can_only_turn_production_into_another_yield() {
             "effects[0]",
         ),
     ] {
-        let mut data: Value =
-            serde_json::from_str(include_str!("../../../content/rules.json")).unwrap();
+        let mut data: Value = serde_json::from_str(RULES).unwrap();
         data["entries"]["day_labor"] = json!({"source":"process","effects":effects});
         let error = Content::load(&data.to_string()).unwrap_err();
         assert!(

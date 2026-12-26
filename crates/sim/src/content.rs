@@ -12,6 +12,7 @@ use crate::{Improvement, Terrain, UnitKind};
 pub struct Content {
     pub(crate) entries: BTreeMap<String, Entry>,
     pub(crate) unlocked_by: BTreeMap<String, String>,
+    pub(crate) improvements: BTreeSet<Improvement>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -125,7 +126,7 @@ pub enum Amount<T> {
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Count {
-    WorkedMine,
+    WorkedImprovement(Improvement),
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -166,9 +167,16 @@ impl Content {
                 file.version
             ));
         }
+        let improvements = file
+            .entries
+            .iter()
+            .filter(|(_, entry)| matches!(entry.source, Source::Improvement { .. }))
+            .map(|(id, _)| Improvement::named(id))
+            .collect();
         let mut content = Self {
             entries: file.entries,
             unlocked_by: BTreeMap::new(),
+            improvements,
         };
         let mut effect_count = 0;
         for (id, entry) in &content.entries {
@@ -230,6 +238,15 @@ impl Content {
                     return Err(format!(
                         "{}: grants need an unconditional positive flat amount",
                         path()
+                    ));
+                }
+                if let Some(Count::WorkedImprovement(counted)) = &effect.per
+                    && !content.improvements.contains(counted)
+                {
+                    return Err(format!(
+                        "{}.per.worked_improvement: no improvement {:?}",
+                        path(),
+                        counted.id()
                     ));
                 }
                 for (i, condition) in effect.conditions.iter().enumerate() {
@@ -344,13 +361,15 @@ impl Content {
                         return Err(format!("entries.{id}.effects: technology has no unlock"));
                     }
                 }
-                Source::Improvement { terrain, .. } => {
-                    if !Improvement::ALL.iter().any(|kind| kind.id() == id)
-                        || terrain.land_cost().is_none()
-                        || entry.effects.is_empty()
-                    {
-                        return Err(format!("entries.{id}: unusable improvement"));
-                    }
+                Source::Improvement { terrain, .. } if terrain.land_cost().is_none() => {
+                    return Err(format!(
+                        "entries.{id}.source.improvement.terrain: a worker cannot enter it"
+                    ));
+                }
+                Source::Improvement { .. } if entry.effects.is_empty() => {
+                    return Err(format!(
+                        "entries.{id}.effects: an improvement needs a yield"
+                    ));
                 }
                 Source::Building {
                     requires_unlock: true,

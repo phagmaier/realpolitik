@@ -4,7 +4,7 @@ use std::num::NonZeroU32;
 use serde::Serialize;
 
 use crate::city::assign_citizens;
-use crate::content::{Effect, Kind, Resource, Source};
+use crate::content::{Effect, Entry, Kind, Resource, Source};
 use crate::research::Discoveries;
 use crate::{
     Amount, CityId, CityView, Content, Effects, Hex, Improvement, Ledger, Quantity, Refusal,
@@ -37,6 +37,28 @@ pub struct Product<'a> {
 pub enum Unlocked<'a> {
     Building(&'a str),
     Improvement(Improvement),
+}
+
+impl TileDefinition {
+    fn with(mut self, improvement: Improvement, gains: &[Effect]) -> Result<Self, Refusal> {
+        for gain in gains {
+            let (Kind::Yield(resource), Amount::Flat(n)) = (&gain.kind, gain.amount) else {
+                unreachable!("validated improvement")
+            };
+            let value = match resource {
+                Resource::Food => &mut self.yields.food,
+                Resource::Production => &mut self.yields.production,
+                Resource::Gold => &mut self.yields.gold,
+                Resource::Science => &mut self.yields.science,
+                Resource::Culture => &mut self.yields.culture,
+            };
+            *value = value
+                .checked_add(u32::from(n))
+                .ok_or(Refusal::YieldLimit(self.at))?;
+        }
+        self.improvement = Some(improvement);
+        Ok(self)
+    }
 }
 
 impl Rulebook {
@@ -188,8 +210,7 @@ impl Rulebook {
             .flat_map(|entry| &entry.effects)
             .filter_map(|effect| match &effect.kind {
                 Kind::Unlock(id) => Some(
-                    Improvement::ALL
-                        .into_iter()
+                    self.improvements()
                         .find(|improvement| improvement.id() == id)
                         .map_or(Unlocked::Building(id), Unlocked::Improvement),
                 ),
@@ -197,45 +218,58 @@ impl Rulebook {
             })
     }
 
+    pub fn improvements(&self) -> impl Iterator<Item = Improvement> {
+        self.content.improvements.iter().copied()
+    }
+
+    pub(crate) fn check_improvement(&self, tile: &TileDefinition) -> Result<(), Refusal> {
+        match tile.improvement {
+            Some(unknown) if !self.content.improvements.contains(&unknown) => {
+                Err(Refusal::NoSuchImprovement(unknown))
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub fn improve(
         &self,
-        mut tile: TileDefinition,
+        tile: TileDefinition,
         improvement: Improvement,
         effects: &Effects,
     ) -> Result<(TileDefinition, u16), Refusal> {
+        let (gains, rounds) = self.fitting(&tile, improvement)?;
+        effects.require_unlock(&self.content, improvement.id())?;
+        Ok((tile.with(improvement, gains)?, rounds))
+    }
+
+    pub(crate) fn improved(
+        &self,
+        tile: TileDefinition,
+        improvement: Improvement,
+    ) -> Result<TileDefinition, Refusal> {
+        let (gains, _) = self.fitting(&tile, improvement)?;
+        tile.with(improvement, gains)
+    }
+
+    fn fitting(
+        &self,
+        tile: &TileDefinition,
+        improvement: Improvement,
+    ) -> Result<(&[Effect], u16), Refusal> {
         if tile.improvement.is_some() {
             return Err(Refusal::AlreadyImproved(tile.at));
         }
-        let id = improvement.id();
-        let entry = self
-            .content
-            .entries
-            .get(id)
-            .ok_or(Refusal::UnavailableImprovement)?;
-        let Source::Improvement { terrain, rounds } = &entry.source else {
-            return Err(Refusal::UnavailableImprovement);
+        let Some(Entry {
+            source: Source::Improvement { terrain, rounds },
+            effects,
+        }) = self.content.entries.get(improvement.id())
+        else {
+            return Err(Refusal::NoSuchImprovement(improvement));
         };
         if tile.terrain != *terrain {
             return Err(Refusal::WrongTerrain(tile.at));
         }
-        effects.require_unlock(&self.content, id)?;
-        for effect in &entry.effects {
-            let (Kind::Yield(resource), Amount::Flat(n)) = (&effect.kind, effect.amount) else {
-                unreachable!("validated improvement")
-            };
-            let value = match resource {
-                Resource::Food => &mut tile.yields.food,
-                Resource::Production => &mut tile.yields.production,
-                Resource::Gold => &mut tile.yields.gold,
-                Resource::Science => &mut tile.yields.science,
-                Resource::Culture => &mut tile.yields.culture,
-            };
-            *value = value
-                .checked_add(u32::from(n))
-                .ok_or(Refusal::YieldLimit(tile.at))?;
-        }
-        tile.improvement = Some(improvement);
-        Ok((tile, rounds.get()))
+        Ok((effects, rounds.get()))
     }
 
     pub(crate) fn ledger(

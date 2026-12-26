@@ -1,5 +1,5 @@
-use eframe::egui::{Frame, Grid, Margin, ScrollArea, Ui};
-use sim::{Improvement, Resource, Terrain, UnitKind};
+use eframe::egui::{Frame, Grid, Margin, ScrollArea, TextStyle, TextWrapMode, Ui, WidgetText};
+use sim::{Resource, Rulebook, Terrain, UnitKind};
 
 use super::parts;
 use crate::symbols::{self, Symbol};
@@ -26,7 +26,9 @@ const CONTROLS: [(&str, &str, &str); 18] = [
     ("Larger or smaller interface", "", "Ctrl with + or −"),
 ];
 
-pub(crate) fn show(ui: &mut Ui) {
+const SYMBOL_ROOM: f32 = 40.0;
+
+pub(crate) fn show(book: &Rulebook, ui: &mut Ui) {
     let frame = Frame::new()
         .fill(theme::SHADED_PAPER)
         .inner_margin(Margin::same(14));
@@ -49,7 +51,7 @@ pub(crate) fn show(ui: &mut Ui) {
                 });
             ui.add_space(6.0);
             ui.label(theme::heading("Map symbols"));
-            legend(ui);
+            legend(book, ui);
             ui.add_space(4.0);
             ui.label("Your cities show citizens, turns to growth, then their work and its turns. – means no growth, ! that food is running out.");
             ui.label("A solid blue line is your border. A dashed red line is a rival's, and small red diamonds dot the land inside it.");
@@ -61,7 +63,7 @@ pub(crate) fn show(ui: &mut Ui) {
     });
 }
 
-fn legend(ui: &mut Ui) {
+fn legend(book: &Rulebook, ui: &mut Ui) {
     let terrain = [
         Terrain::Plain,
         Terrain::Hill,
@@ -86,8 +88,9 @@ fn legend(ui: &mut Ui) {
         ui,
         terrain.map(|kind| (symbols::of_terrain(kind), wording::terrain(kind).into())),
     );
-    let improvements =
-        Improvement::ALL.map(|kind| (symbols::of_improvement(kind), wording::title(kind.id())));
+    let improvements = book
+        .improvements()
+        .map(|kind| (symbols::of_improvement(kind), wording::title(kind.id())));
     let units = units.map(|kind| (symbols::of_unit(kind), wording::unit(kind).into()));
     let citizen = (symbols::CITIZEN, "Citizen".into());
     entries(ui, units.into_iter().chain(improvements).chain([citizen]));
@@ -101,8 +104,14 @@ fn legend(ui: &mut Ui) {
 }
 
 fn entries(ui: &mut Ui, entries: impl IntoIterator<Item = (Symbol, String)>) {
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         for (symbol, name) in entries {
+            let whole = Some(TextWrapMode::Extend);
+            let name = WidgetText::from(name);
+            let name = name.into_galley(ui, whole, f32::INFINITY, TextStyle::Body);
+            if ui.available_size_before_wrap().x < SYMBOL_ROOM + name.size().x {
+                ui.end_row();
+            }
             parts::icon(ui, symbol, 10.0, theme::INK);
             ui.label(name);
             ui.add_space(10.0);

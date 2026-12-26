@@ -13,7 +13,7 @@ Use stable Rust in a [Cargo workspace](https://doc.rust-lang.org/cargo/reference
 | `crates/session` | Advances actors, owns the simulation, rival memories, the player's [standing orders](../SPEC.md#standing-orders) and [event log](../SPEC.md#interface), checks save/replay versions and orchestrates persistence. The desktop words the events. |
 | `crates/lab` | Command-line scenario runner for agents. Reads small fixtures, later runs campaigns, resumes saves and reports divergences. No alternate rules engine. |
 | `crates/desktop` | Native Linux window, 2D map, controls, audio if needed and local file selection. Renders player observations. Uses the same session as the lab. |
-| `content/` and `scenarios/` | Original playable definitions versus deliberately small cases with expected outcomes. All rules content uses the [effects system](0002-content-effects.md). Keep stable identifiers independent of display names, list order and asset filenames. |
+| `content/` and `scenarios/` | Original playable definitions versus deliberately small cases with expected outcomes. All rules content uses the [effects system](0002-content-effects.md). Keep stable identifiers independent of display names, list order and asset filenames. `scenarios/rules/first-cities.json` is a frozen copy of the rules M1 was tested with: tune `content/rules.json`, not the copy. |
 
 Start only the packages needed by the next task. Before a session exists the lab can call the simulation directly. Once sessions exist, neither frontend owns turn advancement. Never pass a whole hidden world to the rival and tell it which fields to ignore. Give it a restricted input type. Compute previews and explanations from the same rules as execution; distinguish public facts from private diagnostics.
 

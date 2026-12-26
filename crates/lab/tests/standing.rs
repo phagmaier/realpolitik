@@ -1,7 +1,10 @@
+#[allow(dead_code)]
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
+use common::RULES;
 use rivals::{Goal, Memory, Turn};
 use serde_json::{Value, json};
 use session::{Committed, Halted, Instruction, News, Session, Standing};
@@ -10,7 +13,6 @@ use sim::{
     Unresolved,
 };
 
-const CONTENT: &str = include_str!("../../../content/rules.json");
 const HUMAN: ActorId = ActorId(1);
 const RIVAL: ActorId = ActorId(2);
 const SETTLER: UnitId = UnitId(1);
@@ -36,7 +38,7 @@ fn plains(rows: u16, tiles: Value, units: &[Value]) -> Value {
 }
 
 fn open(world: Value) -> Session {
-    Session::new(serde_json::from_value(world).unwrap(), CONTENT).unwrap()
+    Session::new(serde_json::from_value(world).unwrap(), RULES).unwrap()
 }
 
 fn with_warrior(rows: u16, tiles: Value, others: &[Value]) -> Session {
@@ -139,7 +141,7 @@ fn a_unit_going_round_a_rival_does_not_turn_back_once_the_rival_is_out_of_sight(
     let mut turns = 0;
     while find(&game, WARRIOR).at != at(11) {
         game.save(&save).unwrap();
-        game.restore(&save, CONTENT).unwrap();
+        game.restore(&save, RULES).unwrap();
         assert_eq!(next_turn(&mut game).halted, []);
         turns += 1;
         assert!(turns < 12, "still at {}", find(&game, WARRIOR).at);
@@ -263,7 +265,7 @@ fn a_busy_worker_sets_off_when_its_work_is_done() {
     game.play(HUMAN, &found).unwrap();
     let farm = Order::Improve {
         worker: WARRIOR,
-        improvement: Improvement::Farm,
+        improvement: Improvement::named("farm"),
     };
     game.play(HUMAN, &farm).unwrap();
     send(&mut game, WARRIOR, 9);
@@ -343,7 +345,7 @@ fn file(name: &str) -> PathBuf {
 
 fn lab(arguments: &[&str], files: &[&Path]) -> Result<Value, String> {
     let (command, options) = arguments.split_first().unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_lab"))
+    let output = common::lab()
         .arg(command)
         .args(files)
         .args(options)
@@ -445,7 +447,7 @@ fn an_autosave_holds_the_steps_taken_as_the_turn_opened() {
     send(&mut game, WARRIOR, 8);
     game.enable_autosave(&save).unwrap();
     next_turn(&mut game);
-    let mut loaded = Session::load(&save, CONTENT).unwrap();
+    let mut loaded = Session::load(&save, RULES).unwrap();
     assert_eq!(column(&loaded, WARRIOR), 6);
     assert_eq!(loaded.standing(), game.standing());
     assert!(!is_waiting(&loaded, SETTLER), "loading wakes nobody");
@@ -453,7 +455,7 @@ fn an_autosave_holds_the_steps_taken_as_the_turn_opened() {
     assert_eq!(stayed.events, came_back.events);
     assert_eq!(stayed.halted, came_back.halted);
     assert_eq!(
-        loaded.replay(CONTENT).unwrap(),
+        loaded.replay(RULES).unwrap(),
         game.world().observe(),
         "the steps replay as ordinary orders"
     );
@@ -466,7 +468,7 @@ fn an_autosave_includes_the_reason_a_standing_order_just_stopped() {
     send(&mut game, WARRIOR, 8);
     game.enable_autosave(&save).unwrap();
     next_turn(&mut game);
-    let loaded = Session::load(&save, CONTENT).unwrap();
+    let loaded = Session::load(&save, RULES).unwrap();
     let last = loaded.notices().last().unwrap();
     assert_eq!((last.round, last.at), (2, at(4)));
     assert_eq!(
@@ -478,7 +480,7 @@ fn an_autosave_includes_the_reason_a_standing_order_just_stopped() {
         }
     );
     assert_eq!(loaded.notices(), game.notices());
-    assert_eq!(loaded.replay(CONTENT).unwrap(), game.world().observe());
+    assert_eq!(loaded.replay(RULES).unwrap(), game.world().observe());
 }
 
 #[test]
@@ -529,7 +531,7 @@ fn a_save_with_a_standing_order_for_nobody_is_refused() {
         ),
     ] {
         let changed = edited(&save, field, value);
-        let problem = game.restore(&changed, CONTENT).unwrap_err();
+        let problem = game.restore(&changed, RULES).unwrap_err();
         assert!(problem.contains(reason), "{problem}");
         assert_eq!(game.standing()[&WARRIOR], Standing::GoTo(at(8)));
     }
@@ -556,11 +558,11 @@ fn replay_names_a_standing_order_that_its_instructions_do_not_lead_to() {
         ("detours", json!({"2":[at(8)]}), "detours.2"),
         ("instructions", json!([]), "order 1"),
     ] {
-        let changed = Session::load(&edited(&save, field, value), CONTENT).unwrap();
-        let problem = changed.replay(CONTENT).unwrap_err();
+        let changed = Session::load(&edited(&save, field, value), RULES).unwrap();
+        let problem = changed.replay(RULES).unwrap_err();
         assert!(problem.contains(part), "{problem} should name {part}");
     }
-    game.replay(CONTENT).unwrap();
+    game.replay(RULES).unwrap();
 }
 
 const SCOUT: UnitId = SECOND;
@@ -727,7 +729,7 @@ fn an_exploring_scout_looks_elsewhere_instead_of_waiting_for_a_rival_to_move() {
     let mut halted = instruct(&mut game, SCOUT, Some(Standing::Explore)).halted;
     while halted.is_empty() {
         game.save(&save).unwrap();
-        game.restore(&save, CONTENT).unwrap();
+        game.restore(&save, RULES).unwrap();
         halted = next_turn(&mut game).halted;
         assert!(
             game.world().round() < 8,
@@ -738,7 +740,7 @@ fn an_exploring_scout_looks_elsewhere_instead_of_waiting_for_a_rival_to_move() {
     assert_eq!(halted, stopped(SCOUT, NOTHING_LEFT));
     let seen: Vec<_> = game.world().map().tiles.keys().copied().collect();
     assert_eq!(seen, (0..=9).map(at).collect::<Vec<_>>());
-    assert_eq!(game.replay(CONTENT).unwrap(), game.world().observe());
+    assert_eq!(game.replay(RULES).unwrap(), game.world().observe());
 }
 
 #[test]

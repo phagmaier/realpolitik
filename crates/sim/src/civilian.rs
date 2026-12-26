@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use crate::city::City;
 use crate::definition::Rules;
 use crate::{
-    Effects, Hex, Improvement, MapView, Observation, Refusal, Rulebook, TileDefinition, Unit,
-    UnitId, UnitKind,
+    Effects, Hex, Improved, Improvement, MapView, Observation, Refusal, Rulebook, TileDefinition,
+    Unit, UnitId, UnitKind,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,9 +17,11 @@ pub struct Delivery {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Project {
     pub worker: UnitId,
-    pub tile: TileDefinition,
+    pub at: Hex,
+    pub improvement: Improvement,
     pub remaining: u16,
 }
 
@@ -37,10 +39,11 @@ fn plan_improvement(
         return Err(Refusal::InsufficientMovement(unit.at));
     }
     let tile = tile.ok_or(Refusal::NotWorkable(unit.at))?;
-    let (tile, remaining) = book.improve(tile, improvement, effects)?;
+    let (_, remaining) = book.improve(tile, improvement, effects)?;
     Ok(Project {
         worker: unit.id,
-        tile,
+        at: unit.at,
+        improvement,
         remaining,
     })
 }
@@ -104,7 +107,7 @@ impl Civilians {
                     u.id == *id
                         && u.kind == UnitKind::Worker
                         && u.movement == 0
-                        && u.at == project.tile.at
+                        && u.at == project.at
                 })
             {
                 return Err(format!("invalid saved project for worker {}", id.0));
@@ -193,12 +196,15 @@ impl Civilians {
         Ok(project)
     }
 
-    pub(crate) fn advance_projects(&mut self) -> Vec<TileDefinition> {
+    pub(crate) fn advance_projects(&mut self) -> Vec<Improved> {
         let mut improved = Vec::new();
         self.projects.retain(|_, project| {
             project.remaining -= 1;
             if project.remaining == 0 {
-                improved.push(project.tile);
+                improved.push(Improved {
+                    at: project.at,
+                    improvement: project.improvement,
+                });
             }
             project.remaining != 0
         });

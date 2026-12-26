@@ -1,3 +1,4 @@
+mod improvements;
 #[allow(dead_code)]
 #[path = "../first_cities/measure.rs"]
 mod measure;
@@ -31,11 +32,10 @@ use sim::{
     ActorId, CityView, Hex, MapSize, Order, Unit, UnitDefinition, UnitId, UnitKind,
     WorldDefinition, Yields,
 };
-use table::{Hands, Table, fresh_folder, overlapping};
+use table::{Hands, RULES, Table, fresh_folder, overlapping};
 use window::Gesture;
 use world::{Holdings, write_save};
 
-const RULES: &str = include_str!("../../../../content/rules.json");
 const OPENING: &str = include_str!("../../../../scenarios/rival.json");
 const HUMAN: ActorId = ActorId(1);
 const RIVAL: ActorId = ActorId(2);
@@ -74,7 +74,7 @@ static FULL_SIZE: LazyLock<PathBuf> = LazyLock::new(|| {
     let folder = fresh_folder("full-size-world");
     fs::create_dir_all(&folder).unwrap();
     let path = folder.join("world.json");
-    write_save(&path, &Holdings::shipped());
+    write_save(&path, &Holdings::first_cities());
     path
 });
 

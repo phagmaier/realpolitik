@@ -23,9 +23,8 @@ use sim::{
     ActorId, CityId, CityView, Content, Hex, Order, Output, Position, Product, ProductKind,
     Quantity, UnitDefinition, UnitId, UnitKind, World, WorldDefinition,
 };
-use table::{Hands, Table, fresh_folder, overlapping, title};
+use table::{Hands, RULES, Table, fresh_folder, overlapping, title};
 
-const RULES: &str = include_str!("../../../../content/rules.json");
 const OPENING: &str = include_str!("../../../../scenarios/rival.json");
 const HUMAN: ActorId = ActorId(1);
 const RIVAL: ActorId = ActorId(2);

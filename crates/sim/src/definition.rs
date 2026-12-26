@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::exploration::{ActorId, Exploration, UnitDefinition};
 use crate::hex::{Hex, MapSize};
 use crate::naming::Naming;
-use crate::{Content, Effects, Rulebook};
+use crate::{Content, Effects, Improved, Improvement, Refusal, Rulebook};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -88,24 +88,6 @@ impl Terrain {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Improvement {
-    Farm,
-    Mine,
-}
-
-impl Improvement {
-    pub const ALL: [Self; 2] = [Self::Farm, Self::Mine];
-
-    pub fn id(self) -> &'static str {
-        match self {
-            Self::Farm => "farm",
-            Self::Mine => "mine",
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Yields {
@@ -152,6 +134,7 @@ pub(crate) struct Rules {
     pub(crate) size: MapSize,
     pub(crate) tiles: BTreeMap<Hex, TileDefinition>,
     pub(crate) rivers: BTreeSet<[Hex; 2]>,
+    pub(crate) improved: BTreeMap<Hex, Improvement>,
     pub(crate) book: Rulebook,
 }
 
@@ -165,8 +148,12 @@ impl Rules {
         })
     }
 
-    pub(crate) fn update_tile(&mut self, tile: TileDefinition) {
-        self.tiles.insert(tile.at, tile);
+    pub(crate) fn improve(&mut self, change: Improved) -> Result<(), Refusal> {
+        let Improved { at, improvement } = change;
+        let tile = self.book.improved(self.tile(at), improvement)?;
+        self.tiles.insert(at, tile);
+        self.improved.insert(at, improvement);
+        Ok(())
     }
 }
 
@@ -184,6 +171,7 @@ impl WorldDefinition {
             },
             tiles: BTreeMap::new(),
             rivers: BTreeSet::new(),
+            improved: BTreeMap::new(),
         };
 
         for (index, &tile) in self.map.tiles.iter().enumerate() {
@@ -192,6 +180,12 @@ impl WorldDefinition {
             if rules.tiles.insert(tile.at, tile).is_some() {
                 return Err(invalid(field(), format!("{} is listed twice", tile.at)));
             }
+            rules.book.check_improvement(&tile).map_err(|refusal| {
+                invalid(
+                    format!("map.tiles[{index}].improvement"),
+                    refusal.to_string(),
+                )
+            })?;
         }
 
         for (index, mut edge) in self.map.rivers.iter().copied().enumerate() {

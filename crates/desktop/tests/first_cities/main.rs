@@ -16,13 +16,12 @@ use rivals::{Memory, Turn};
 use serde::Deserialize;
 use session::{Instruction, Session, Standing};
 use sim::{
-    ActorId, CityId, Event as Outcome, Hex, Improvement, Observation, Order, Unit, UnitDefinition,
-    UnitId, UnitKind, WorldDefinition,
+    ActorId, CityId, Event as Outcome, Hex, Observation, Order, Unit, UnitDefinition, UnitId,
+    UnitKind, WorldDefinition,
 };
-use table::{Hands, Table, fresh_folder, plan_turn, title};
+use table::{Hands, RULES, Table, fresh_folder, plan_turn, title};
 use window::Gesture;
 
-const RULES: &str = include_str!("../../../../content/rules.json");
 const OPENING: &str = include_str!("../../../../scenarios/rival.json");
 const HUMAN: ActorId = ActorId(1);
 const SETTLER: Selection = Selection::Unit(UnitId(1));
@@ -152,7 +151,7 @@ fn previews_match_outcomes(table: &Table) {
         }
     }
     for unit in &seen.map.units {
-        for improvement in Improvement::ALL {
+        for improvement in view.book.improvements() {
             let worker = unit.id;
             let built = play(Order::Improve {
                 worker,

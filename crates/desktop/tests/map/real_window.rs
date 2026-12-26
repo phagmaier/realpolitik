@@ -35,7 +35,7 @@ enum Sight {
     Remembered,
 }
 
-fn gray(color: Color32) -> f32 {
+pub fn gray(color: Color32) -> f32 {
     0.299 * f32::from(color.r()) + 0.587 * f32::from(color.g()) + 0.114 * f32::from(color.b())
 }
 

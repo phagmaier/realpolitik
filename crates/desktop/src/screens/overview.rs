@@ -52,7 +52,7 @@ pub(super) fn hex(app: &App, ui: &mut Ui) {
     };
     let mut name = wording::terrain(seen.tile.terrain).to_owned();
     if let Some(improvement) = seen.tile.improvement {
-        name = format!("{name} with a {}", improvement.id());
+        name = format!("{name} with {}", wording::one(improvement.id()));
     }
     ui.scope(|ui| {
         ui.spacing_mut().interact_size.y = TIGHT_ROW;

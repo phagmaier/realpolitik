@@ -22,7 +22,8 @@ pub const SIZE: MapSize = MapSize {
     rows: NonZeroU16::new(52).unwrap(),
 };
 pub const HUMAN: ActorId = ActorId(1);
-const SHIPPED_RULES: &str = include_str!("../../../../content/rules.json");
+const FIRST_CITIES_RULES: &str = include_str!("../../../../scenarios/rules/first-cities.json");
+const IMPROVEMENTS: [&str; 2] = ["farm", "mine"];
 const CITY_CENTER: Yields = Yields {
     food: 3,
     production: 2,
@@ -70,8 +71,8 @@ impl Holdings {
         let technology = |index: usize| format!("technology_{index:02}");
         let building = |index: usize| format!("building_{index:02}");
         let policy = |index: usize| format!("policy_{index:03}");
-        let improvements = Improvement::ALL.map(|improvement| improvement.id().to_owned());
-        let unlocked: Vec<_> = improvements
+        let unlocked: Vec<_> = IMPROVEMENTS
+            .map(String::from)
             .into_iter()
             .chain((0..).map(building))
             .take(TECHNOLOGIES)
@@ -84,7 +85,7 @@ impl Holdings {
                 "conditions": conditions
             })
         };
-        let mut entries: Value = serde_json::from_str(SHIPPED_RULES).unwrap();
+        let mut entries: Value = serde_json::from_str(FIRST_CITIES_RULES).unwrap();
         let entries = entries["entries"].as_object_mut().unwrap();
         entries.retain(|id, entry| {
             ["settler", "worker", "farm", "mine", "day_labor"].contains(&&**id)
@@ -100,7 +101,7 @@ impl Holdings {
             };
             let mut bonus = flat(index, 1);
             if index.is_multiple_of(4) {
-                bonus["per"] = json!("worked_mine");
+                bonus["per"] = json!({"worked_improvement": "mine"});
             }
             entries.insert(
                 technology(index),
@@ -114,7 +115,7 @@ impl Holdings {
                 }),
             );
         }
-        let buildings = &unlocked[Improvement::ALL.len()..];
+        let buildings = &unlocked[IMPROVEMENTS.len()..];
         for (index, id) in buildings.iter().enumerate() {
             let needs = match index.checked_sub(TECHNOLOGIES_PER_ERA) {
                 Some(earlier) => json!([{"building": buildings[earlier]}]),
@@ -156,15 +157,15 @@ impl Holdings {
                 .map(policy)
                 .chain(["golden_age".into()])
                 .collect(),
-            buildings: buildings[..KNOWN_TECHNOLOGIES - Improvement::ALL.len()].to_vec(),
+            buildings: buildings[..KNOWN_TECHNOLOGIES - IMPROVEMENTS.len()].to_vec(),
             research: vec![technology(KNOWN_TECHNOLOGIES)],
             grants_paid: Vec::new(),
             workers: 0,
         }
     }
 
-    pub fn shipped() -> Self {
-        let file: Value = serde_json::from_str(SHIPPED_RULES).unwrap();
+    pub fn first_cities() -> Self {
+        let file: Value = serde_json::from_str(FIRST_CITIES_RULES).unwrap();
         let sources = |kind: &str| {
             let entries = file["entries"].as_object().unwrap().iter();
             entries
@@ -173,7 +174,7 @@ impl Holdings {
                 .collect::<Vec<_>>()
         };
         Self {
-            rules: SHIPPED_RULES.into(),
+            rules: FIRST_CITIES_RULES.into(),
             technologies: sources("technology"),
             empire_wide: [sources("policy"), sources("golden_age")].concat(),
             buildings: sources("building"),
@@ -364,11 +365,11 @@ fn tile(at: Hex, owned: bool, center: bool) -> TileDefinition {
         }
         Terrain::Plain => {
             yields.food = 1 + richness + 2 * u32::from(improved);
-            improvement = improved.then_some(Improvement::Farm);
+            improvement = improved.then(|| Improvement::named("farm"));
         }
         Terrain::Hill => {
             yields.production = 1 + richness + 2 * u32::from(improved);
-            improvement = improved.then_some(Improvement::Mine);
+            improvement = improved.then(|| Improvement::named("mine"));
         }
     }
     match roll((at, "special"), 12) {

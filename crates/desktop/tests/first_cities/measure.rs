@@ -10,7 +10,7 @@ use eframe::egui::{Color32, Rect, vec2};
 use session::Session;
 use sim::Hex;
 
-use crate::table::{Table, fresh_folder};
+use crate::table::{RULES, Table, fresh_folder};
 use crate::window::{Capture, Display, Gesture, Stage, VirtualHands, wait_for};
 
 const INK: Color32 = Color32::from_rgb(0x1c, 0x28, 0x33);
@@ -109,6 +109,15 @@ pub struct Pair {
 }
 
 pub fn open_both(name: &str, prepared: Option<&Session>, screen: Display) -> Pair {
+    open_both_under(RULES, name, prepared, screen)
+}
+
+pub fn open_both_under(
+    rules: &str,
+    name: &str,
+    prepared: Option<&Session>,
+    screen: Display,
+) -> Pair {
     let folder = fresh_folder(name);
     let mut stage = Stage::open(&folder, screen);
     let shadow = folder.join("shadow");
@@ -118,9 +127,10 @@ pub fn open_both(name: &str, prepared: Option<&Session>, screen: Display) -> Pai
             session.save(&saves.join("quicksave.json")).unwrap();
         }
     }
-    let mut table = Table::open(shadow, vec2(screen.points.0 as f32, screen.points.1 as f32));
+    let size = vec2(screen.points.0 as f32, screen.points.1 as f32);
+    let mut table = Table::open_under(rules, shadow, size);
     let hands = Rc::new(RefCell::new(stage.hands()));
-    stage.launch();
+    stage.launch(rules);
     let drawn = wait_for("the first frame", || {
         let capture = stage.capture();
         (cursor_marks(&capture, &table, table.app().cursor()) == 6).then_some(capture)

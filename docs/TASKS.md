@@ -4,13 +4,14 @@
 
 ## Pickup
 
-- **Next: RP-019.** RP-024 and RP-031 also depend on nothing. IDs name tasks; the order on this page is the order of work.
-- **Last done: RP-018** on 2026-12-26. Rival turns are faster: [20 synthetic waits](evidence/rp-018.md) fell from 3.071 s to 1.672 s at p95 on AC. All 21 position fingerprints matched.
-- **Still valid:** the [turn and moving-unit measurements](evidence/rp-018.md) until the scale fixture, `content/`, `crates/*/src` or the toolchain changes. The window figures also depend on the fonts and locked shell. The [opening and log window checks](evidence/rp-046.md#real-window) predate the new search.
+- **Next: RP-020.** RP-024 and RP-031 also depend on nothing. IDs name tasks; the order on this page is the order of work.
+- **Last done: RP-019** on 2026-12-26. An improvement is now [a content entry](evidence/rp-019.md): one added only in JSON is built, counted, saved, valued by rivals and drawn. Rivals still play the 20 openings the same way.
+- **Still valid:** the [turn wait](evidence/rp-019.md#turn-wait) and the [moving-unit measurements](evidence/rp-019.md#real-window) until the scale fixture, `scenarios/rules/`, `crates/*/src` or the toolchain changes. The window figures also depend on the fonts and locked shell.
 - **Owner build 1 is answered.** The [record](evidence/owner-build-1.md) traces every point to a task. Turn rhythm, city management and the map are the owner's high priorities; the atlas stays, but the world in it should come alive. The owner noticed nothing wrong.
 - **Known limit from RP-014:** a wider probe of seeds 200 to 299 passed the same checks except seed 206. There the other seat held 20 cities, and the rival stopped at two: its settler spent rounds 77 to 99 walking to better sites that proved taken, and never tried the one poor hill still open. Judge this with the rival's later strategy work, not by tuning to one seed.
 - **Known limit from RP-041:** a computer rival's scout does not [remember units that blocked it](evidence/rp-041.md#why-a-scout-remembers-rivals), so one unit parked in a pass can keep it walking to and fro. The player's scouts do remember. Give rivals the same memory with their later strategy work.
-- **Saves are format 6.** Older saves are refused. RP-019 takes the next number for improvements, including the ones recorded in the event log.
+- **Saves are format 7.** Older saves are refused.
+- **Tests use frozen rules.** Tune [the shipped rules](../content/rules.json) freely; [the copy](../scenarios/rules/first-cities.json) keeps M1's examples as they were. A task that adds a rule extends the copy only if its tests need it there.
 - **Retired unstarted:** RP-001 to RP-008 on 2026-12-25, when the owner redirected the game toward Vox Populi. Their route fixture is now RP-020. Do not reuse those IDs.
 - **Review boundary:** M1 is reviewed through `898a8b6a3c65b79e55914a251210dd4fbbca8aff`. M2's review starts after it, so it also covers the RP-017 fixes. Review to a fixed end revision, never a moving branch.
 - **Checks:** commands below are targets that each task creates; [Commands](../AGENTS.md#commands) lists the ones that exist. Run them from the workspace root and keep the reproduced outcome or failing input.
@@ -49,17 +50,9 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
 
 **A second look at build 1.** The owner played [the opening after RP-046](evidence/rp-046.md#the-opening). Everything seemed to work as intended, but it was too early to judge repeated decisions or how the map felt. No new tasks came out of this playtest. The [original feedback](evidence/owner-build-1.md) also names the work that needs a generated world first.
 
-### Speed and groundwork
-
-- [ ] **RP-019 — Let content add an improvement.** No dependency. [Effects](adr/0002-content-effects.md#decision).
-  - Farm and mine are a Rust enum today, and only mines can be counted by an effect. Make improvements content entries and count any of them by ID. The log must still name a finished improvement after loading.
-  - A save stores improved hexes, and unfinished projects, as whole tiles with their final yields. Nothing else changes a tile yet, so this is harmless now, but a finishing farm would erase a road or a new feature. Store only the change.
-  - The M1 tests read the shipped rules, so tuning content would break them. Give the lab a `--rules <file>` option and those tests a frozen copy of today's rules.
-  - Check `cargo test -p lab --test improvements`: an improvement added only in JSON is built by a worker, chosen by the rival planner, counted by an effect and restored from a save halfway through. The window draws it with a default symbol. A bad terrain or reference fails on load and names the field.
-
 ### The network
 
-- [ ] **RP-020 — Close a pass.** Depends on RP-019. [Passage](rules/passage.md).
+- [ ] **RP-020 — Close a pass.** No dependency. [Passage](rules/passage.md).
   - Read links and passage rights from a scenario. Find each city's route, pay its connection gold, and report isolation with its count of unhappy citizens. Only a link's controller can grant or withdraw passage. Rights change by scripted order for now; M4 makes them tradeable.
   - Check `cargo test -p lab --test passage` with `scenarios/closed-pass.json`: every column of the [fixture](rules/passage.md#fixture-closed-pass) except iron, repeated previews, a bypass finished before the closure, the tie between equal paths, blocked and repaired links, an expiring grant, a save after step 2 and each kind of malformed link.
 

@@ -50,7 +50,7 @@ fn the_synthetic_world_has_the_size_the_task_names() {
     assert_eq!(cities[..8], [12; 8]);
     assert_eq!(cities[8..], [1; 16]);
 
-    for holdings in [Holdings::late_game(), Holdings::shipped()] {
+    for holdings in [Holdings::late_game(), Holdings::first_cities()] {
         let (_, game) = opened("size", &holdings);
         let seen = game.world().observe();
         assert_eq!((seen.round, seen.cities.len()), (ROUND, 12));

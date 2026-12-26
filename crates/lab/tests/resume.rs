@@ -1,13 +1,14 @@
+#[allow(dead_code)]
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use common::{RULES, RULES_FILE, printed};
 use serde_json::{Value, json};
 use session::{Input, News, Session};
 use sim::{ActorId, CityId, Order, UnitId};
-
-const CONTENT: &str = include_str!("../../../content/rules.json");
-const LAB: &str = env!("CARGO_BIN_EXE_lab");
 
 fn path(name: &str) -> PathBuf {
     Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("resume-{name}.json"))
@@ -24,19 +25,13 @@ fn script(name: &str, data: Value) -> PathBuf {
 }
 
 fn lab(command: &str, file: &Path) -> Command {
-    let mut cmd = Command::new(LAB);
-    cmd.arg(command).arg(file);
-    cmd
+    let mut lab = common::lab();
+    lab.arg(command).arg(file);
+    lab
 }
 
 fn output(cmd: &mut Command) -> Value {
-    let out = cmd.output().unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    serde_json::from_slice(&out.stdout).unwrap()
+    printed(cmd.output().unwrap())
 }
 
 fn failure(out: Output) -> String {
@@ -318,7 +313,7 @@ fn busy_worker_pending_grant_and_research_survive_a_midturn_save() {
 
 #[test]
 fn failed_loads_leave_live_play_and_the_previous_good_file_untouched() {
-    let mut game = Session::new(serde_json::from_value(opening()).unwrap(), CONTENT).unwrap();
+    let mut game = Session::new(serde_json::from_value(opening()).unwrap(), RULES).unwrap();
     let good = path("good");
     game.save(&good).unwrap();
     let bytes = fs::read(&good).unwrap();
@@ -327,9 +322,9 @@ fn failed_loads_leave_live_play_and_the_previous_good_file_untouched() {
     let current = game.world().observe();
     let bad = path("damaged");
     fs::write(&bad, &bytes[..bytes.len() / 2]).unwrap();
-    assert!(game.restore(&bad, CONTENT).is_err());
+    assert!(game.restore(&bad, RULES).is_err());
     for (field, invalid, problem) in [
-        ("format_version", 5, "format"),
+        ("format_version", 6, "format"),
         ("rules_version", 999, "rules"),
         ("content_id", 999, "content"),
         ("checksum", 999, "checksum"),
@@ -337,7 +332,7 @@ fn failed_loads_leave_live_play_and_the_previous_good_file_untouched() {
         let mut data: Value = serde_json::from_slice(&bytes).unwrap();
         data[field] = json!(invalid);
         fs::write(&bad, data.to_string()).unwrap();
-        let err = game.restore(&bad, CONTENT).unwrap_err();
+        let err = game.restore(&bad, RULES).unwrap_err();
         assert!(err.contains(problem), "{err}");
         assert_eq!(game.world().observe(), current);
     }
@@ -355,7 +350,7 @@ fn a_failed_autosave_does_not_turn_a_committed_settlement_into_a_refusal() {
     let mut world = opening();
     world["rivals"] = json!([]);
     world["units"] = json!([]);
-    let mut game = Session::new(serde_json::from_value(world).unwrap(), CONTENT).unwrap();
+    let mut game = Session::new(serde_json::from_value(world).unwrap(), RULES).unwrap();
     let dir = path(&format!("slot-{}", std::process::id()));
     let offline = dir.with_extension("offline");
     fs::create_dir(&dir).unwrap();
@@ -370,8 +365,8 @@ fn a_failed_autosave_does_not_turn_a_committed_settlement_into_a_refusal() {
     };
     assert_eq!(accounts.gold.hundredths(), 2000);
     assert_eq!(game.world().round(), 2);
-    assert_eq!(game.world().observe(), game.replay(CONTENT).unwrap());
-    let old = Session::load(&offline.join("turn"), CONTENT).unwrap();
+    assert_eq!(game.world().observe(), game.replay(RULES).unwrap());
+    let old = Session::load(&offline.join("turn"), RULES).unwrap();
     assert_eq!(old.world().round(), 1);
     assert!(old.world().observe().cities.is_empty());
     fs::remove_file(offline.join("turn")).unwrap();
@@ -416,7 +411,7 @@ fn changed_save(name: &str, source: &Path, change: impl FnOnce(&mut Value)) -> P
 
 #[test]
 fn replay_rejects_a_moved_notice_even_when_the_position_matches() {
-    let game = Session::new(serde_json::from_value(opening()).unwrap(), CONTENT).unwrap();
+    let game = Session::new(serde_json::from_value(opening()).unwrap(), RULES).unwrap();
     let save = path("notice");
     game.save(&save).unwrap();
     let changed = changed_save("moved-notice", &save, |payload| {
@@ -433,7 +428,7 @@ fn training_a_settler_is_not_starvation_and_does_not_hide_real_growth() {
         world["city_center"] = json!({"food":food,"production":18});
         world["rivals"] = json!([]);
         world["units"] = json!([]);
-        let mut game = Session::new(serde_json::from_value(world).unwrap(), CONTENT).unwrap();
+        let mut game = Session::new(serde_json::from_value(world).unwrap(), RULES).unwrap();
         let mut play = |order| game.play(ActorId(7), &order).unwrap();
         play(Order::FoundCity { settler: UnitId(1) });
         for _ in 0..3 {
@@ -486,7 +481,7 @@ fn replay_detects_a_passive_sighting_on_the_move_that_caused_it() {
 
 #[test]
 fn inconsistent_grants_and_unknown_research_are_rejected_before_installing_a_save() {
-    let mut game = Session::new(serde_json::from_value(opening()).unwrap(), CONTENT).unwrap();
+    let mut game = Session::new(serde_json::from_value(opening()).unwrap(), RULES).unwrap();
     let current = game.world().observe();
     let file = script(
         "workshop",
@@ -505,7 +500,7 @@ fn inconsistent_grants_and_unknown_research_are_rejected_before_installing_a_sav
                 .pointer_mut(field)
                 .unwrap() = value;
         });
-        let error = game.restore(&bad, CONTENT).unwrap_err();
+        let error = game.restore(&bad, RULES).unwrap_err();
         assert!(error.contains(problem), "{error}");
         assert_eq!(game.world().observe(), current);
     }
@@ -532,7 +527,7 @@ fn replay_names_where_a_saved_position_departs_from_its_own_orders() {
 
 #[test]
 fn a_temporary_file_left_by_a_crash_does_not_block_saving() {
-    let game = Session::new(serde_json::from_value(opening()).unwrap(), CONTENT).unwrap();
+    let game = Session::new(serde_json::from_value(opening()).unwrap(), RULES).unwrap();
     let save = path("after-crash");
     let mut leftover = save.clone().into_os_string();
     leftover.push(format!(".{}.tmp", std::process::id()));
@@ -541,7 +536,7 @@ fn a_temporary_file_left_by_a_crash_does_not_block_saving() {
     game.save(&save).unwrap();
     assert!(!leftover.exists());
     assert_eq!(
-        Session::load(&save, CONTENT).unwrap().world().observe(),
+        Session::load(&save, RULES).unwrap().world().observe(),
         game.world().observe()
     );
 }
@@ -549,7 +544,7 @@ fn a_temporary_file_left_by_a_crash_does_not_block_saving() {
 #[test]
 fn wrong_actor_refusals_keep_their_order_number_and_replay_without_advancing() {
     let definition: sim::WorldDefinition = serde_json::from_value(opening()).unwrap();
-    let mut game = Session::new(definition.clone(), CONTENT).unwrap();
+    let mut game = Session::new(definition.clone(), RULES).unwrap();
     assert!(matches!(
         game.play(ActorId(3), &Order::EndTurn),
         Err(sim::Refusal::NotYourTurn)
@@ -558,7 +553,7 @@ fn wrong_actor_refusals_keep_their_order_number_and_replay_without_advancing() {
         .unwrap();
     let save = path("wrong-actor");
     game.save(&save).unwrap();
-    let loaded = Session::load(&save, CONTENT).unwrap();
+    let loaded = Session::load(&save, RULES).unwrap();
     let error = loaded
         .check_script(
             &definition,
@@ -570,7 +565,7 @@ fn wrong_actor_refusals_keep_their_order_number_and_replay_without_advancing() {
         error.contains("order 2") && error.contains("found_city"),
         "{error}"
     );
-    assert_eq!(loaded.replay(CONTENT).unwrap(), game.world().observe());
+    assert_eq!(loaded.replay(RULES).unwrap(), game.world().observe());
     let malformed = script("broken-script", json!({"world":opening()}));
     for command in ["resume", "replay"] {
         let error = failure(lab(command, &save).arg(&malformed).output().unwrap());
@@ -583,7 +578,7 @@ fn wrong_actor_refusals_keep_their_order_number_and_replay_without_advancing() {
 
 #[test]
 fn starting_grants_use_the_designated_settler_even_with_a_lower_numbered_unit() {
-    let mut content: Value = serde_json::from_str(CONTENT).unwrap();
+    let mut content: Value = serde_json::from_str(RULES).unwrap();
     content["entries"]["guild_charter"]["effects"] =
         json!([{"kind":{"grant":"worker"},"amount":{"flat":1}}]);
     let mut world = opening();
@@ -615,7 +610,9 @@ fn interrupted_replacement_keeps_the_autosave_at_the_human_boundary() {
             "-c",
             "trap '' XFSZ; ulimit -f 1; exec \"$@\"",
             "limit",
-            LAB,
+            env!("CARGO_BIN_EXE_lab"),
+            "--rules",
+            RULES_FILE,
             "run",
         ])
         .arg(expand())

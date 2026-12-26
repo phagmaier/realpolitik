@@ -62,7 +62,7 @@ pub(crate) enum Action {
     Press(Hex),
     Step(i32, i32),
     MoveTo(Hex),
-    Improve,
+    Improve(Option<Improvement>),
     Found,
     Skip,
     Explore,
@@ -162,12 +162,17 @@ fn home(view: &View) -> Hex {
 }
 
 impl App {
-    pub fn open(ctx: &Context, saves: Saves, settings: Settings) -> Result<(Self, Desk), String> {
+    pub fn open(
+        ctx: &Context,
+        rules: String,
+        saves: Saves,
+        settings: Settings,
+    ) -> Result<(Self, Desk), String> {
         theme::install(ctx);
         ctx.add_plugin(OnePressPerFrame::default());
         let waker = ctx.clone();
         let wake = Box::new(move || waker.request_repaint());
-        let (desk, link, view) = Desk::open(saves.folder(), wake)?;
+        let (desk, link, view) = Desk::open(rules, saves.folder(), wake)?;
         let start = home(&view);
         let mut app = Self {
             view,
@@ -668,29 +673,34 @@ impl App {
         }
     }
 
-    fn improve(&mut self) {
+    fn improve(&mut self, chosen: Option<Improvement>) {
         let Selection::Unit(worker) = self.selection else {
             return;
         };
         let seen = &self.view.observation;
-        let mut plans = Improvement::ALL.map(|improvement| {
-            seen.preview_improvement(&self.view.book, worker, improvement)
-                .map(|_| improvement)
-        });
+        let offered = self.view.book.improvements();
+        let mut plans: Vec<_> = offered
+            .filter(|&improvement| chosen.is_none_or(|chosen| chosen == improvement))
+            .map(|improvement| {
+                seen.preview_improvement(&self.view.book, worker, improvement)
+                    .map(|_| improvement)
+            })
+            .collect();
         plans.sort_by_key(|plan| match plan {
             Ok(_) => 0,
             Err(Refusal::WrongTerrain(_)) => 2,
             Err(_) => 1,
         });
-        match &plans[0] {
-            &Ok(improvement) => {
+        match plans.first() {
+            Some(&Ok(improvement)) => {
                 self.send(Command::Play(Order::Improve {
                     worker,
                     improvement,
                 }));
                 self.finish_with(worker);
             }
-            Err(refusal) => self.say(wording::refusal(refusal)),
+            Some(Err(refusal)) => self.say(wording::refusal(refusal)),
+            None => self.say("There is no improvement to build."),
         }
     }
 
@@ -825,7 +835,7 @@ impl App {
             Action::Press(hex) => self.press(hex),
             Action::Step(columns, rows) => self.step(columns, rows),
             Action::MoveTo(hex) => self.move_to(hex),
-            Action::Improve => self.improve(),
+            Action::Improve(chosen) => self.improve(chosen),
             Action::Found => {
                 if let Selection::Unit(settler) = self.selection {
                     self.send(Command::Play(Order::FoundCity { settler }));
@@ -982,7 +992,7 @@ impl App {
             Key::C => Some(Action::Center),
             Key::M => Some(Action::MoveTo(self.cursor)),
             Key::F => Some(Action::Found),
-            Key::I => Some(Action::Improve),
+            Key::I => Some(Action::Improve(None)),
             Key::S => Some(Action::Skip),
             Key::Z => Some(Action::Sleep),
             Key::E => Some(Action::Explore),
@@ -1119,7 +1129,7 @@ impl eframe::App for App {
             Screen::Research => screens::research::tree(self, ui, &mut actions),
             Screen::Saves => screens::saves::show(self, ui, &mut actions),
             Screen::Settings => screens::settings::show(self, ui, &mut actions),
-            Screen::Guide => screens::guide::show(ui),
+            Screen::Guide => screens::guide::show(&self.view.book, ui),
         });
         self.notice_drawn = true;
         if !actions.is_empty() {

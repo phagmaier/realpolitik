@@ -212,10 +212,8 @@ impl Journal {
             for &Unit { id, kind, at, .. } in &accounts.spawned {
                 self.push(round, at, News::Ready { unit: id, kind });
             }
-            for tile in &accounts.improved {
-                if let Some(kind) = tile.improvement {
-                    self.push(round, tile.at, News::Improved(kind));
-                }
+            for change in &accounts.improved {
+                self.push(round, change.at, News::Improved(change.improvement));
             }
         }
         for delivery in world.pending() {

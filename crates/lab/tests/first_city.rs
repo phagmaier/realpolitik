@@ -1,10 +1,10 @@
+#[allow(dead_code)]
 mod common;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
-use common::{assert_rejected, parse_results, refusal, results, run_lab, run_text};
+use common::{assert_rejected, parse_results, printed, refusal, results, run_lab, run_text};
 use serde_json::{Value, json};
 
 const RIVER: (u16, u16) = (2, 1);
@@ -132,7 +132,7 @@ fn seven_settlements_match_the_table() {
 #[test]
 fn explain_shows_the_final_city_ledger_or_refuses_an_unknown_city() {
     let explain = |id: &str| {
-        Command::new(env!("CARGO_BIN_EXE_lab"))
+        common::lab()
             .arg("explain")
             .arg(fixture_path())
             .args(["--city", id])
@@ -288,13 +288,7 @@ fn every_figure_shown_before_a_citizen_moves_comes_true() {
 #[test]
 fn a_released_citizen_stays_released_after_a_save_and_a_replay() {
     let file = |name: &str| Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let lab = |args: &[&Path]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_lab")).args(args).output();
-        let output = output.unwrap();
-        let problem = String::from_utf8_lossy(&output.stderr);
-        assert!(output.status.success(), "{problem}");
-        serde_json::from_slice::<Value>(&output.stdout).unwrap()
-    };
+    let lab = |args: &[&Path]| printed(common::lab().args(args).output().unwrap());
     let scenario = file("released.json");
     let steps = vec![
         found(),

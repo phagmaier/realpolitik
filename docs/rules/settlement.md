@@ -17,7 +17,7 @@ Anything completed in steps 4 and 5 changes yields from the *next* settlement. I
 
 ## Yield ledger
 
-Count the center and worked tiles once. Only a mine with a citizen on it counts toward a bonus per worked mine. Add flat bonuses to that base, then apply the sum of the percentages once. Keep hundredths through consumption, growth, queue changes, overflow and the treasury. See the [worked production example](../adr/0002-content-effects.md#worked-example).
+Count the center and worked tiles once. A bonus per worked improvement, such as production for each mine, counts only those with a citizen on them. Add flat bonuses to that base, then apply the sum of the percentages once. Keep hundredths through consumption, growth, queue changes, overflow and the treasury. See the [worked production example](../adr/0002-content-effects.md#worked-example).
 
 A building changes its own city. Technologies, policies and a golden age affect every city of the empire. An effect with several conditions needs all of them in the same snapshot. A golden age starting in round 1 lasts through round 10; the world step before round 11 ends it. A one-time grant belongs to the empire: a workshop grants one free worker on completion, not again when another workshop is built or the first is replaced. A preview can predict the worker but cannot claim it.
 

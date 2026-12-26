@@ -5,7 +5,7 @@ use sim::{
     Yields,
 };
 
-const CONTENT: &str = include_str!("../../../content/rules.json");
+const CONTENT: &str = include_str!("../../../scenarios/rules/first-cities.json");
 const CITY: CityId = CityId(1);
 const SOURCES: [&str; 5] = [
     "worked_tiles",
@@ -24,7 +24,7 @@ fn example(content: &Content, order: &[&str]) -> (Effects, Ledger) {
                 production: 5,
                 ..Yields::default()
             };
-            tiles.extend([(mine, Some(Improvement::Mine)); 2]);
+            tiles.extend([(mine, Some(Improvement::named("mine"))); 2]);
         } else {
             let location = (id == "workshop").then_some(CITY);
             effects.acquire(content, id, location, 1).unwrap();
@@ -54,7 +54,7 @@ fn losing_the_workshop_removes_only_its_flat_contribution() {
             production: 5,
             ..Yields::default()
         },
-        Some(Improvement::Mine),
+        Some(Improvement::named("mine")),
     ); 2];
     let other = effects.ledger(&content, CityId(2), 1, tiles);
     effects.lose("workshop", Some(CITY));
@@ -190,8 +190,7 @@ fn restored_sources_and_grants_must_agree_with_content() {
 
 #[test]
 fn large_stacks_keep_exact_hundredths_in_the_ledger_and_json() {
-    let boost =
-        json!({"kind":{"yield":"production"}, "amount":{"percent":65535}, "per":"worked_mine"});
+    let boost = json!({"kind":{"yield":"production"}, "amount":{"percent":65535}, "per":{"worked_improvement":"mine"}});
     let mut data = with_extra_policy(boost.clone());
     let effects = data["entries"]["quarry_rights"]["effects"]
         .as_array_mut()
@@ -205,7 +204,7 @@ fn large_stacks_keep_exact_hundredths_in_the_ledger_and_json() {
         production: u32::MAX,
         ..Yields::default()
     };
-    let tiles = [(base, Some(Improvement::Mine)); 36]
+    let tiles = [(base, Some(Improvement::named("mine"))); 36]
         .into_iter()
         .chain([(base, None)]);
     let total = held.ledger(&content, CITY, 1, tiles).total.production;

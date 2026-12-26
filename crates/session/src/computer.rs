@@ -118,7 +118,7 @@ mod tests {
             (endless, ORDER_LIMIT + 1, "no end"),
         ] {
             let definition = serde_json::from_value(definition.clone()).unwrap();
-            let rules = include_str!("../../../content/rules.json");
+            let rules = include_str!("../../../scenarios/rules/first-cities.json");
             let mut game = Session::new(definition, rules).unwrap();
             game.start_trace();
             game.play(ActorId(1), &Order::EndTurn).unwrap();

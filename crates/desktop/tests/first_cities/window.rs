@@ -146,12 +146,16 @@ impl Stage {
         self.data.join("realpolitik/saves")
     }
 
-    pub fn launch(&mut self) {
-        self.launch_with(|_| {});
+    pub fn launch(&mut self, rules: &str) {
+        self.launch_with(rules, |_| {});
     }
 
-    pub fn launch_with(&mut self, prepare: impl FnOnce(&mut Command)) {
+    pub fn launch_with(&mut self, rules: &str, prepare: impl FnOnce(&mut Command)) {
+        fs::create_dir_all(&self.data).unwrap();
+        let file = self.data.join("rules.json");
+        fs::write(&file, rules).unwrap();
         let mut game = self.command(env!("CARGO_BIN_EXE_desktop"));
+        game.arg("--rules").arg(file);
         prepare(&mut game);
         self.game = Some(game.spawn().unwrap());
     }

@@ -4,12 +4,12 @@ use serde_json::Value;
 use serde_json::value::RawValue;
 use session::Session;
 
-use crate::table::fresh_folder;
+use crate::table::{RULES, fresh_folder};
 
-const RULES: &str = include_str!("../../../../content/rules.json");
+const SHIPPED_RULES: &str = include_str!("../../../../content/rules.json");
 
 pub fn longest_names() -> impl Iterator<Item = String> {
-    let rules: Value = serde_json::from_str(RULES).unwrap();
+    let rules: Value = serde_json::from_str(SHIPPED_RULES).unwrap();
     let entries = rules["entries"].as_object().unwrap().values();
     let lists = entries.filter_map(|entry| entry["source"]["civilization"]["cities"].as_array());
     let mut names: Vec<_> = lists

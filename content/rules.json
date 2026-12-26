@@ -50,7 +50,7 @@
       "source": { "technology": { "era": "ancient", "cost": 36, "prerequisites": ["stone_cutting"] } },
       "effects": [
         { "kind": { "unlock": "bellows" }, "amount": { "flat": 1 } },
-        { "kind": { "yield": "production" }, "amount": { "flat": 1 }, "per": "worked_mine" }
+        { "kind": { "yield": "production" }, "amount": { "flat": 1 }, "per": { "worked_improvement": "mine" } }
       ]
     },
     "weights": {

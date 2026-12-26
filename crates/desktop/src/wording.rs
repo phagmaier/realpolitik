@@ -4,8 +4,21 @@ use sim::{
 
 use crate::app::Walk;
 
+pub(crate) fn name(id: &str) -> String {
+    id.replace('_', " ")
+}
+
 pub(crate) fn title(id: &str) -> String {
-    capitalized(&id.replace('_', " "))
+    capitalized(&name(id))
+}
+
+pub(crate) fn one(id: &str) -> String {
+    let article = if id.starts_with(['a', 'e', 'i', 'o', 'u']) {
+        "an"
+    } else {
+        "a"
+    };
+    format!("{article} {}", name(id))
 }
 
 pub(crate) fn unlocks(book: &sim::Rulebook, id: &str) -> String {
@@ -130,8 +143,10 @@ pub(crate) fn effect(effect: &Effect, converts: bool) -> String {
         (Kind::Unlock(id), _) => format!("Allows {}", title(id)),
     };
     let per = match effect.per {
-        Some(Count::WorkedMine) => " for each worked mine",
-        None => "",
+        Some(Count::WorkedImprovement(counted)) => {
+            format!(" for each worked {}", name(counted.id()))
+        }
+        None => String::new(),
     };
     let conditions: String = effect
         .conditions
@@ -152,7 +167,6 @@ pub(crate) fn refusal(refusal: &Refusal) -> String {
         Refusal::NeverFinishes(id) => format!("{} never finishes, so queue it last", title(id)),
         Refusal::TooSmall => "needs four citizens".into(),
         Refusal::InsufficientGold => "not enough gold".into(),
-        Refusal::UnavailableImprovement => "not available".into(),
         other => other.to_string(),
     };
     format!("{}.", capitalized(&text))

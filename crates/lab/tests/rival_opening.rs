@@ -1,8 +1,11 @@
+#[allow(dead_code)]
+mod common;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
+use common::{RULES, printed};
 use rivals::{Choice, Decision, Goal, Memory, Turn};
 use serde_json::{Value, json};
 use session::Session;
@@ -11,7 +14,6 @@ use sim::{
     TileDefinition, UnitDefinition, UnitId, UnitKind, World, WorldDefinition, Yields,
 };
 
-const CONTENT: &str = include_str!("../../../content/rules.json");
 const HUMAN: ActorId = ActorId(1);
 const RIVAL: ActorId = ActorId(2);
 const SIZE: MapSize = MapSize {
@@ -257,7 +259,7 @@ struct Campaign {
 
 impl Campaign {
     fn new(definition: WorldDefinition) -> Self {
-        let mut game = Session::new(definition.clone(), CONTENT).unwrap();
+        let mut game = Session::new(definition.clone(), RULES).unwrap();
         game.start_trace();
         Self {
             game,
@@ -428,7 +430,7 @@ fn a_poor_start_is_settled_at_once_instead_of_walking_to_equally_poor_land() {
         gold: 1,
         ..Yields::default()
     };
-    let decisions = rival_decisions(definition, CONTENT, 1);
+    let decisions = rival_decisions(definition, RULES, 1);
     assert!(
         decisions
             .iter()
@@ -499,8 +501,8 @@ fn a_concealed_army_economy_and_landscape_never_change_a_hundred_rounds_of_decis
         let quiet = walled(seed);
         let mut busy = quiet.clone();
         conceal_a_different_war_effort(&mut busy, 11);
-        let mut idle = Session::new(quiet, CONTENT).unwrap();
-        let mut active = Session::new(busy, CONTENT).unwrap();
+        let mut idle = Session::new(quiet, RULES).unwrap();
+        let mut active = Session::new(busy, RULES).unwrap();
         idle.start_trace();
         active.start_trace();
         let mut memory = Memory::default();
@@ -521,7 +523,7 @@ fn a_concealed_army_economy_and_landscape_never_change_a_hundred_rounds_of_decis
 }
 
 fn rival_seat(definition: WorldDefinition) -> World {
-    let content = sim::Content::load(CONTENT).unwrap();
+    let content = sim::Content::load(RULES).unwrap();
     let mut world = World::new(&definition, content).unwrap();
     world.begin_turn(1, 1);
     world
@@ -588,7 +590,7 @@ fn units_in_the_fog_change_nothing_until_the_move_that_reveals_them() {
 fn a_resumed_rival_remembers_its_plans_and_repeats_the_same_campaign() {
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("rival-resume.json");
     let mut memory = Memory::default();
-    let mut game = Session::new(frontier(5), CONTENT).unwrap();
+    let mut game = Session::new(frontier(5), RULES).unwrap();
     for checkpoint in [20, 30, 40, 50] {
         while game.world().round() < checkpoint {
             let events = play_human(&mut game, &mut memory);
@@ -600,8 +602,8 @@ fn a_resumed_rival_remembers_its_plans_and_repeats_the_same_campaign() {
             assert_eq!(accounts.round, game.world().round());
         }
         game.save(&path).unwrap();
-        let mut resumed = Session::load(&path, CONTENT).unwrap();
-        assert_eq!(resumed.replay(CONTENT).unwrap(), game.world().observe());
+        let mut resumed = Session::load(&path, RULES).unwrap();
+        assert_eq!(resumed.replay(RULES).unwrap(), game.world().observe());
         let mut recalled = memory.clone();
         resumed.start_trace();
         game.start_trace();
@@ -613,13 +615,13 @@ fn a_resumed_rival_remembers_its_plans_and_repeats_the_same_campaign() {
         assert_eq!(position(&game), position(&resumed));
     }
 
-    let fresh = Session::new(frontier(5), CONTENT).unwrap();
+    let fresh = Session::new(frontier(5), RULES).unwrap();
     fresh.save(&path).unwrap();
     let mut data: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     data["payload"]["memories"] = json!({});
     data["checksum"] = json!(sim::fingerprint(&data["payload"]));
     std::fs::write(&path, data.to_string()).unwrap();
-    let error = game.restore(&path, CONTENT).unwrap_err();
+    let error = game.restore(&path, RULES).unwrap_err();
     assert!(error.contains("memories"), "{error}");
 }
 
@@ -660,14 +662,14 @@ fn research_and_production_follow_the_land_and_the_content_rather_than_names() {
     let fertile = world(fertile, Vec::new());
     let rugged = world(rugged, Vec::new());
     for (definition, first_step) in [(&fertile, "furrows"), (&rugged, "stone_cutting")] {
-        let decisions = rival_decisions(definition.clone(), CONTENT, 4);
+        let decisions = rival_decisions(definition.clone(), RULES, 4);
         let Order::SetResearch { queue } = &first(&decisions, Goal::Research).order else {
             panic!("no research order")
         };
         assert_eq!(queue[0], first_step);
     }
-    let usual = rival_decisions(fertile.clone(), CONTENT, 4);
-    let mut content: Value = serde_json::from_str(CONTENT).unwrap();
+    let usual = rival_decisions(fertile.clone(), RULES, 4);
+    let mut content: Value = serde_json::from_str(RULES).unwrap();
     content["entries"]["observatory"] = json!({
         "source":{"building":{"cost":12}},
         "effects":[{"kind":{"yield":"science"},"amount":{"flat":9}}]
@@ -682,16 +684,7 @@ fn research_and_production_follow_the_land_and_the_content_rather_than_names() {
 }
 
 fn lab(arguments: &[&Path]) -> Value {
-    let output = Command::new(env!("CARGO_BIN_EXE_lab"))
-        .args(arguments)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&output.stdout).unwrap()
+    printed(common::lab().args(arguments).output().unwrap())
 }
 
 fn scenario() -> PathBuf {

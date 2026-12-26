@@ -16,8 +16,8 @@ use crate::hex::Hex;
 use crate::naming::Naming;
 use crate::research::{Discoveries, Research};
 use crate::{
-    ActorId, Content, Effects, Improvement, Ledger, ProductKind, Project, Quantity, ResearchReport,
-    Rulebook, TileDefinition, Unit, UnitDefinition,
+    ActorId, Content, Effects, Improved, Improvement, Ledger, ProductKind, Project, Quantity,
+    ResearchReport, Rulebook, Unit, UnitDefinition,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,7 +117,7 @@ pub struct Settlement {
     pub workers: u32,
     pub research: ResearchReport,
     pub spawned: Vec<Unit>,
-    pub improved: Vec<TileDefinition>,
+    pub improved: Vec<Improved>,
     pub cities: Vec<CityReport>,
 }
 
@@ -155,7 +155,7 @@ pub enum Refusal {
     InvalidResearch(String),
     NotWorker(UnitId),
     AlreadyImproved(Hex),
-    UnavailableImprovement,
+    NoSuchImprovement(Improvement),
     WrongTerrain(Hex),
     YieldLimit(Hex),
 }
@@ -212,7 +212,9 @@ impl fmt::Display for Refusal {
             Refusal::InvalidResearch(problem) => formatter.write_str(problem),
             Refusal::NotWorker(UnitId(id)) => write!(formatter, "unit {id} is not a worker"),
             Refusal::AlreadyImproved(at) => write!(formatter, "{at} is already improved"),
-            Refusal::UnavailableImprovement => write!(formatter, "that improvement is unavailable"),
+            Refusal::NoSuchImprovement(improvement) => {
+                write!(formatter, "there is no improvement {:?}", improvement.id())
+            }
             Refusal::WrongTerrain(at) => write!(formatter, "unsuitable terrain at {at}"),
             Refusal::YieldLimit(at) => write!(formatter, "improvement exceeds yield limit at {at}"),
         }
@@ -236,7 +238,7 @@ pub struct Position<'a> {
     round: u32,
     seat: usize,
     actors: Cow<'a, [Actor]>,
-    improvements: Vec<TileDefinition>,
+    improvements: Vec<Improved>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -321,10 +323,9 @@ impl World {
             actors: Cow::Borrowed(&self.actors),
             improvements: self
                 .rules
-                .tiles
-                .values()
-                .filter(|t| t.improvement.is_some())
-                .copied()
+                .improved
+                .iter()
+                .map(|(&at, &improvement)| Improved { at, improvement })
                 .collect(),
         }
     }
@@ -347,12 +348,15 @@ impl World {
         {
             return Err("invalid saved round or seats".into());
         }
-        for tile in position.improvements {
-            if !rules.size.contains(tile.at) || tile.improvement.is_none() {
-                return Err(format!("invalid saved improvement at {}", tile.at));
+        for change in position.improvements {
+            let invalid =
+                |problem| format!("invalid saved improvement at {}: {problem}", change.at);
+            if !rules.size.contains(change.at) {
+                return Err(invalid(Refusal::OffTheMap(change.at)));
             }
-            rules.update_tile(tile);
+            rules.improve(change).map_err(invalid)?;
         }
+        let mut stacks = BTreeMap::<Hex, Vec<(ActorId, UnitKind)>>::new();
         let mut owned = BTreeSet::new();
         let mut names = BTreeSet::new();
         for actor in &mut actors {
@@ -363,8 +367,36 @@ impl World {
                 .research
                 .validate(&rules.book.content, &empire.effects)?;
             empire.civilians.validate(map)?;
+            for unit in &map.units {
+                let stack = stacks.entry(unit.at).or_default();
+                if stack
+                    .iter()
+                    .any(|&(owner, kind)| owner != map.actor || kind.same_slot(unit.kind))
+                {
+                    return Err(format!(
+                        "invalid saved unit {}: {} is occupied",
+                        unit.id.0, unit.at
+                    ));
+                }
+                stack.push((map.actor, unit.kind));
+            }
+            for project in empire.civilians.projects.values() {
+                let tile = rules.tile(project.at);
+                rules
+                    .book
+                    .improved(tile, project.improvement)
+                    .map_err(|e| {
+                        format!("invalid saved project for worker {}: {e}", project.worker.0)
+                    })?;
+            }
             if map.size != rules.size {
                 return Err("saved map size disagrees with the initial world".into());
+            }
+            for seen in map.tiles.values() {
+                rules
+                    .book
+                    .check_improvement(&seen.tile)
+                    .map_err(|e| format!("invalid saved memory of {}: {e}", seen.tile.at))?;
             }
             for (index, city) in empire.cities.iter().enumerate() {
                 if city.id.0 as usize != index + 1 || !city.territory.contains(&city.at) {
@@ -651,8 +683,10 @@ impl World {
             actor
                 .empire
                 .settle(&self.rules, &actor.exploration.view, round, &discoveries);
-        for &tile in &settlement.improved {
-            self.rules.update_tile(tile);
+        for &change in &settlement.improved {
+            self.rules
+                .improve(change)
+                .expect("checked when the work began");
         }
         actor
             .exploration

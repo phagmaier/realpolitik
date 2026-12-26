@@ -14,6 +14,7 @@ use sim::{Hex, Order, UnitId};
 
 use crate::window::Gesture;
 
+pub const RULES: &str = include_str!("../../../../scenarios/rules/first-cities.json");
 const LONGEST_TAB_WALK: usize = 60;
 const USUAL_STEP: f32 = 0.25;
 
@@ -51,6 +52,14 @@ impl Table {
     }
 
     pub fn open_at_pace(folder: PathBuf, size: Vec2, seconds_per_frame: f32) -> Self {
+        Self::open_with(RULES, folder, size, seconds_per_frame)
+    }
+
+    pub fn open_under(rules: &str, folder: PathBuf, size: Vec2) -> Self {
+        Self::open_with(rules, folder, size, USUAL_STEP)
+    }
+
+    fn open_with(rules: &str, folder: PathBuf, size: Vec2, seconds_per_frame: f32) -> Self {
         let desk = Rc::new(RefCell::new(None));
         let seat = desk.clone();
         let saves = Saves::in_folder(&folder);
@@ -60,7 +69,8 @@ impl Table {
             .with_max_steps(60)
             .with_step_dt(seconds_per_frame)
             .build_eframe(|creation| {
-                let (app, desk) = App::open(&creation.egui_ctx, saves, settings).unwrap();
+                let rules = rules.to_owned();
+                let (app, desk) = App::open(&creation.egui_ctx, rules, saves, settings).unwrap();
                 seat.replace(Some(desk));
                 app
             });

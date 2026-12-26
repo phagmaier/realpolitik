@@ -102,8 +102,10 @@ impl<'a> Outlook<'a> {
 
     pub(crate) fn worker_gain(&self, effects: &Effects) -> Points {
         let workers = self.living(UnitKind::Worker) + self.expected(UnitKind::Worker);
+        let mut hexes = BTreeSet::new();
         self.jobs(effects)
             .iter()
+            .filter(|job| hexes.insert(job.at))
             .skip(workers * JOBS_PER_WORKER)
             .take(JOBS_PER_WORKER)
             .map(|job| job.gain)
@@ -135,7 +137,7 @@ impl<'a> Outlook<'a> {
             .observation
             .projects
             .iter()
-            .map(|project| project.tile.at)
+            .map(|project| project.at)
             .collect();
         let mut jobs = Vec::new();
         for city in &self.observation.cities {
@@ -146,7 +148,7 @@ impl<'a> Outlook<'a> {
                 if busy.contains(&tile.at) {
                     continue;
                 }
-                for improvement in Improvement::ALL {
+                for improvement in self.book.improvements() {
                     let Ok((improved, rounds)) = self.book.improve(tile, improvement, effects)
                     else {
                         continue;

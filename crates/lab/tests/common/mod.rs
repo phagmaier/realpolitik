@@ -4,14 +4,27 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 
-pub fn run_lab(scenario: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_lab"))
-        .arg("run")
-        .arg(scenario)
+pub const RULES: &str = include_str!("../../../../scenarios/rules/first-cities.json");
+pub const RULES_FILE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../scenarios/rules/first-cities.json"
+);
+
+pub fn lab() -> Command {
+    lab_with(Path::new(RULES_FILE))
+}
+
+pub fn lab_with(rules: &Path) -> Command {
+    let mut lab = Command::new(env!("CARGO_BIN_EXE_lab"));
+    lab.arg("--rules")
+        .arg(rules)
         .env_remove("DISPLAY")
-        .env_remove("WAYLAND_DISPLAY")
-        .output()
-        .unwrap()
+        .env_remove("WAYLAND_DISPLAY");
+    lab
+}
+
+pub fn run_lab(scenario: &Path) -> Output {
+    lab().arg("run").arg(scenario).output().unwrap()
 }
 
 pub fn run_text(name: &str, text: &str) -> Output {
@@ -20,13 +33,17 @@ pub fn run_text(name: &str, text: &str) -> Output {
     run_lab(&path)
 }
 
-pub fn parse_results(output: Output) -> Vec<Value> {
+pub fn printed(output: Output) -> Value {
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
     serde_json::from_slice(&output.stdout).unwrap()
+}
+
+pub fn parse_results(output: Output) -> Vec<Value> {
+    serde_json::from_value(printed(output)).unwrap()
 }
 
 pub fn results(name: &str, scenario: &Value) -> Vec<Value> {

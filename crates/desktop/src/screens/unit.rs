@@ -1,6 +1,6 @@
 use eframe::egui::Ui;
 use session::Standing;
-use sim::{Improvement, Refusal, Unit, UnitKind};
+use sim::{Refusal, Unit, UnitKind};
 
 use super::{overview, parts};
 use crate::app::{Action, App};
@@ -16,9 +16,9 @@ pub(super) fn show(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
     });
     let projects = &app.view.observation.projects;
     if let Some(project) = projects.iter().find(|project| project.worker == unit.id) {
-        let work = project.tile.improvement.map_or("project", Improvement::id);
+        let work = wording::one(project.improvement.id());
         let left = wording::turns(project.remaining);
-        ui.label(format!("Building a {work}: {left} left"));
+        ui.label(format!("Building {work}: {left} left"));
     } else {
         ui.label(format!(
             "{} of {} moves left",
@@ -115,14 +115,16 @@ fn improve(app: &App, ui: &mut Ui, unit: &Unit, actions: &mut Vec<Action>) {
         return;
     }
     let observation = &app.view.observation;
-    for improvement in Improvement::ALL {
+    let mut key = "I";
+    for improvement in app.view.book.improvements() {
         match observation.preview_improvement(&app.view.book, unit.id, improvement) {
             Ok(project) => {
                 let time = wording::turns(project.remaining);
-                let label = format!("Build a {} in {time}", improvement.id());
-                if parts::command(ui, app.accepts_orders(), &label, "I").clicked() {
-                    actions.push(Action::Improve);
+                let label = format!("Build {} in {time}", wording::one(improvement.id()));
+                if parts::command(ui, app.accepts_orders(), &label, key).clicked() {
+                    actions.push(Action::Improve(Some(improvement)));
                 }
+                key = "";
                 for effect in app.view.book.effects(improvement.id()) {
                     ui.label(theme::quiet(wording::effect(effect, false)));
                 }

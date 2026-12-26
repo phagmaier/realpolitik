@@ -4,12 +4,12 @@ mod common;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use common::{assert_rejected, run_text};
+use common::{RULES, assert_rejected, run_text};
 use serde_json::{Value, json};
 use session::Session;
 use sim::{ActorId, Content, Hex, Order, Position, UnitId, World, WorldDefinition};
 
-const CONTENT: &str = include_str!("../../../content/rules.json");
+const SHIPPED_RULES: &str = include_str!("../../../content/rules.json");
 const HUMAN: ActorId = ActorId(1);
 const RIVAL: ActorId = ActorId(2);
 const APART: u16 = 4;
@@ -40,7 +40,7 @@ fn definition(world: Value) -> WorldDefinition {
 }
 
 fn listed(civilization: &str) -> Vec<String> {
-    let rules: Value = serde_json::from_str(CONTENT).unwrap();
+    let rules: Value = serde_json::from_str(RULES).unwrap();
     let list = &rules["entries"][civilization]["source"]["civilization"]["cities"];
     serde_json::from_value(list.clone()).unwrap()
 }
@@ -59,7 +59,7 @@ fn own_names(game: &Session) -> Vec<String> {
 }
 
 fn everyone_founds(world: Value, settlers: &[u32]) -> (Session, Vec<Vec<String>>) {
-    let mut game = Session::new(definition(world), CONTENT).unwrap();
+    let mut game = Session::new(definition(world), RULES).unwrap();
     let mut names = Vec::new();
     for &count in settlers {
         found(&mut game, 1..=count);
@@ -76,7 +76,7 @@ fn distinct(names: &[Vec<String>]) -> usize {
 
 #[test]
 fn every_list_is_long_enough_and_says_where_it_comes_from() {
-    let rules: Value = serde_json::from_str(CONTENT).unwrap();
+    let rules: Value = serde_json::from_str(SHIPPED_RULES).unwrap();
     let entries = rules["entries"].as_object().unwrap().values();
     let civilizations: Vec<_> = entries
         .filter_map(|entry| entry["source"].get("civilization"))
@@ -105,20 +105,20 @@ fn names_never_repeat_even_when_both_lists_run_out_twice() {
 
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("names-long.json");
     game.save(&path).unwrap();
-    let resumed = Session::load(&path, CONTENT).unwrap();
+    let resumed = Session::load(&path, RULES).unwrap();
     assert_eq!(own_names(&resumed), names[0]);
     assert_eq!(resumed.world().observe(), game.world().observe());
-    assert_eq!(resumed.replay(CONTENT).unwrap(), game.world().observe());
+    assert_eq!(resumed.replay(RULES).unwrap(), game.world().observe());
 }
 
 #[test]
 fn a_city_founded_after_loading_gets_the_name_it_would_have_had() {
     let settlers = [6, 1];
-    let mut game = Session::new(definition(row(3, &settlers)), CONTENT).unwrap();
+    let mut game = Session::new(definition(row(3, &settlers)), RULES).unwrap();
     found(&mut game, 1..=3);
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("names-midway.json");
     game.save(&path).unwrap();
-    let mut resumed = Session::load(&path, CONTENT).unwrap();
+    let mut resumed = Session::load(&path, RULES).unwrap();
     for game in [&mut game, &mut resumed] {
         found(game, 4..=6);
     }
@@ -130,7 +130,7 @@ fn a_city_founded_after_loading_gets_the_name_it_would_have_had() {
 #[test]
 fn a_save_with_two_cities_of_one_name_is_refused() {
     let settlers = [2, 1];
-    let mut game = Session::new(definition(row(3, &settlers)), CONTENT).unwrap();
+    let mut game = Session::new(definition(row(3, &settlers)), RULES).unwrap();
     found(&mut game, 1..=2);
     let names = own_names(&game);
     game.play(HUMAN, &Order::EndTurn).unwrap();
@@ -139,7 +139,7 @@ fn a_save_with_two_cities_of_one_name_is_refused() {
     let saved = serde_json::to_string(&game.world().position()).unwrap();
     let restored = |text: &str| {
         let position: Position = serde_json::from_str(text).unwrap();
-        let rules = Content::load(CONTENT).unwrap();
+        let rules = Content::load(RULES).unwrap();
         World::restore(&definition(row(3, &settlers)), rules, position)
     };
     assert!(restored(&saved).is_ok());
@@ -168,7 +168,7 @@ fn over_many_seeds_every_name_is_as_likely_early_as_late() {
     let count = list.len() as u32;
     let mut counts = BTreeMap::new();
     for seed in 0..PER_CELL * later as u64 {
-        let rules = Content::load(CONTENT).unwrap();
+        let rules = Content::load(RULES).unwrap();
         let mut world = World::new(&definition(row(seed, &[count])), rules).unwrap();
         for settler in (1..=count).map(UnitId) {
             world.apply(&Order::FoundCity { settler }).unwrap();
@@ -201,7 +201,7 @@ fn a_later_city_looks_the_same_however_many_more_there_are() {
         world["units"][0] = json!({
             "owner":HUMAN,"id":2,"kind":"scout","at":beside_the_second_site
         });
-        let mut game = Session::new(definition(world), CONTENT).unwrap();
+        let mut game = Session::new(definition(world), RULES).unwrap();
         game.play(HUMAN, &Order::EndTurn).unwrap();
         found(&mut game, [12, 2]);
         found(&mut game, 5..5 + others);
@@ -250,7 +250,7 @@ fn an_empire_is_named_only_once_met() {
         {"owner":HUMAN,"id":2,"kind":"scout","at":at(1)},
         {"owner":RIVAL,"id":1,"kind":"settler","at":at(7)}
     ]);
-    let mut game = Session::new(definition(world), CONTENT).unwrap();
+    let mut game = Session::new(definition(world), RULES).unwrap();
     let own = (HUMAN, "egypt".to_owned());
     let met = (RIVAL, "phoenicia".to_owned());
     assert_eq!(game.world().observe().civilizations, [own.clone()].into());
@@ -263,7 +263,7 @@ fn an_empire_is_named_only_once_met() {
 #[test]
 fn a_bad_civilization_is_refused_by_field() {
     let refused = |change: &dyn Fn(&mut Value)| {
-        let mut rules: Value = serde_json::from_str(CONTENT).unwrap();
+        let mut rules: Value = serde_json::from_str(RULES).unwrap();
         change(&mut rules["entries"]);
         Content::load(&rules.to_string()).unwrap_err()
     };

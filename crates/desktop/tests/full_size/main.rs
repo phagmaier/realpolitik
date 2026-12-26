@@ -234,12 +234,12 @@ fn measure_panning_across_a_full_size_world() {
     let mut stage = Stage::open(&folder, LAPTOP);
     fs::create_dir_all(stage.saves()).unwrap();
     let save = stage.saves().join("quicksave.json");
-    let holdings = Holdings::shipped();
+    let holdings = Holdings::first_cities();
     write_save_with_history(&save, &holdings);
     let mut expected = Session::load(&save, &holdings.rules).unwrap();
     let orders = moves(&mut expected);
     let log = folder.join("frames.log");
-    stage.launch_with(|game| {
+    stage.launch_with(&holdings.rules, |game| {
         game.env("WAYLAND_DEBUG", "client")
             .stderr(File::create(&log).unwrap());
     });

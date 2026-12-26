@@ -5,6 +5,7 @@ mod definition;
 mod effects;
 mod exploration;
 mod hex;
+mod improvement;
 mod movement;
 mod naming;
 mod quantity;
@@ -19,12 +20,13 @@ pub use city::{
 pub use civilian::{Delivery, Project};
 pub use content::{Amount, Condition, Content, Count, Effect, Era, Granted, Kind, Resource};
 pub use definition::{
-    BuildingDefinition, Improvement, InvalidDefinition, MapDefinition, RivalDefinition, Settler,
-    Terrain, TileDefinition, UnitId, WorldDefinition, Yields,
+    BuildingDefinition, InvalidDefinition, MapDefinition, RivalDefinition, Settler, Terrain,
+    TileDefinition, UnitId, WorldDefinition, Yields,
 };
 pub use effects::{Effects, Ledger, LedgerLine, Output};
 pub use exploration::{ActorId, MapView, Observation, SeenTile, Unit, UnitDefinition, UnitKind};
 pub use hex::{Hex, MapSize};
+pub use improvement::{Improved, Improvement};
 pub use movement::{Journeys, MovePreview};
 pub use quantity::Quantity;
 pub use research::{Discoveries, ResearchReport, ResearchView};

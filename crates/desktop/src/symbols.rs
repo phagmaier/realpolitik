@@ -186,6 +186,10 @@ const MINE: Symbol = &[
     Line(&[[-0.9, -0.1], [-0.45, -0.65], [0.15, -0.75], [0.8, -0.35]]),
     Line(&[[0.0, -0.7], [0.0, 0.95]]),
 ];
+const OTHER_IMPROVEMENT: Symbol = &[
+    Fill(&[[-0.95, -0.1], [0.0, -0.85], [0.95, -0.1]]),
+    Line(&[[-0.62, -0.1], [-0.62, 0.8], [0.62, 0.8], [0.62, -0.1]]),
+];
 
 pub(crate) fn of_unit(kind: UnitKind) -> Symbol {
     match kind {
@@ -207,9 +211,10 @@ pub(crate) fn of_terrain(terrain: Terrain) -> Symbol {
 }
 
 pub(crate) fn of_improvement(improvement: Improvement) -> Symbol {
-    match improvement {
-        Improvement::Farm => FARM,
-        Improvement::Mine => MINE,
+    match improvement.id() {
+        "farm" => FARM,
+        "mine" => MINE,
+        _ => OTHER_IMPROVEMENT,
     }
 }
 
