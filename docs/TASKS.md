@@ -5,7 +5,7 @@
 ## Pickup
 
 - **Next: RP-018.** Take the baseline on AC power before changing anything. RP-019, RP-024 and RP-031 also depend on nothing. IDs name tasks; the order on this page is the order of work.
-- **Last done: RP-046** on 2026-12-26. The opening is ready for a [second look](#what-build-1-asked-for). Units travel along visible paths, events mark the map and the log keeps them by round. [Evidence](evidence/rp-046.md).
+- **Last done: RP-046** on 2026-12-26. Units travel along visible paths, events mark the map and the log keeps them by round. [Evidence](evidence/rp-046.md) · [Owner's second look](#what-build-1-asked-for).
 - **Still valid:** the [real-window evidence](evidence/rp-046.md#real-window), until `content/`, `crates/*/src`, the opening scenario, the fonts or the locked shell change. The moving-unit run was on battery, not an AC certification.
 - **Out of date:** the RP-016 turn [timings](evidence/rp-016.md), last [rerun for RP-017](evidence/rp-017.md#reruns). Standing orders and the event log now run before the autosave. The rival planner still uses the same rules.
 - **Owner build 1 is answered.** The [record](evidence/owner-build-1.md) traces every point to a task. Turn rhythm, city management and the map are the owner's high priorities; the atlas stays, but the world in it should come alive. The owner noticed nothing wrong.
@@ -48,7 +48,7 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
 
 ### What build 1 asked for
 
-**A second look at build 1.** Replay the opening from a new game. Did you have to repeat a decision, and does the map feel better? [Presses and controls](evidence/rp-046.md#the-opening). Later work does not wait for the answer. The [original feedback](evidence/owner-build-1.md) also names the work that needs a generated world first.
+**A second look at build 1.** The owner played [the opening after RP-046](evidence/rp-046.md#the-opening). Everything seemed to work as intended, but it was too early to judge repeated decisions or how the map felt. No new tasks came out of this playtest. The [original feedback](evidence/owner-build-1.md) also names the work that needs a generated world first.
 
 ### Speed and groundwork
 
