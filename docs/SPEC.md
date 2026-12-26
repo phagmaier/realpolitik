@@ -283,7 +283,7 @@ A native 2D atlas, not a 3D flyover. It must stay readable with this much inform
 
 - **Map.** Pan, zoom, and select by pointer or keyboard. Overlays for yields, resources, borders, religion, tourism, trade, threats and connections. Show ownership and state by symbol or pattern as well as color.
 - **Screens.** City, technology tree, policies, religion, culture and great works, diplomacy and deals, city-states, trade routes, espionage, congress, military, resources, happiness, victory progress and event log.
-- **Flow.** One button leads to the next unresolved decision, then ends the turn. Alerts jump to their cause. Never require dismissing one dialog per event.
+- **Flow.** One button leads to the next unresolved decision, then ends the turn. Alerts jump to their cause. Report a first meeting even if the other empire is already out of sight. Never require dismissing one dialog per event.
 - **Explanations.** Every number opens its ledger. Every refused action says why. Selecting an isolated city answers what stopped, what still works, who can reopen the route and what could bypass it.
 - **Handbook.** A searchable in-game reference with an entry for every unit, building, technology, policy and concept. Its rules text is generated from the content data, so it cannot disagree with the game. First-time hints can be switched off.
 - **Skip and sleep.** Skipping quiets a unit for this turn; sleeping quiets it until woken. Both only change which decisions the button visits, so they are not orders, never reach a save and are forgotten on loading.

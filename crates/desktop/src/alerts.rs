@@ -128,11 +128,14 @@ fn sightings(before: &View, after: &View, alerts: &mut Vec<Alert>) {
         }
         let unit = new.map.contacts.iter().find(|unit| unit.owner == empire);
         let border = new.map.borders.iter().find(|(_, owner)| *owner == empire);
-        if let Some(at) = unit.map(|unit| unit.at).or(border.map(|&(at, _)| at)) {
-            introduced.insert(empire);
-            let text = format!("Met {}", wording::empire(empire));
-            alerts.push(Alert::note(text, Place::Hex(at)));
-        }
+        let name = wording::empire(empire);
+        introduced.insert(empire);
+        alerts.push(
+            match unit.map(|unit| unit.at).or(border.map(|&(at, _)| at)) {
+                Some(at) => Alert::note(format!("Met {name}"), Place::Hex(at)),
+                None => Alert::note(format!("Met {name}, now out of sight"), Place::Research),
+            },
+        );
     }
     for (at, owner) in foreign_cities(after).difference(&foreign_cities(before)) {
         let owner = owner.map_or_else(|| "a rival".into(), wording::empire);
@@ -155,5 +158,57 @@ fn sightings(before: &View, after: &View, alerts: &mut Vec<Alert>) {
             );
             alerts.push(Alert::note(text, Place::Hex(unit.at)));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use serde_json::json;
+    use sim::{Content, Order, UnitId, World};
+
+    use super::*;
+
+    const RULES: &str = include_str!("../../../content/rules.json");
+
+    fn seen(world: &World) -> View {
+        View {
+            observation: world.observe(),
+            unresolved: Vec::new(),
+            book: Arc::new(world.rulebook().clone()),
+        }
+    }
+
+    #[test]
+    fn a_rival_that_passes_through_sight_during_its_own_turn_is_still_reported() {
+        let at = |column: u16| Hex { column, row: 0 };
+        let definition = json!({
+            "map": {"columns": 9, "rows": 1, "tiles": []},
+            "city_center": {},
+            "buildings": [],
+            "settler": {"id": 1, "at": at(0)},
+            "rivals": [{"actor": 2}],
+            "units": [{"owner": 2, "id": 1, "kind": "scout", "at": at(3)}]
+        });
+        let definition = serde_json::from_value(definition).unwrap();
+        let mut world = World::new(&definition, Content::load(RULES).unwrap()).unwrap();
+        let before = seen(&world);
+        world.begin_turn(1, 1);
+        world
+            .apply(&Order::Move {
+                unit: UnitId(1),
+                path: vec![at(2), at(1), at(2), at(3)],
+            })
+            .unwrap();
+        world.begin_turn(0, 2);
+        let after = seen(&world);
+        assert!(after.observation.map.contacts.is_empty());
+        let alerts = from_events(&before, &after, &[]);
+        let [alert] = alerts.as_slice() else {
+            panic!("expected one alert, got {alerts:?}")
+        };
+        assert_eq!(alert.text, "Met Empire 2, now out of sight");
+        assert_eq!(alert.place, Place::Research);
     }
 }
