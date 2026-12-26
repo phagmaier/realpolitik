@@ -81,11 +81,11 @@ fn settled(before: &View, after: &View, accounts: &Settlement, alerts: &mut Vec<
 }
 
 fn city_settled(before: &View, after: &View, report: &CityReport, alerts: &mut Vec<Alert>) {
-    let name = wording::city(report.city);
     let place = Place::City(report.city);
     let (Some(old), Some(new)) = (before.city(report.city), after.city(report.city)) else {
         return;
     };
+    let name = &new.name;
     let trained_settler = report
         .completed
         .as_ref()
@@ -125,7 +125,7 @@ fn city_settled(before: &View, after: &View, report: &CityReport, alerts: &mut V
 fn foreign_cities(view: &View) -> BTreeSet<(Hex, Option<ActorId>)> {
     let tiles = view.observation.map.tiles.iter();
     tiles
-        .filter(|(_, seen)| seen.foreign_city)
+        .filter(|(_, seen)| seen.foreign_city.is_some())
         .map(|(&at, seen)| (at, seen.foreign_owner))
         .collect()
 }
@@ -139,7 +139,7 @@ fn sightings(before: &View, after: &View, alerts: &mut Vec<Alert>) {
         }
         let unit = new.map.contacts.iter().find(|unit| unit.owner == empire);
         let border = new.map.borders.iter().find(|(_, owner)| *owner == empire);
-        let name = wording::empire(empire);
+        let name = after.empire(empire);
         introduced.insert(empire);
         alerts.push(
             match unit.map(|unit| unit.at).or(border.map(|&(at, _)| at)) {
@@ -149,9 +149,10 @@ fn sightings(before: &View, after: &View, alerts: &mut Vec<Alert>) {
         );
     }
     for (at, owner) in foreign_cities(after).difference(&foreign_cities(before)) {
-        let owner = owner.map_or_else(|| "a rival".into(), wording::empire);
+        let owner = owner.map_or("a rival", |owner| after.empire(owner));
+        let name = new.map.tiles[at].foreign_city.as_deref();
         alerts.push(Alert::note(
-            format!("Found a city of {owner}"),
+            format!("Found {}, a city of {owner}", name.unwrap_or_default()),
             Place::Hex(*at),
         ));
     }
@@ -165,7 +166,7 @@ fn sightings(before: &View, after: &View, alerts: &mut Vec<Alert>) {
             let text = format!(
                 "Sighted a {} of {}",
                 wording::unit(unit.kind).to_lowercase(),
-                wording::empire(unit.owner)
+                after.empire(unit.owner)
             );
             alerts.push(Alert::note(text, Place::Hex(unit.at)));
         }
@@ -222,7 +223,34 @@ mod tests {
         let [alert] = alerts.as_slice() else {
             panic!("expected one alert, got {alerts:?}")
         };
-        assert_eq!(alert.text, "Met Empire 2, now out of sight");
+        assert_eq!(alert.text, "Met Phoenicia, now out of sight");
         assert_eq!(alert.place, Place::Research);
+    }
+
+    #[test]
+    fn a_city_founded_in_sight_is_reported_by_name_and_owner() {
+        let at = |column: u16| Hex { column, row: 0 };
+        let definition = json!({
+            "map": {"columns": 9, "rows": 1, "tiles": []},
+            "city_center": {},
+            "buildings": [],
+            "settler": {"id": 1, "at": at(2)},
+            "rivals": [{"actor": 2}],
+            "units": [{"owner": 2, "id": 1, "kind": "settler", "at": at(3)}]
+        });
+        let definition = serde_json::from_value(definition).unwrap();
+        let mut world = World::new(&definition, Content::load(RULES).unwrap()).unwrap();
+        let before = seen(&world);
+        world.begin_turn(1, 1);
+        world
+            .apply(&Order::FoundCity { settler: UnitId(1) })
+            .unwrap();
+        world.begin_turn(0, 2);
+        let alerts = from_events(&before, &seen(&world), &[]);
+        let [alert] = alerts.as_slice() else {
+            panic!("expected one alert, got {alerts:?}")
+        };
+        assert_eq!(alert.text, "Found Tyre, a city of Phoenicia");
+        assert_eq!(alert.place, Place::Hex(at(3)));
     }
 }

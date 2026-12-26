@@ -11,7 +11,7 @@ const TIGHT_ROW: f32 = 18.0;
 
 pub(super) fn show(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
     let observation = &app.view.observation;
-    ui.label(theme::heading("Your empire"));
+    ui.label(theme::heading(app.view.empire(observation.map.actor)));
     for city in &observation.cities {
         let work = match city.queue.first() {
             Some(id) => wording::title(id),
@@ -19,7 +19,7 @@ pub(super) fn show(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
         };
         let label = format!(
             "{}, {}: {work}",
-            wording::city(city.city),
+            city.name,
             wording::citizens(city.population)
         );
         if parts::command(ui, true, &label, "").clicked() {
@@ -77,10 +77,14 @@ pub(super) fn hex(app: &App, ui: &mut Ui) {
         .iter()
         .find(|city| city.territory.contains(&at))
         .filter(|city| app.selection != Selection::City(city.city))
-        .map(|city| format!("Belongs to {}", wording::city(city.city)))
-        .or(seen
-            .foreign_owner
-            .map(|owner| format!("Belongs to {}", wording::empire(owner))));
+        .map(|city| format!("Belongs to {}", city.name))
+        .or(seen.foreign_owner.map(|owner| {
+            let owner = app.view.empire(owner);
+            match &seen.foreign_city {
+                Some(name) => format!("{name}, a city of {owner}"),
+                None => format!("Belongs to {owner}"),
+            }
+        }));
     if let Some(owner) = owner {
         ui.label(owner);
     }
@@ -88,7 +92,7 @@ pub(super) fn hex(app: &App, ui: &mut Ui) {
         ui.label(format!(
             "{} of {}",
             wording::unit(unit.kind),
-            wording::empire(unit.owner)
+            app.view.empire(unit.owner)
         ));
     }
     if !map.visible.contains(&at) {

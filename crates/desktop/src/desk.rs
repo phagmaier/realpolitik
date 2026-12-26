@@ -6,8 +6,8 @@ use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use serde::Deserialize;
 use session::{Committed, Halted, Instruction, Session, Standing};
 use sim::{
-    CityId, CityView, Event, Hex, Observation, Order, Refusal, Rulebook, Unit, UnitId, Unresolved,
-    WorldDefinition,
+    ActorId, CityId, CityView, Event, Hex, Observation, Order, Refusal, Rulebook, Unit, UnitId,
+    Unresolved, WorldDefinition,
 };
 
 use crate::saves::{self, AutosaveSlot};
@@ -61,6 +61,13 @@ impl View {
 
     pub fn city(&self, id: CityId) -> Option<&CityView> {
         self.observation.cities.iter().find(|city| city.city == id)
+    }
+
+    pub fn empire(&self, id: ActorId) -> &str {
+        let civilization = self.observation.civilizations.get(&id);
+        civilization
+            .and_then(|id| self.book.civilization_name(id))
+            .unwrap_or("Unknown empire")
     }
 
     pub fn unit(&self, id: UnitId) -> Option<&Unit> {

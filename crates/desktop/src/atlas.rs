@@ -8,7 +8,7 @@ use eframe::egui::{
 use sim::{ActorId, CityView, Hex, Journeys, MapView, Resource, Unit, UnitId, UnitKind, Yields};
 
 use crate::app::Walk;
-use crate::banners::{self, Details, Work};
+use crate::banners::{self, Details, Facts, Work};
 use crate::camera::{EAST, Projection, SIDES, WEST, neighbor};
 use crate::citizens::Move;
 use crate::desk::View;
@@ -124,7 +124,7 @@ impl<'a> Atlas<'a> {
         let observation = &self.scene.view.observation;
         let seen = self.map().tiles.get(&hex);
         observation.cities.iter().any(|city| city.at == hex)
-            || seen.is_some_and(|seen| seen.foreign_city)
+            || seen.is_some_and(|seen| seen.foreign_city.is_some())
     }
 
     fn is_beside_a_city(&self, hex: Hex) -> bool {
@@ -462,9 +462,9 @@ impl<'a> Atlas<'a> {
     fn cities(&self) {
         for banner in banners::all(self.scene.view) {
             let at = banner.at;
-            let color = match banner.own {
-                Some(_) => theme::OWN,
-                None => theme::FOREIGN,
+            let color = match banner.facts {
+                Facts::Own(_) => theme::OWN,
+                Facts::Foreign { .. } => theme::FOREIGN,
             };
             symbols::draw(
                 self.painter,
@@ -473,11 +473,9 @@ impl<'a> Atlas<'a> {
                 self.place.radius * 0.3,
                 color,
             );
-            match &banner.own {
-                Some(details) => self.banner(at, &banner.name, details),
-                None => {
-                    self.plate(self.place.offset(at, 0.0, PLATE_ROW), &banner.name, color);
-                }
+            match &banner.facts {
+                Facts::Own(details) => self.banner(at, &banner.name, details),
+                Facts::Foreign { owner } => self.foreign_banner(at, &banner.name, owner),
             }
         }
     }
@@ -486,8 +484,40 @@ impl<'a> Atlas<'a> {
         self.painter.layout_no_wrap(text.to_owned(), font, color)
     }
 
+    fn banner_size(&self) -> f32 {
+        (self.place.radius * 0.36).clamp(SMALLEST_LABEL, LARGEST_BANNER)
+    }
+
+    fn clears_units_below(&self, city: Hex, bottom: f32) -> bool {
+        bottom <= self.row_below(city, UNIT_ROW - UNIT_SIZE)
+    }
+
+    fn clears_yields_below(&self, city: Hex, bottom: f32) -> bool {
+        let yields = self.row_below(city, FEATURE_ROW) - self.yield_size() * 0.6;
+        !self.shows_yields() || bottom <= yields
+    }
+
+    fn row_below(&self, city: Hex, row: f32) -> f32 {
+        self.place.offset(city, 0.0, ROW_BELOW + row).y
+    }
+
+    fn foreign_banner(&self, at: Hex, name: &str, owner: &str) {
+        let middle = self.place.offset(at, 0.0, PLATE_ROW);
+        let plate = self.plate(middle, name, theme::FOREIGN);
+        let owner = self.written(
+            owner,
+            FontId::proportional(self.banner_size()),
+            theme::FOREIGN,
+        );
+        let top = plate.bottom() + 1.0;
+        let bottom = top + owner.size().y + 2.0;
+        if self.clears_units_below(at, bottom) && self.clears_yields_below(at, bottom) {
+            self.line_below(pos2(middle.x, top), owner, None, theme::FOREIGN);
+        }
+    }
+
     fn banner(&self, at: Hex, name: &str, details: &Details) {
-        let size = (self.place.radius * 0.36).clamp(SMALLEST_LABEL, LARGEST_BANNER);
+        let size = self.banner_size();
         let bold = |text: &str, color| self.written(text, theme::bold(size), color);
         let citizens = bold(&details.citizens, theme::OWN);
         let name = bold(name, Color32::WHITE);
@@ -497,10 +527,8 @@ impl<'a> Atlas<'a> {
         let height = line + 2.0 + GROWTH_BAR;
         let work_top = middle.y + height / 2.0 + 1.0;
         let work_bottom = work_top + line + 2.0;
-        let limit = |row| self.place.offset(at, 0.0, ROW_BELOW + row).y;
-        let shows_growth = work_bottom <= limit(UNIT_ROW - UNIT_SIZE);
-        let shows_work = shows_growth
-            && !(self.shows_yields() && work_bottom > limit(FEATURE_ROW) - self.yield_size() * 0.6);
+        let shows_growth = self.clears_units_below(at, work_bottom);
+        let shows_work = shows_growth && self.clears_yields_below(at, work_bottom);
 
         let chip = citizens.size().x + 2.0 * BANNER_PADDING;
         let symbol = size * 0.72;
@@ -556,9 +584,13 @@ impl<'a> Atlas<'a> {
         };
         let name = self.written(name, font, ink);
         let turns = turns.map(|turns| self.written(turns, theme::bold(size), ink));
-        let gap = size * 0.4;
-        let extra = turns.as_ref().map_or(0.0, |turns| gap + turns.size().x);
-        let inner = vec2(name.size().x + extra, name.size().y);
+        self.line_below(top, name, turns, theme::OWN);
+    }
+
+    fn line_below(&self, top: Pos2, text: Arc<Galley>, figure: Option<Arc<Galley>>, edge: Color32) {
+        let gap = self.banner_size() * 0.4;
+        let extra = figure.as_ref().map_or(0.0, |figure| gap + figure.size().x);
+        let inner = vec2(text.size().x + extra, text.size().y);
         let plate = Rect::from_min_size(
             pos2(top.x - inner.x / 2.0 - BANNER_PADDING, top.y),
             inner + vec2(2.0 * BANNER_PADDING, 2.0),
@@ -567,14 +599,14 @@ impl<'a> Atlas<'a> {
             plate,
             CornerRadius::same(2),
             theme::PAPER,
-            Stroke::new(1.0, theme::OWN),
+            Stroke::new(1.0, edge),
             StrokeKind::Inside,
         );
         let start = plate.min + vec2(BANNER_PADDING, 1.0);
-        let end = start + vec2(name.size().x + gap, 0.0);
-        self.painter.galley(start, name, ink);
-        if let Some(turns) = turns {
-            self.painter.galley(end, turns, ink);
+        let end = start + vec2(text.size().x + gap, 0.0);
+        self.painter.galley(start, text, theme::INK);
+        if let Some(figure) = figure {
+            self.painter.galley(end, figure, theme::INK);
         }
     }
 

@@ -1,10 +1,11 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::num::{NonZeroU16, NonZeroU32};
 
 use serde::de::{Error, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::naming::SECOND_CHOICE;
 use crate::{Improvement, Terrain, UnitKind};
 
 #[derive(Clone, Debug)]
@@ -42,6 +43,15 @@ pub(crate) enum Source {
     GoldenAge {
         rounds: NonZeroU16,
     },
+    Civilization(Civilization),
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Civilization {
+    pub name: String,
+    pub cities: Vec<String>,
+    pub sources: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -235,6 +245,7 @@ impl Content {
             }
         }
         content.validate_graph()?;
+        content.validate_civilizations()?;
         Ok(content)
     }
 
@@ -249,6 +260,69 @@ impl Content {
             Source::Technology(tech) => Some(tech),
             _ => None,
         }
+    }
+
+    pub(crate) fn civilization(&self, id: &str) -> Option<&Civilization> {
+        match &self.entries.get(id)?.source {
+            Source::Civilization(civilization) => Some(civilization),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn civilizations(&self) -> impl Iterator<Item = (&str, &Civilization)> + Clone {
+        self.entries
+            .iter()
+            .filter_map(|(id, entry)| match &entry.source {
+                Source::Civilization(civilization) => Some((id.as_str(), civilization)),
+                _ => None,
+            })
+    }
+
+    fn validate_civilizations(&self) -> Result<(), String> {
+        if self.civilizations().next().is_none() {
+            return Err("entries: no civilization".into());
+        }
+        let mut names = BTreeSet::new();
+        for (id, civilization) in self.civilizations() {
+            let at = |field: &str, problem: &str| {
+                Err(format!(
+                    "entries.{id}.source.civilization.{field}: {problem}"
+                ))
+            };
+            if !self.entries[id].effects.is_empty() {
+                return Err(format!(
+                    "entries.{id}.effects: a civilization has no effects yet"
+                ));
+            }
+            if civilization.name.trim().is_empty() {
+                return at("name", "missing");
+            }
+            if civilization.cities.is_empty() {
+                return at("cities", "a civilization needs a city name");
+            }
+            if civilization.sources.is_empty() {
+                return at("sources", "city names need a source");
+            }
+            for (index, city) in civilization.cities.iter().enumerate() {
+                let field = format!("cities[{index}]");
+                if city.trim().is_empty() {
+                    return at(&field, "missing");
+                }
+                if city.starts_with(SECOND_CHOICE) {
+                    return at(
+                        &field,
+                        &format!("{city:?} is kept for a list that runs out"),
+                    );
+                }
+                if city.contains(|letter: char| letter.is_ascii_digit()) {
+                    return at(&field, &format!("{city:?} contains a number"));
+                }
+                if !names.insert(city) {
+                    return at(&field, &format!("{city:?} is listed twice"));
+                }
+            }
+        }
+        Ok(())
     }
 
     fn validate_graph(&self) -> Result<(), String> {

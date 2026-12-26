@@ -110,7 +110,7 @@ fn empire_yield(app: &App, ui: &mut Ui, resource: Resource, actions: &mut Vec<Ac
             )));
             for city in cities {
                 let amount = wording::signed(output_of(&city.output, resource));
-                let label = format!("{}  {amount}", wording::city(city.city));
+                let label = format!("{}  {amount}", city.name);
                 if ui.button(label).clicked() {
                     actions.push(Action::Visit(decisions::Place::City(city.city)));
                     actions.push(Action::Explain(resource));

@@ -15,6 +15,7 @@ use std::fs;
 use desktop::Selection;
 use eframe::egui::{Key, Rect, Vec2, vec2};
 use rivals::{Memory, Turn};
+use serde_json::value::RawValue;
 use serde_json::{Value, json};
 use session::Session;
 use sim::{
@@ -279,11 +280,7 @@ fn banner(table: &Table, at: Hex) -> Vec<String> {
 }
 
 fn expected_banner(table: &Table, city: &CityView) -> Vec<String> {
-    let name = match city.city.0 {
-        1 => "Capital".to_owned(),
-        n => format!("City {n}"),
-    };
-    let mut banner = vec![city.population.to_string(), name];
+    let mut banner = vec![city.population.to_string(), city.name.clone()];
     banner.push(match city.turns_to_grow() {
         Some(turns) => turns.to_string(),
         None if city.food_surplus < Quantity::default() => "!".to_owned(),
@@ -415,7 +412,7 @@ fn watched_rival(work: &str, idle_rounds: usize) -> (Session, CityView) {
 }
 
 #[test]
-fn a_foreign_banner_shows_only_whose_city_it_is() {
+fn a_foreign_banner_shows_only_the_city_and_whose_it_is() {
     let city = Hex { column: 8, row: 1 };
     let mut pictures = Vec::new();
     let mut secrets = Vec::new();
@@ -425,11 +422,12 @@ fn a_foreign_banner_shows_only_whose_city_it_is() {
         reopen(&mut table, &game);
         center_on(&mut table, city);
         table.key(Key::Escape);
-        assert_eq!(banner(&table, city), ["Empire 2"]);
+        assert_eq!(banner(&table, city), ["Tyre", "Phoenicia"]);
+        assert!(table.reads("Tyre, a city of Phoenicia"));
         for _ in 0..FARTHEST {
             table.key(Key::Plus);
         }
-        assert_eq!(banner(&table, city), ["Empire 2"], "close up");
+        assert_eq!(banner(&table, city), ["Tyre", "Phoenicia"], "close up");
         pictures.push(table.painted());
         secrets.push(hidden);
     }
@@ -439,4 +437,106 @@ fn a_foreign_banner_shows_only_whose_city_it_is() {
     assert_ne!(with.population, without.population);
     assert_ne!(with.queue, without.queue);
     assert_eq!(pictures[0], pictures[1]);
+}
+
+fn longest_names() -> impl Iterator<Item = String> {
+    let rules: Value = serde_json::from_str(RULES).unwrap();
+    let entries = rules["entries"].as_object().unwrap().values();
+    let lists = entries.filter_map(|entry| entry["source"]["civilization"]["cities"].as_array());
+    let mut names: Vec<_> = lists
+        .flatten()
+        .map(|name| name.as_str().unwrap().to_owned())
+        .collect();
+    names.sort_by_key(|name| std::cmp::Reverse(name.len()));
+    names[0].insert_str(0, "New ");
+    names.into_iter()
+}
+
+fn renamed(game: &Session, copy: &str) -> Session {
+    let folder = fresh_folder(copy);
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("copy.json");
+    game.save(&path).unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    let position = serde_json::to_value(game.world().position()).unwrap();
+    let actors = position["actors"].as_array().unwrap().iter();
+    let cities = actors.flat_map(|actor| actor["empire"]["cities"].as_array().unwrap());
+    let (head, payload) = text.split_once("\"payload\":").unwrap();
+    let mut payload = payload.strip_suffix('}').unwrap().to_owned();
+    let cities: Vec<_> = cities.map(|city| city["name"].as_str().unwrap()).collect();
+    let mut rename = |from: &str, to: &str| {
+        for field in ["name", "foreign_city"] {
+            let named = |name: &str| format!("\"{field}\":\"{name}\"");
+            payload = payload.replace(&named(from), &named(to));
+        }
+    };
+    for (index, name) in cities.iter().enumerate() {
+        rename(name, &format!("city {index}"));
+    }
+    for (index, long) in longest_names().take(cities.len()).enumerate() {
+        rename(&format!("city {index}"), &long);
+    }
+    let payload = RawValue::from_string(payload).unwrap();
+    let (head, _) = head.split_once("\"checksum\":").unwrap();
+    let checksum = sim::fingerprint(&payload);
+    let text = format!("{head}\"checksum\":{checksum},\"payload\":{payload}}}");
+    fs::write(&path, text).unwrap();
+    Session::load(&path, RULES).unwrap()
+}
+
+fn assert_names_fit(table: &Table, names: &BTreeSet<String>, context: &str) {
+    let texts = table.painted();
+    let buttons = table.buttons();
+    assert_eq!(overlapping(&texts), None, "{context}");
+    let edge = table.app().projection().area.right();
+    for (text, rect) in &texts {
+        if !names.iter().any(|name| text.contains(name)) || rect.left() < edge {
+            continue;
+        }
+        assert!(rect.right() <= LAPTOP.x - PANEL_MARGIN, "{context}: {text}");
+        let button = buttons
+            .iter()
+            .find(|(_, over)| over.contains(rect.center()));
+        if let Some((_, button)) = button {
+            assert!(button.contains_rect(*rect), "{context}: {text}");
+        }
+    }
+}
+
+fn prompted(table: &Table) -> Option<String> {
+    let mut buttons = table.buttons().into_iter();
+    buttons.find_map(|(text, _)| Some(text.strip_prefix("Choose production: ")?.to_owned()))
+}
+
+#[test]
+fn the_longest_names_fit_wherever_they_are_drawn() {
+    let mut table = Table::open(fresh_folder("long-names"), LAPTOP);
+    let mut prompts = BTreeSet::new();
+    for (index, mut game) in games_every(20, "long-names-copy").into_iter().enumerate() {
+        let cities = game.world().observe().cities;
+        for city in cities.iter().map(|city| city.city) {
+            let queue = Vec::new();
+            game.play(HUMAN, &Order::SetProduction { city, queue })
+                .unwrap();
+        }
+        let game = renamed(&game, &format!("long-names-{index}"));
+        reopen(&mut table, &game);
+        let cities = game.world().observe().cities;
+        let names: BTreeSet<_> = cities.iter().map(|city| city.name.clone()).collect();
+        assert!(names.iter().any(|name| name.starts_with("New ")));
+        for city in &cities {
+            let context = format!("round {} {}", game.world().round(), city.name);
+            center_on(&mut table, city.at);
+            table.key(Key::Escape);
+            let written = banner(&table, city.at);
+            assert!(written.contains(&city.name), "{context}: {written:?}");
+            assert_names_fit(&table, &names, &format!("{context} on the map"));
+            prompts.extend(prompted(&table));
+            table.select(Hands::Keyboard, city.at, Selection::City(city.city));
+            assert_names_fit(&table, &names, &format!("{context} opened"));
+            prompts.extend(prompted(&table));
+        }
+    }
+    let longest = longest_names().next().unwrap();
+    assert!(prompts.contains(&longest), "{prompts:?}");
 }

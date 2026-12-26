@@ -3,7 +3,7 @@ mod checkpoint;
 pub use checkpoint::{Checkpoint, fingerprint};
 
 use std::borrow::Cow;
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -13,6 +13,7 @@ use crate::civilian::Civilians;
 use crate::definition::{InvalidDefinition, Rules, UnitId, WorldDefinition};
 use crate::exploration::{Exploration, MapView, Observation, UnitKind};
 use crate::hex::Hex;
+use crate::naming::Naming;
 use crate::research::{Discoveries, Research};
 use crate::{
     ActorId, Content, Effects, Improvement, Ledger, ProductKind, Project, Quantity, ResearchReport,
@@ -222,6 +223,7 @@ impl std::error::Error for Refusal {}
 #[derive(Clone, Debug)]
 pub struct World {
     rules: Rules,
+    naming: Vec<Naming>,
     round: u32,
     seat: usize,
     actors: Vec<Actor>,
@@ -256,6 +258,7 @@ struct Empire {
 impl World {
     pub fn new(definition: &WorldDefinition, content: Content) -> Result<Self, InvalidDefinition> {
         let rules = definition.rules(content)?;
+        let naming = definition.naming(&rules.book.content)?;
         let mut actors = Vec::new();
         for (exploration, effects) in definition.starts(&rules)? {
             let mut civilians = Civilians::new(&exploration.view);
@@ -290,6 +293,7 @@ impl World {
         }
         let mut world = World {
             rules,
+            naming,
             round: 1,
             seat: 0,
             actors,
@@ -330,6 +334,9 @@ impl World {
         position: Position<'_>,
     ) -> Result<Self, String> {
         let mut rules = definition.rules(content).map_err(|e| e.to_string())?;
+        let naming = definition
+            .naming(&rules.book.content)
+            .map_err(|e| e.to_string())?;
         let mut actors = position.actors.into_owned();
         let seats =
             std::iter::once(definition.actor).chain(definition.rivals.iter().map(|r| r.actor));
@@ -346,6 +353,7 @@ impl World {
             rules.update_tile(tile);
         }
         let mut owned = BTreeSet::new();
+        let mut names = BTreeSet::new();
         for actor in &mut actors {
             let empire = &actor.empire;
             let map = &actor.exploration.view;
@@ -360,6 +368,9 @@ impl World {
             for (index, city) in empire.cities.iter().enumerate() {
                 if city.id.0 as usize != index + 1 || !city.territory.contains(&city.at) {
                     return Err(format!("invalid saved city at {}", city.at));
+                }
+                if !names.insert(city.name.clone()) {
+                    return Err(format!("two saved cities are named {:?}", city.name));
                 }
                 for &at in &city.territory {
                     if !rules.size.contains(at)
@@ -384,6 +395,7 @@ impl World {
         }
         let mut world = Self {
             rules,
+            naming,
             round: position.round,
             seat: position.seat,
             actors,
@@ -454,7 +466,7 @@ impl World {
                     map.borders.push((at, owner));
                     if let Some(seen) = map.tiles.get_mut(&at) {
                         seen.foreign_owner = Some(owner);
-                        seen.foreign_city = at == city.at;
+                        seen.foreign_city = (at == city.at).then(|| city.name.clone());
                     }
                 }
             }
@@ -482,12 +494,23 @@ impl World {
             .collect()
     }
 
+    fn civilizations(&self) -> BTreeMap<ActorId, String> {
+        let own = &self.actors[self.seat].exploration;
+        self.actors
+            .iter()
+            .zip(&self.naming)
+            .map(|(actor, naming)| (actor.exploration.view.actor, naming))
+            .filter(|(id, _)| *id == own.view.actor || own.met.contains(id))
+            .map(|(id, naming)| (id, naming.civilization.clone()))
+            .collect()
+    }
+
     pub fn apply(&mut self, order: &Order) -> Result<Vec<Event>, Refusal> {
         let actor = &mut self.actors[self.seat];
         match order {
             Order::Move { unit, path } => Ok(vec![self.move_unit(*unit, path)?]),
             Order::FoundCity { settler } => {
-                let events = actor.found_city(*settler)?;
+                let events = actor.found_city(*settler, &self.naming[self.seat])?;
                 self.reveal();
                 Ok(events)
             }
@@ -563,6 +586,7 @@ impl World {
                 &discoveries,
             ),
             discoveries,
+            civilizations: self.civilizations(),
             projects: empire.civilians.projects.values().copied().collect(),
             pending: empire.civilians.pending.clone(),
             cities,
@@ -664,7 +688,7 @@ impl Actor {
             .ok_or(Refusal::NoSuchCity(id))
     }
 
-    fn found_city(&mut self, id: UnitId) -> Result<Vec<Event>, Refusal> {
+    fn found_city(&mut self, id: UnitId, naming: &Naming) -> Result<Vec<Event>, Refusal> {
         let units = &mut self.exploration.view.units;
         let index = units
             .iter()
@@ -678,6 +702,7 @@ impl Actor {
         let city = CityId(self.empire.cities.len() as u32 + 1);
         self.empire.cities.push(City::new(
             city,
+            naming.city(city),
             at,
             &self.exploration.view,
             &self.empire.cities,

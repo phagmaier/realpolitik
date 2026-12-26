@@ -1,6 +1,5 @@
 use sim::{
-    ActorId, Amount, CityId, Condition, Count, Effect, Granted, Kind, Quantity, Refusal, Resource,
-    Terrain, UnitKind,
+    Amount, Condition, Count, Effect, Granted, Kind, Quantity, Refusal, Resource, Terrain, UnitKind,
 };
 
 use crate::app::Walk;
@@ -71,17 +70,6 @@ pub(crate) fn citizens(count: u32) -> String {
 
 pub(crate) fn estimate(count: Option<i128>) -> String {
     count.map_or_else(|| "stalled".into(), turns)
-}
-
-pub(crate) fn city(id: CityId) -> String {
-    match id.0 {
-        1 => "Capital".into(),
-        n => format!("City {n}"),
-    }
-}
-
-pub(crate) fn empire(id: ActorId) -> String {
-    format!("Empire {}", id.0)
 }
 
 pub(crate) fn unit(kind: UnitKind) -> &'static str {

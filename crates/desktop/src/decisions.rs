@@ -40,7 +40,10 @@ pub(crate) fn following(waiting: &[Place], current: Option<Place>) -> Option<Pla
 pub(crate) fn prompt(view: &View, place: Place) -> String {
     match place {
         Place::Research => "Choose research".into(),
-        Place::City(city) => format!("Choose production: {}", wording::city(city)),
+        Place::City(id) => match view.city(id) {
+            Some(city) => format!("Choose production: {}", city.name),
+            None => "Choose production".into(),
+        },
         Place::Unit(id) => match view.unit(id) {
             Some(unit) => format!("Give orders: {}", wording::unit(unit.kind)),
             None => "Give orders".into(),

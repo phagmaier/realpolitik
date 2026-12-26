@@ -86,7 +86,10 @@ impl Holdings {
         };
         let mut entries: Value = serde_json::from_str(SHIPPED_RULES).unwrap();
         let entries = entries["entries"].as_object_mut().unwrap();
-        entries.retain(|id, _| ["settler", "worker", "farm", "mine", "day_labor"].contains(&&**id));
+        entries.retain(|id, entry| {
+            ["settler", "worker", "farm", "mine", "day_labor"].contains(&&**id)
+                || entry["source"].get("civilization").is_some()
+        });
         for (index, target) in unlocked.iter().enumerate() {
             let first_era = index < TECHNOLOGIES_PER_ERA;
             let prerequisites = if first_era {
@@ -285,6 +288,10 @@ impl Land {
             .is_some_and(|&city| self.sites[city].at == at)
     }
 
+    fn city_name(&self, center: Hex) -> String {
+        format!("Site {}", self.city_at[&center] + 1)
+    }
+
     pub fn is_passable(&self, at: Hex) -> bool {
         self.tiles[&at].terrain.land_cost().is_some()
     }
@@ -400,6 +407,7 @@ pub fn definition(land: &Land) -> WorldDefinition {
             .filter(|&actor| actor != HUMAN)
             .map(|actor| RivalDefinition {
                 actor,
+                civilization: None,
                 computer: true,
                 sources: Vec::new(),
             })
@@ -409,6 +417,7 @@ pub fn definition(land: &Land) -> WorldDefinition {
             at: land.centers(HUMAN)[0],
         },
         actor: HUMAN,
+        civilization: None,
         units: seats.flat_map(|actor| land.army(actor)).collect(),
     }
 }
@@ -421,6 +430,7 @@ fn cities(land: &Land, holdings: &Holdings, actor: ActorId) -> Value {
         json!({
             "id": id,
             "at": at,
+            "name": land.city_name(at),
             "claims": territory.len().saturating_sub(7),
             "territory": territory,
             "culture_stored": 0,
@@ -451,7 +461,8 @@ fn seen_tiles(land: &Land, actor: ActorId) -> Value {
                 "tile": tile,
                 "last_seen": u64::from(ROUND) - roll((actor, tile.at), STALEST_SIGHT),
                 "foreign_owner": owner,
-                "foreign_city": owner.is_some() && land.is_center(tile.at)
+                "foreign_city": (owner.is_some() && land.is_center(tile.at))
+                    .then(|| land.city_name(tile.at))
             })
         })
         .collect()

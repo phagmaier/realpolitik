@@ -68,14 +68,14 @@ pub struct Unit {
     pub movement: u8,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SeenTile {
     pub tile: TileDefinition,
     pub last_seen: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub foreign_owner: Option<ActorId>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub foreign_city: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foreign_city: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -138,6 +138,7 @@ pub struct Observation {
     pub effects: Effects,
     pub research: ResearchView,
     pub discoveries: Discoveries,
+    pub civilizations: BTreeMap<ActorId, String>,
     pub projects: Vec<Project>,
     pub pending: VecDeque<Delivery>,
     pub cities: Vec<CityView>,
@@ -236,7 +237,7 @@ impl Exploration {
                     tile: rules.tile(at),
                     last_seen: round,
                     foreign_owner: None,
-                    foreign_city: false,
+                    foreign_city: None,
                 },
             );
             for other in rules.size.neighbors(at) {

@@ -61,7 +61,10 @@ impl Effects {
             if matches!(entry.source, Source::Building { .. }) != building
                 || matches!(
                     entry.source,
-                    Source::Training { .. } | Source::Improvement { .. } | Source::Process
+                    Source::Training { .. }
+                        | Source::Improvement { .. }
+                        | Source::Process
+                        | Source::Civilization(_)
                 )
             {
                 return Err(format!("{field}: wrong scope for {id:?}"));
@@ -116,7 +119,13 @@ impl Effects {
                     .insert(id.to_owned());
             }
             (Source::Building { .. }, None) => return Err(format!("building {id:?} needs a city")),
-            (Source::Training { .. } | Source::Improvement { .. } | Source::Process, _) => {
+            (
+                Source::Training { .. }
+                | Source::Improvement { .. }
+                | Source::Process
+                | Source::Civilization(_),
+                _,
+            ) => {
                 return Err(format!("{id:?} cannot be acquired"));
             }
             (_, Some(_)) => return Err(format!("{id:?} is not a building")),
@@ -179,7 +188,10 @@ impl Effects {
 
     fn active(&self, id: &str, source: &Source, city: CityId, round: u32) -> bool {
         match source {
-            Source::Training { .. } | Source::Improvement { .. } | Source::Process => false,
+            Source::Training { .. }
+            | Source::Improvement { .. }
+            | Source::Process
+            | Source::Civilization(_) => false,
             Source::Building { .. } => self.buildings(city).contains(id),
             Source::Technology(_) | Source::Policy => self
                 .state

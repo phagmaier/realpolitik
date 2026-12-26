@@ -467,7 +467,7 @@ fn one_button_leads_through_every_decision_and_then_ends_the_turn() {
     table.key(Key::Escape);
     table.push("Choose research");
     table.push("Furrows");
-    table.push("Choose production: Capital");
+    table.push("Choose production: Memphis");
     assert_eq!(table.app().selection(), CAPITAL);
     table.push("Add Worker");
     table.push("Give orders: Warrior");
@@ -681,7 +681,7 @@ fn an_alert_jumps_to_its_cause() {
     let mut table = with_capital("alerts");
     table.key(Key::Escape);
     table.key_with(Modifiers::SHIFT, Key::Enter);
-    table.push("Capital lost 2 production: nothing was queued");
+    table.push("Memphis lost 2 production: nothing was queued");
     assert_eq!(table.app().selection(), CAPITAL);
 }
 

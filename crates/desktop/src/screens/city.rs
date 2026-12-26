@@ -14,7 +14,7 @@ pub(super) fn show(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
     };
     ui.horizontal(|ui| {
         parts::icon(ui, symbols::CITY, 12.0, theme::OWN);
-        ui.label(theme::heading(wording::city(city.city)));
+        ui.label(theme::heading(&city.name));
         ui.label(wording::citizens(city.population));
     });
     yields(app, ui, city, actions);

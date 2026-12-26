@@ -121,6 +121,43 @@
       "effects": [
         { "kind": { "yield": "production" }, "amount": { "percent": 20 } }
       ]
+    },
+    "egypt": {
+      "source": {
+        "civilization": {
+          "name": "Egypt",
+          "cities": [
+            "Memphis", "Thebes", "Heliopolis", "Hermopolis", "Abydos", "Elephantine",
+            "Syene", "Tentyra", "Coptos", "Hermonthis", "Latopolis", "Panopolis",
+            "Lycopolis", "Cynopolis", "Oxyrynchus", "Bubastis", "Tanis", "Sais",
+            "Buto", "Mendes", "Busiris", "Sebennytos", "Athribis", "Leontopolis",
+            "Xois", "Pelusium", "Momemphis", "Papremis", "Marea", "Cercesura"
+          ],
+          "sources": [
+            "Strabo, Geography, book 17, chapter 1, translated by H. C. Hamilton and W. Falconer (1857), https://www.gutenberg.org/ebooks/44886",
+            "Herodotus, Histories, book 2, translated by G. C. Macaulay (1890), https://www.gutenberg.org/ebooks/2707"
+          ]
+        }
+      },
+      "effects": []
+    },
+    "phoenicia": {
+      "source": {
+        "civilization": {
+          "name": "Phoenicia",
+          "cities": [
+            "Tyre", "Sidon", "Gebal", "Arvad", "Berytus", "Sarepta",
+            "Accho", "Ecdippa", "Marathus", "Simyra", "Botrys", "Dor",
+            "Citium", "Utica", "Carthage", "Gades", "Lixus", "Motya",
+            "Hadrumetum", "Hippo", "Leptis", "Thapsus", "Nora", "Sulcis",
+            "Tharros", "Caralis", "Panormus", "Malaca", "Abdera", "Tingis"
+          ],
+          "sources": [
+            "George Rawlinson, History of Phoenicia (1889), chapters 4 and 5, https://www.gutenberg.org/ebooks/2331"
+          ]
+        }
+      },
+      "effects": []
     }
   }
 }

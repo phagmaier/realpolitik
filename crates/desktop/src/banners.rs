@@ -6,7 +6,12 @@ use crate::wording;
 pub(crate) struct Banner {
     pub(crate) at: Hex,
     pub(crate) name: String,
-    pub(crate) own: Option<Details>,
+    pub(crate) facts: Facts,
+}
+
+pub(crate) enum Facts {
+    Own(Details),
+    Foreign { owner: String },
 }
 
 pub(crate) struct Details {
@@ -24,17 +29,18 @@ pub(crate) enum Work {
 pub(crate) fn all(view: &View) -> impl Iterator<Item = Banner> {
     let own = view.observation.cities.iter().map(|city| Banner {
         at: city.at,
-        name: wording::city(city.city),
-        own: Some(details(view, city)),
+        name: city.name.clone(),
+        facts: Facts::Own(details(view, city)),
     });
     let seen = view.observation.map.tiles.iter();
-    let foreign = seen
-        .filter(|(_, seen)| seen.foreign_city)
-        .map(|(&at, seen)| Banner {
+    let foreign = seen.filter_map(|(&at, seen)| {
+        let owner = view.empire(seen.foreign_owner?).to_owned();
+        Some(Banner {
             at,
-            name: seen.foreign_owner.map(wording::empire).unwrap_or_default(),
-            own: None,
-        });
+            name: seen.foreign_city.clone()?,
+            facts: Facts::Foreign { owner },
+        })
+    });
     own.chain(foreign)
 }
 

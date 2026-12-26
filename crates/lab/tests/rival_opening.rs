@@ -141,6 +141,7 @@ fn world(tiles: BTreeMap<Hex, TileDefinition>, rivers: Vec<[Hex; 2]>) -> WorldDe
         sources: Vec::new(),
         rivals: vec![RivalDefinition {
             actor: RIVAL,
+            civilization: None,
             computer: true,
             sources: Vec::new(),
         }],
@@ -149,6 +150,7 @@ fn world(tiles: BTreeMap<Hex, TileDefinition>, rivers: Vec<[Hex; 2]>) -> WorldDe
             at: settler.at,
         },
         actor: HUMAN,
+        civilization: None,
         units: others.into_iter().chain(rivals).collect(),
     }
 }

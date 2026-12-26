@@ -44,7 +44,7 @@ fn banners_and_choices(name: &str, screen: Display) {
         measure(&stage, &mut table, &format!("banners-{name}"));
         let capture = stage.capture();
         let texts = map_texts(&table);
-        assert!(texts.iter().any(|(text, _)| text == "Empire 2"));
+        assert!(texts.iter().any(|(text, _)| text == "Phoenicia"));
         measure_texts(&capture, &texts, "banners");
         let mut shown = 0;
         for city in &cities {

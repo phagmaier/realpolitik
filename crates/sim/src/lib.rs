@@ -6,6 +6,7 @@ mod effects;
 mod exploration;
 mod hex;
 mod movement;
+mod naming;
 mod quantity;
 mod research;
 mod rulebook;

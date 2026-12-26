@@ -383,7 +383,7 @@ fn a_foreign_city_shows_only_once_seen_and_stays_on_the_map_afterwards() {
     let centers = |step: usize| -> Vec<Value> {
         let tiles = map(&run[step])["tiles"].as_array().unwrap().iter();
         tiles
-            .filter(|seen| seen["foreign_city"] == true)
+            .filter(|seen| seen["foreign_city"] == "Tyre")
             .map(|seen| seen["tile"]["at"].clone())
             .collect()
     };

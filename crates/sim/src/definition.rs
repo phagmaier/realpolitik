@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::exploration::{ActorId, Exploration, UnitDefinition};
 use crate::hex::{Hex, MapSize};
+use crate::naming::Naming;
 use crate::{Content, Effects, Rulebook};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,6 +24,8 @@ pub struct WorldDefinition {
     pub settler: Settler,
     #[serde(default)]
     pub actor: ActorId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub civilization: Option<String>,
     #[serde(default)]
     pub units: Vec<UnitDefinition>,
 }
@@ -31,6 +34,8 @@ pub struct WorldDefinition {
 #[serde(deny_unknown_fields)]
 pub struct RivalDefinition {
     pub actor: ActorId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub civilization: Option<String>,
     #[serde(default)]
     pub computer: bool,
     #[serde(default)]
@@ -223,6 +228,41 @@ impl WorldDefinition {
                 .insert(building.id.clone(), building.cost);
         }
         Ok(rules)
+    }
+
+    pub(crate) fn naming(&self, content: &Content) -> Result<Vec<Naming>, InvalidDefinition> {
+        let seats: Vec<_> = std::iter::once(&self.civilization)
+            .chain(self.rivals.iter().map(|rival| &rival.civilization))
+            .map(Option::as_deref)
+            .collect();
+        for (seat, chosen) in seats.iter().enumerate() {
+            if let Some(id) = chosen
+                && content.civilization(id).is_none()
+            {
+                let field = match seat {
+                    0 => "civilization".into(),
+                    seat => format!("rivals[{}].civilization", seat - 1),
+                };
+                return Err(invalid(field, format!("unknown civilization {id:?}")));
+            }
+        }
+        let all = content.civilizations().map(|(id, _)| id);
+        let unchosen = all.clone().filter(|&id| !seats.contains(&Some(id)));
+        let mut next = unchosen.chain(all.cycle());
+        let seats: Vec<_> = seats
+            .iter()
+            .map(|chosen| chosen.unwrap_or_else(|| next.next().expect("validated content")))
+            .collect();
+        let sharing = |seats: &[&str], id| seats.iter().filter(|&&other| other == id).count();
+        Ok(seats
+            .iter()
+            .enumerate()
+            .map(|(seat, id)| {
+                let civilization = content.civilization(id).expect("checked above");
+                let share = sharing(&seats[..seat], *id);
+                Naming::new(self.seed, id, civilization, share, sharing(&seats, *id))
+            })
+            .collect())
     }
 
     pub(crate) fn starts(

@@ -4,15 +4,15 @@
 
 ## Pickup
 
-- **Next: RP-044.** RP-046, RP-018, RP-019, RP-024 and RP-031 depend on nothing and can go ahead at any time. IDs name tasks; the order on this page is the order of work.
-- **Last done: RP-043** on 2026-12-26. Every production choice shows its time and [what it would change](rules/settlement.md#production) in the city, and the player's banners show growth, current work and turns left. [Evidence](evidence/rp-043.md). All lab, desktop, session, simulation and rival checks, Clippy and formatting passed.
-- **Still valid:** the [real-window evidence](evidence/rp-043.md#real-window), until `content/`, `crates/*/src`, the opening scenario, the fonts or the locked shell change.
-- **Out of date:** the RP-016 turn [timings](evidence/rp-016.md), last [rerun for RP-017](evidence/rp-017.md#reruns). RP-039 changed `crates/session`, path searches in `crates/sim` and the map drawing, and the laptop was on battery, so they were not repeated. Rivals follow the same rules as before. RP-018 needs a fresh baseline anyway; take it on AC power before changing anything. Frame times were [measured again](evidence/rp-043.md#real-window) for RP-043 and still hold.
+- **Next: RP-045.** RP-046, RP-018, RP-019, RP-024 and RP-031 depend on nothing and can go ahead at any time. IDs name tasks; the order on this page is the order of work.
+- **Last done: RP-044** on 2026-12-26. Empires are Egypt and Phoenicia, and their cities have [sourced historical names](research/civilizations.md) that never repeat in a game. [Evidence](evidence/rp-044.md). All lab, desktop, session, simulation and rival checks, Clippy and formatting passed.
+- **Still valid:** the [real-window evidence](evidence/rp-044.md#real-window), until `content/`, `crates/*/src`, the opening scenario, the fonts or the locked shell change.
+- **Out of date:** the RP-016 turn [timings](evidence/rp-016.md), last [rerun for RP-017](evidence/rp-017.md#reruns). RP-039 changed `crates/session`, path searches in `crates/sim` and the map drawing, and the laptop was on battery, so they were not repeated. Rivals follow the same rules as before. RP-018 needs a fresh baseline anyway; take it on AC power before changing anything. Frame times were [measured again](evidence/rp-044.md#real-window) for RP-044 and still hold.
 - **Owner build 1 is answered.** The [record](evidence/owner-build-1.md) traces every point to a task. Turn rhythm, city management and the map are the owner's high priorities; the atlas stays, but the world in it should come alive. The owner noticed nothing wrong.
 - **Known limit from RP-016:** zoomed all the way out with yields shown, the figures of neighboring hexes [run into each other](evidence/rp-016.md#limits). The owner wants it fixed; RP-045 does.
 - **Known limit from RP-014:** a wider probe of seeds 200 to 299 passed the same checks except seed 206. There the other seat held 20 cities, and the rival stopped at two: its settler spent rounds 77 to 99 walking to better sites that proved taken, and never tried the one poor hill still open. Judge this with the rival's later strategy work, not by tuning to one seed.
 - **Known limit from RP-041:** a computer rival's scout does not [remember units that blocked it](evidence/rp-041.md#why-a-scout-remembers-rivals), so one unit parked in a pass can keep it walking to and fro. The player's scouts do remember. Give rivals the same memory with their later strategy work, not before RP-018, which has to show that their decisions stay the same.
-- **Saves are format 4.** Older saves are refused. RP-019 and RP-046 each change what a save holds; each takes the next number.
+- **Saves are format 5.** Older saves are refused. RP-019 and RP-046 each change what a save holds; each takes the next number.
 - **Retired unstarted:** RP-001 to RP-008 on 2026-12-25, when the owner redirected the game toward Vox Populi. Their route fixture is now RP-020. Do not reuse those IDs.
 - **Review boundary:** M1 is reviewed through `898a8b6a3c65b79e55914a251210dd4fbbca8aff`. M2's review starts after it, so it also covers the RP-017 fixes. Review to a fixed end revision, never a moving branch.
 - **Checks:** commands below are targets that each task creates; [Commands](../AGENTS.md#commands) lists the ones that exist. Run them from the workspace root and keep the reproduced outcome or failing input.
@@ -49,11 +49,7 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
 
 ### What build 1 asked for
 
-- [ ] **RP-044 — Name the cities and their peoples.** No dependency. [Names](SPEC.md#cities).
-  - Choose the first two of the eight civilizations. Give each a name and a list of at least 20 historical city names with a source, as content that RP-035 builds on. Compile the lists from history, never from another game's. Replace "Empire 2" and "City 2" everywhere.
-  - Check `cargo test -p lab --test names`: names never repeat in a game, even when a list runs out, and survive a save. The same seed gives the same names. Seeing one foreign city says nothing about how many there are.
-
-- [ ] **RP-045 — Read the map at every zoom.** Depends on RP-044. [Camera and zoom](SPEC.md#interface).
+- [ ] **RP-045 — Read the map at every zoom.** No dependency. [Camera and zoom](SPEC.md#interface).
   - Stop the camera from showing mostly blank paper, choose what to draw at each zoom, and tint territory. Make unexplored land look unexplored rather than missing, and tell it apart from land out of sight. The yellow ring around a placed citizen [touches the yields above it](evidence/rp-042.md#limits); keep them apart.
   - Check `cargo test -p desktop --test map`: from every hex and at five zooms, no text touches another or falls below 13 points, and the view never passes the spec's edge. Own, foreign and unclaimed land differ in a grayscale capture. Then rerun `full_size`, because this redraws the map.
 
@@ -105,8 +101,8 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
   - Add all 40 resources with the improvements they need, 12 natural wonders, and ruins that reward the first visitor. Rivals explore for them and value sites by them. A find should give a reason to settle somewhere else.
   - Check `generate` again on 200 seeds: two different luxuries within reach of every start, and every resource placed somewhere. A ruin pays one seat once, across saves and replays. Report how often a find in the first 50 rounds changes the best known city site; if it rarely does, change what there is to find. Nothing out of sight shows in a yield, preview or refusal.
 
-- [ ] **RP-026 — Start a new game.** Depends on RP-025 and RP-044. [Setup](SPEC.md#how-a-campaign-runs), [city-states](SPEC.md#city-states).
-  - Open on a setup screen with an optional seed, in place of the fixed opening. City-states are seats that hold one city and develop it; they do not deal until M4. Name all eight empires and all 16 city-states.
+- [ ] **RP-026 — Start a new game.** Depends on RP-025. [Setup](SPEC.md#how-a-campaign-runs), [city-states](SPEC.md#city-states).
+  - Open on a setup screen with an optional seed, in place of the fixed opening. City-states are seats that hold one city and develop it; they do not deal until M4. Name all eight empires and all 16 city-states, so that no two seats [share a civilization](SPEC.md#round-order).
   - Check `cargo test -p lab --test campaign`: on five seeds, eight computer empires and 16 city-states play 100 rounds without a refused order, a stall or an empty queue, and a resumed game matches. In the window, start by pointer and by keyboard; a failed setup leaves the current game alone. Record the turn wait at round 100, the first on a real world.
 
 - [ ] **RP-047 — Find your way around a large world.** Depends on RP-026 and RP-045. [Minimap](SPEC.md#interface).
@@ -164,7 +160,7 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
 ### Identity and evidence
 
 - [ ] **RP-035 — Play a civilization.** Depends on RP-033 and RP-034. [Content targets](SPEC.md#content-targets).
-  - Add four civilizations, two of them from RP-044, each with one ability and three unique units, buildings or improvements. Cite a source for each historical claim and give one example of when the ability is not the best move. Setup shows strengths and limits.
+  - Add four civilizations, two of them [Egypt and Phoenicia](research/civilizations.md), each with one ability and three unique units, buildings or improvements. Cite a source for each historical claim and give one example of when the ability is not the best move. Setup shows strengths and limits.
   - The first ability that effects cannot express becomes a [named rule](adr/0002-content-effects.md#decision). Make the lab report their share, which must stay under one in ten.
   - Check `cargo test -p lab --test civilizations`: each unique replaces or adds what it says, and no crate names a civilization outside a named rule. Rivals play all four in `campaign`, and each example runs as a scenario.
 

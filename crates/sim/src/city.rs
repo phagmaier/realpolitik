@@ -35,6 +35,7 @@ pub struct CityReport {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct CityView {
     pub city: CityId,
+    pub name: String,
     pub at: Hex,
     pub population: u32,
     pub output: Output,
@@ -59,6 +60,7 @@ pub struct CityView {
 pub(crate) struct City {
     pub(crate) id: CityId,
     pub(crate) at: Hex,
+    pub(crate) name: String,
     pub(crate) territory: BTreeSet<Hex>,
     claims: u32,
     culture_stored: Quantity,
@@ -305,7 +307,7 @@ impl Observation {
 }
 
 impl City {
-    pub(crate) fn new(id: CityId, at: Hex, view: &MapView, cities: &[City]) -> Self {
+    pub(crate) fn new(id: CityId, name: String, at: Hex, view: &MapView, cities: &[City]) -> Self {
         let territory = view
             .size
             .hexes_within(at, 1)
@@ -314,6 +316,7 @@ impl City {
         City {
             id,
             at,
+            name,
             territory,
             claims: 0,
             culture_stored: Quantity::ZERO,
@@ -429,6 +432,7 @@ impl City {
         let (ledger, worked_tiles) = self.output(rules, effects, round);
         CityView {
             city: self.id,
+            name: self.name.clone(),
             at: self.at,
             population: self.population,
             output: ledger.total,

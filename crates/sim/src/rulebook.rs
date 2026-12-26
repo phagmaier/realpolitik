@@ -44,6 +44,11 @@ impl Rulebook {
         &self.content
     }
 
+    pub fn civilization_name(&self, id: &str) -> Option<&str> {
+        let civilization = self.content.civilization(id)?;
+        Some(&civilization.name)
+    }
+
     pub fn product(&self, id: &str) -> Option<Product<'_>> {
         let (id, entry) = self.content.entries.get_key_value(id)?;
         let (kind, cost) = match &entry.source {
