@@ -1,4 +1,5 @@
 mod computer;
+mod notices;
 mod replay;
 mod save;
 mod standing;
@@ -7,6 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 pub use computer::RivalTurn;
+use notices::Journal;
+pub use notices::{News, Notice, Travel};
 pub use replay::Input;
 use replay::{Instructed, Record};
 use rivals::Memory;
@@ -18,6 +21,7 @@ pub struct Session {
     initial: WorldDefinition,
     content_id: u64,
     world: World,
+    journal: Journal,
     history: Vec<Record>,
     memories: BTreeMap<ActorId, Memory>,
     standing: BTreeMap<UnitId, Standing>,
@@ -30,6 +34,7 @@ pub struct Session {
 #[derive(Debug, Default)]
 pub struct Committed {
     pub events: Vec<Event>,
+    pub travel: Vec<Travel>,
     pub halted: Vec<Halted>,
     pub autosave_error: Option<String>,
 }
@@ -43,6 +48,7 @@ impl Session {
                 .collect(),
             initial,
             content_id: sim::fingerprint(&rules),
+            journal: Journal::new(&world),
             world,
             history: Vec::new(),
             standing: BTreeMap::new(),
@@ -69,14 +75,17 @@ impl Session {
 
     pub fn play(&mut self, actor: ActorId, order: &Order) -> Result<Committed, Refusal> {
         let round = self.world.round();
+        let mut travel = Vec::new();
+        let mut events = self.give(actor, order, &mut travel)?;
+        while self.memories.contains_key(&self.world.map().actor) {
+            events.pop();
+            events.push(self.play_computer_turn(&mut travel));
+        }
         let mut committed = Committed {
-            events: self.give(actor, order)?,
+            events,
+            travel,
             ..Committed::default()
         };
-        while self.memories.contains_key(&self.world.map().actor) {
-            committed.events.pop();
-            committed.events.push(self.play_computer_turn());
-        }
         if self.world.round() != round {
             self.continue_standing(&mut committed);
             committed.autosave_error = self
@@ -87,9 +96,14 @@ impl Session {
         Ok(committed)
     }
 
-    fn give(&mut self, actor: ActorId, order: &Order) -> Result<Vec<Event>, Refusal> {
+    fn give(
+        &mut self,
+        actor: ActorId,
+        order: &Order,
+        travel: &mut Vec<Travel>,
+    ) -> Result<Vec<Event>, Refusal> {
         let by_human = self.human_turn();
-        let mut events = self.record(actor, order, false)?;
+        let mut events = self.record(actor, order, false, travel)?;
         if by_human {
             if let Some(unit) = standing::commanded_unit(order) {
                 self.dismiss(unit);
@@ -106,19 +120,25 @@ impl Session {
         actor: ActorId,
         order: &Order,
         from_standing: bool,
+        travel: &mut Vec<Travel>,
     ) -> Result<Vec<Event>, Refusal> {
         let round = self.world.round();
-        let outcome = self.advance(actor, order);
+        let outcome = self.advance(actor, order, travel);
         let record = Record::new(round, actor, order, from_standing, &outcome, &self.world);
         self.history.push(record);
         outcome
     }
 
-    fn advance(&mut self, actor: ActorId, order: &Order) -> Result<Vec<Event>, Refusal> {
+    fn advance(
+        &mut self,
+        actor: ActorId,
+        order: &Order,
+        travel: &mut Vec<Travel>,
+    ) -> Result<Vec<Event>, Refusal> {
         if actor != self.world.map().actor {
             return Err(Refusal::NotYourTurn);
         }
-        let mut events = self.world.apply(order)?;
+        let mut events = self.journal.apply(&mut self.world, order, travel)?;
         if matches!(order, Order::EndTurn) {
             let mut next = self.world.seat() + 1;
             let mut round = self.world.round();
@@ -126,7 +146,9 @@ impl Session {
                 next = 0;
                 round += 1;
             }
-            events.push(Event::Settled(self.world.begin_turn(next, round)));
+            let settlement = self.world.begin_turn(next, round);
+            self.journal.open(&self.world, Some(&settlement));
+            events.push(Event::Settled(settlement));
         }
         Ok(events)
     }

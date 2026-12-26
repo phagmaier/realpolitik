@@ -17,9 +17,21 @@ pub const FOOD_PER_CITIZEN: i64 = 2;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct CityId(pub u32);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PopulationChange {
+    Grew(u32),
+    Starved(u32),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct CityReport {
     pub city: CityId,
+    #[serde(skip)]
+    pub at: Hex,
+    #[serde(skip)]
+    pub population_change: Option<PopulationChange>,
+    #[serde(skip)]
+    pub blocked: Option<String>,
     pub ledger: Ledger,
     pub food_surplus: Quantity,
     pub food_stored: Quantity,
@@ -406,7 +418,7 @@ impl City {
         claimed: Option<Hex>,
     ) -> CityReport {
         let food_surplus = food_surplus(ledger.total, self.population);
-        self.feed(food_surplus);
+        let population_change = self.feed(food_surplus);
         let production = self.produce(ledger.total.production, &rules.book);
         self.culture_stored = self.culture_stored + ledger.total.culture;
         if let Some(tile) = claimed {
@@ -415,6 +427,13 @@ impl City {
         }
         CityReport {
             city: self.id,
+            at: self.at,
+            population_change,
+            blocked: if production.lost > Quantity::ZERO {
+                self.queue.first().cloned()
+            } else {
+                None
+            },
             claimed,
             culture_stored: self.culture_stored,
             ledger,
@@ -453,18 +472,22 @@ impl City {
         }
     }
 
-    fn feed(&mut self, surplus: Quantity) {
+    fn feed(&mut self, surplus: Quantity) -> Option<PopulationChange> {
         let balance = self.food_stored + surplus;
         let cost = Quantity::whole(food_to_grow(self.population));
         if balance >= cost {
             self.population += 1;
             self.food_stored = balance - cost;
+            Some(PopulationChange::Grew(self.population))
         } else if balance >= Quantity::ZERO {
             self.food_stored = balance;
+            None
         } else {
             self.food_stored = Quantity::ZERO;
+            let previous = self.population;
             self.population = (self.population - 1).max(1);
             self.release_surplus_locks();
+            (self.population < previous).then_some(PopulationChange::Starved(self.population))
         }
     }
 

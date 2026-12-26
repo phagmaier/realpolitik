@@ -4,14 +4,14 @@
 
 ## Pickup
 
-- **Next: RP-046.** RP-018, RP-019 and RP-024 depend on nothing and can go ahead at any time, and so can RP-031. IDs name tasks; the order on this page is the order of work.
-- **Last done: RP-045** on 2026-12-26. The map fills the view, shows less from further away, tints territory and draws unexplored land as its own kind. [Evidence](evidence/rp-045.md). All desktop checks, Clippy and formatting passed. Only `crates/desktop` changed, so the lab, simulation, session and rival checks were not repeated.
-- **Still valid:** the [real-window evidence](evidence/rp-045.md#real-window), until `content/`, `crates/*/src`, the opening scenario, the fonts or the locked shell change.
-- **Out of date:** the RP-016 turn [timings](evidence/rp-016.md), last [rerun for RP-017](evidence/rp-017.md#reruns). RP-039 changed `crates/session`, path searches in `crates/sim` and the map drawing, and the laptop was on battery, so they were not repeated. Rivals follow the same rules as before. RP-018 needs a fresh baseline anyway; take it on AC power before changing anything. Frame times were [measured again](evidence/rp-045.md#real-window) for RP-045 and still hold.
+- **Next: RP-018.** Take the baseline on AC power before changing anything. RP-019, RP-024 and RP-031 also depend on nothing. IDs name tasks; the order on this page is the order of work.
+- **Last done: RP-046** on 2026-12-26. The opening is ready for a [second look](#what-build-1-asked-for). Units travel along visible paths, events mark the map and the log keeps them by round. [Evidence](evidence/rp-046.md).
+- **Still valid:** the [real-window evidence](evidence/rp-046.md#real-window), until `content/`, `crates/*/src`, the opening scenario, the fonts or the locked shell change. The moving-unit run was on battery, not an AC certification.
+- **Out of date:** the RP-016 turn [timings](evidence/rp-016.md), last [rerun for RP-017](evidence/rp-017.md#reruns). Standing orders and the event log now run before the autosave. The rival planner still uses the same rules.
 - **Owner build 1 is answered.** The [record](evidence/owner-build-1.md) traces every point to a task. Turn rhythm, city management and the map are the owner's high priorities; the atlas stays, but the world in it should come alive. The owner noticed nothing wrong.
 - **Known limit from RP-014:** a wider probe of seeds 200 to 299 passed the same checks except seed 206. There the other seat held 20 cities, and the rival stopped at two: its settler spent rounds 77 to 99 walking to better sites that proved taken, and never tried the one poor hill still open. Judge this with the rival's later strategy work, not by tuning to one seed.
 - **Known limit from RP-041:** a computer rival's scout does not [remember units that blocked it](evidence/rp-041.md#why-a-scout-remembers-rivals), so one unit parked in a pass can keep it walking to and fro. The player's scouts do remember. Give rivals the same memory with their later strategy work, not before RP-018, which has to show that their decisions stay the same.
-- **Saves are format 5.** Older saves are refused. RP-019 and RP-046 each change what a save holds; each takes the next number.
+- **Saves are format 6.** Older saves are refused. RP-019 takes the next number for improvements, including the ones recorded in the event log.
 - **Retired unstarted:** RP-001 to RP-008 on 2026-12-25, when the owner redirected the game toward Vox Populi. Their route fixture is now RP-020. Do not reuse those IDs.
 - **Review boundary:** M1 is reviewed through `898a8b6a3c65b79e55914a251210dd4fbbca8aff`. M2's review starts after it, so it also covers the RP-017 fixes. Review to a fixed end revision, never a moving branch.
 - **Checks:** commands below are targets that each task creates; [Commands](../AGENTS.md#commands) lists the ones that exist. Run them from the workspace root and keep the reproduced outcome or failing input.
@@ -48,12 +48,7 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
 
 ### What build 1 asked for
 
-- [ ] **RP-046 — Notice what changed.** No dependency. [Motion and log](SPEC.md#interface).
-  - Move units along their path, mark each event in the spec's list where it happened, and name what a discovery unlocked. Keep every alert in a log by round. Add the motion setting to the settings screen.
-  - Decide whether a new turn should open on its first decision. Asking for it is [25 of the 462 presses](evidence/rp-040.md#what-still-repeats) in a scripted 60 rounds, but going there at once would hide what changed.
-  - The window works out alerts by comparing two views. The log belongs in the save, so the session must record what happened and where; the window words it.
-  - Check `cargo test -p desktop --test notices`: each kind of event makes one entry that leads to its place and survives a save. Entries are the same with motion off. Input during a movement acts at once, and nothing out of sight is mentioned. Then rerun `full_size` with units moving.
-  - **A second look at build 1.** The owner can replay the opening. Question: did you have to repeat a decision, and does the map feel better? Later work does not wait for the answer.
+**A second look at build 1.** Replay the opening from a new game. Did you have to repeat a decision, and does the map feel better? [Presses and controls](evidence/rp-046.md#the-opening). Later work does not wait for the answer. The [original feedback](evidence/owner-build-1.md) also names the work that needs a generated world first.
 
 ### Speed and groundwork
 
@@ -63,7 +58,7 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
   - Check `cargo test -p sim --test journeys`: on 200 random maps both searches agree on every hex's turns, cost, certainty and route. Then repeat the timed scale run. Aim for a p95 under 2.3 s, and record where the time went if it misses.
 
 - [ ] **RP-019 — Let content add an improvement.** No dependency. [Effects](adr/0002-content-effects.md#decision).
-  - Farm and mine are a Rust enum today, and only mines can be counted by an effect. Make improvements content entries and count any of them by ID.
+  - Farm and mine are a Rust enum today, and only mines can be counted by an effect. Make improvements content entries and count any of them by ID. The log must still name a finished improvement after loading.
   - A save stores improved hexes, and unfinished projects, as whole tiles with their final yields. Nothing else changes a tile yet, so this is harmless now, but a finishing farm would erase a road or a new feature. Store only the change.
   - The M1 tests read the shipped rules, so tuning content would break them. Give the lab a `--rules <file>` option and those tests a frozen copy of today's rules.
   - Check `cargo test -p lab --test improvements`: an improvement added only in JSON is built by a worker, chosen by the rival planner, counted by an effect and restored from a save halfway through. The window draws it with a default symbol. A bad terrain or reference fails on load and names the field.
@@ -164,7 +159,7 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
   - Check `cargo test -p desktop --test handbook`: every content entry has one, a changed amount changes the text, and search works by pointer and by keyboard. Measure the text in a real window at both reference sizes.
 
 - [ ] **RP-051 — Hear what happened.** Depends on RP-046. [Sound](SPEC.md#interface).
-  - Add a few short, quiet, original cues for the events RP-046 marks, with a volume setting. List each in the [asset ledger](ASSETS.md). Music and the remaining cues stay in M8.
+  - Add a few short, quiet, original cues for the [events RP-046 marks](evidence/rp-046.md), with a volume setting. Loading the log must not play old cues. List each in the [asset ledger](ASSETS.md). Music and the remaining cues stay in M8.
   - Check `cargo test -p desktop --test sound`: each event asks for its cue once, a busy turn does not pile them up, and a missing sound device leaves the game playable and silent. Whether they sound right is for the owner to judge.
 
 - [ ] **RP-037 — Measure the early empire.** Depends on every other M2 task except RP-038. [Performance](SPEC.md#hardware-and-performance).

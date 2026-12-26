@@ -10,9 +10,9 @@ use serde_json::value::{RawValue, to_raw_value};
 use sim::{ActorId, Hex, Position, UnitId, World, WorldDefinition, fingerprint};
 
 use crate::replay::Instructed;
-use crate::{Record, Session, Standing, computer, content, standing};
+use crate::{Journal, Notice, Record, Session, Standing, computer, content, standing};
 
-const FORMAT_VERSION: u32 = 5;
+const FORMAT_VERSION: u32 = 6;
 const RULES_VERSION: u32 = 1;
 
 #[derive(Serialize, Deserialize)]
@@ -32,6 +32,7 @@ struct Save<'a> {
     initial: Cow<'a, WorldDefinition>,
     position: Position<'a>,
     history: Cow<'a, [Record]>,
+    notices: Cow<'a, [Notice]>,
     memories: Cow<'a, BTreeMap<ActorId, Memory>>,
     standing: Cow<'a, BTreeMap<UnitId, Standing>>,
     detours: Cow<'a, BTreeMap<UnitId, BTreeSet<Hex>>>,
@@ -47,6 +48,7 @@ impl Session {
             initial: Cow::Borrowed(&self.initial),
             position: self.world.position(),
             history: Cow::Borrowed(&self.history),
+            notices: Cow::Borrowed(self.notices()),
             memories: Cow::Borrowed(&self.memories),
             standing: Cow::Borrowed(&self.standing),
             detours: Cow::Borrowed(&self.detours),
@@ -98,6 +100,7 @@ impl Session {
         Ok(Self {
             initial: save.initial.into_owned(),
             content_id: file.content_id,
+            journal: Journal::restore(&world, save.notices.into_owned())?,
             world,
             history: save.history.into_owned(),
             memories: save.memories.into_owned(),

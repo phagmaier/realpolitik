@@ -8,6 +8,16 @@ pub(crate) fn title(id: &str) -> String {
     capitalized(&id.replace('_', " "))
 }
 
+pub(crate) fn unlocks(book: &sim::Rulebook, id: &str) -> String {
+    book.unlocks(id)
+        .map(|unlocked| match unlocked {
+            sim::Unlocked::Building(id) => title(id),
+            sim::Unlocked::Improvement(improvement) => title(improvement.id()),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 pub(crate) fn capitalized(text: &str) -> String {
     let mut letters = text.chars();
     match letters.next() {

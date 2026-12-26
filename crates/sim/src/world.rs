@@ -121,7 +121,8 @@ pub struct Settlement {
     pub cities: Vec<CityReport>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Refusal {
     NotYourTurn,
     NoSuchUnit(UnitId),
@@ -506,9 +507,17 @@ impl World {
     }
 
     pub fn apply(&mut self, order: &Order) -> Result<Vec<Event>, Refusal> {
+        self.apply_with_steps(order, |_, _, _| {})
+    }
+
+    pub fn apply_with_steps(
+        &mut self,
+        order: &Order,
+        step: impl FnMut(&World, Hex, Unit),
+    ) -> Result<Vec<Event>, Refusal> {
         let actor = &mut self.actors[self.seat];
         match order {
-            Order::Move { unit, path } => Ok(vec![self.move_unit(*unit, path)?]),
+            Order::Move { unit, path } => Ok(vec![self.move_unit(*unit, path, step)?]),
             Order::FoundCity { settler } => {
                 let events = actor.found_city(*settler, &self.naming[self.seat])?;
                 self.reveal();
@@ -560,6 +569,18 @@ impl World {
 
     pub fn map(&self) -> &MapView {
         &self.actors[self.seat].exploration.view
+    }
+
+    pub fn met(&self) -> &BTreeSet<ActorId> {
+        &self.actors[self.seat].exploration.met
+    }
+
+    pub fn visible_to(&self, seat: usize, at: Hex) -> bool {
+        self.actors[seat].exploration.view.visible.contains(&at)
+    }
+
+    pub fn pending(&self) -> &VecDeque<crate::Delivery> {
+        &self.actors[self.seat].empire.civilians.pending
     }
 
     pub fn observe(&self) -> Observation {

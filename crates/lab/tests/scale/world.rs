@@ -6,7 +6,7 @@ use std::path::Path;
 use rivals::{Memory, Turn};
 use serde::Serialize;
 use serde_json::{Value, json};
-use session::Session;
+use session::{News, Notice, Session};
 use sim::{
     ActorId, Hex, Improvement, MapDefinition, MapSize, Order, RivalDefinition, Settler, Terrain,
     TileDefinition, UnitDefinition, UnitId, UnitKind, WORK_RADIUS, WorldDefinition, Yields,
@@ -474,6 +474,11 @@ pub fn write_save(path: &Path, holdings: &Holdings) {
     let session = Session::new(definition.clone(), &holdings.rules).unwrap();
     session.save(path).unwrap();
     edit(path, |payload| {
+        payload["notices"] = json!([Notice {
+            round: ROUND,
+            at: land.centers(HUMAN)[0],
+            kind: News::Turn,
+        }]);
         let position = &mut payload["position"];
         position["round"] = json!(ROUND);
         for actor in position["actors"].as_array_mut().unwrap() {

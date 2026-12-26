@@ -2,7 +2,7 @@ use rivals::{Decision, Turn};
 use serde::Serialize;
 use sim::{ActorId, Event, Observation, Order, Rulebook, Unresolved, WorldDefinition, fingerprint};
 
-use crate::Session;
+use crate::{Session, Travel};
 
 const ORDER_LIMIT: usize = 4096;
 
@@ -36,16 +36,20 @@ impl Session {
         self.trace.as_mut().map(std::mem::take).unwrap_or_default()
     }
 
-    pub(crate) fn play_computer_turn(&mut self) -> Event {
+    pub(crate) fn play_computer_turn(&mut self, travel: &mut Vec<Travel>) -> Event {
         let actor = self.world.map().actor;
         let mut memory = self.memories.remove(&actor).expect("computer seat");
         let mut turn = Turn::new(&mut memory);
-        let handoff = self.follow(|observation, book| turn.next(observation, book));
+        let handoff = self.follow(travel, |observation, book| turn.next(observation, book));
         self.memories.insert(actor, memory);
         handoff
     }
 
-    fn follow(&mut self, mut plan: impl FnMut(&Observation, &Rulebook) -> Decision) -> Event {
+    fn follow(
+        &mut self,
+        travel: &mut Vec<Travel>,
+        mut plan: impl FnMut(&Observation, &Rulebook) -> Decision,
+    ) -> Event {
         let actor = self.world.map().actor;
         let round = self.world.round();
         let observation = self
@@ -63,7 +67,7 @@ impl Session {
             } else {
                 plan(&self.world.observe(), self.world.rulebook())
             };
-            let outcome = self.record(actor, &decision.order, false);
+            let outcome = self.record(actor, &decision.order, false, travel);
             let ends = decision.order == Order::EndTurn;
             decisions.push(decision);
             match outcome {
@@ -118,7 +122,7 @@ mod tests {
             let mut game = Session::new(definition, rules).unwrap();
             game.start_trace();
             game.play(ActorId(1), &Order::EndTurn).unwrap();
-            let handoff = game.follow(|_, _| Decision {
+            let handoff = game.follow(&mut Vec::new(), |_, _| Decision {
                 order: order.clone(),
                 ..Decision::finish()
             });

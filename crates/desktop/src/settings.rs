@@ -6,15 +6,35 @@ use serde::{Deserialize, Serialize};
 
 use crate::saves;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Speed {
+    #[default]
+    Normal,
+    Short,
+    Off,
+}
+
+impl Speed {
+    fn normal(&self) -> bool {
+        *self == Self::Normal
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Choices {
     pub(crate) move_on: bool,
+    #[serde(skip_serializing_if = "Speed::normal")]
+    pub(crate) motion: Speed,
 }
 
 impl Default for Choices {
     fn default() -> Self {
-        Self { move_on: true }
+        Self {
+            move_on: true,
+            motion: Speed::Normal,
+        }
     }
 }
 

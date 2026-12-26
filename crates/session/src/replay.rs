@@ -144,7 +144,7 @@ impl Session {
             };
             if playback.history.len() == index {
                 let round = playback.world.round();
-                let _ = playback.give(record.actor, &record.order);
+                let _ = playback.give(record.actor, &record.order, &mut Vec::new());
                 if playback.world.round() != round {
                     playback.continue_standing(&mut Committed::default());
                 }
@@ -172,6 +172,15 @@ impl Session {
                     first_difference(&played, &saved, part.into())
                 ));
             }
+        }
+        if self.notices() != playback.notices() {
+            let played = serde_json::to_value(playback.notices()).unwrap();
+            let saved = serde_json::to_value(self.notices()).unwrap();
+            return Err(format!(
+                "saved notices differ from the result of its {} orders: first difference at {}",
+                self.history.len(),
+                first_difference(&played, &saved, "notices".into())
+            ));
         }
         Ok(playback.world.observe())
     }

@@ -4,7 +4,7 @@ use std::process::Command;
 
 use rivals::{Goal, Memory, Turn};
 use serde_json::{Value, json};
-use session::{Committed, Halted, Instruction, Session, Standing};
+use session::{Committed, Halted, Instruction, News, Session, Standing};
 use sim::{
     ActorId, Event, Hex, Improvement, Observation, Order, Refusal, Unit, UnitId, UnitKind,
     Unresolved,
@@ -457,6 +457,52 @@ fn an_autosave_holds_the_steps_taken_as_the_turn_opened() {
         game.world().observe(),
         "the steps replay as ordinary orders"
     );
+}
+
+#[test]
+fn an_autosave_includes_the_reason_a_standing_order_just_stopped() {
+    let save = file("autosave-halt");
+    let mut game = with_warrior(1, json!([]), &[rival_warrior(5)]);
+    send(&mut game, WARRIOR, 8);
+    game.enable_autosave(&save).unwrap();
+    next_turn(&mut game);
+    let loaded = Session::load(&save, CONTENT).unwrap();
+    let last = loaded.notices().last().unwrap();
+    assert_eq!((last.round, last.at), (2, at(4)));
+    assert_eq!(
+        last.kind,
+        News::Halted {
+            unit: WARRIOR,
+            kind: UnitKind::Warrior,
+            reason: Refusal::Occupied(at(5)),
+        }
+    );
+    assert_eq!(loaded.notices(), game.notices());
+    assert_eq!(loaded.replay(CONTENT).unwrap(), game.world().observe());
+}
+
+#[test]
+fn foreign_travel_never_bridges_a_gap_in_sight() {
+    let units = [
+        unit(HUMAN, SECOND, "warrior", at(3)),
+        unit(RIVAL, SETTLER, "scout", at(0)),
+    ];
+    let mut world = plains(2, json!([]), &units);
+    world["settler"]["at"]["row"] = json!(1);
+    world["units"][0]["at"]["row"] = json!(1);
+    let mut game = open(world);
+    game.play(HUMAN, &Order::EndTurn).unwrap();
+    let order = Order::Move {
+        unit: SETTLER,
+        path: (1..=4).map(at).collect(),
+    };
+    let movement = game.play(RIVAL, &order).unwrap();
+    let paths: Vec<_> = movement
+        .travel
+        .iter()
+        .map(|leg| leg.path.as_slice())
+        .collect();
+    assert_eq!(paths, [&[at(0), at(1)], &[at(3), at(4)]]);
 }
 
 #[test]

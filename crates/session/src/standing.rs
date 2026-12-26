@@ -6,7 +6,7 @@ use sim::{
 };
 
 use crate::replay::Instructed;
-use crate::{Committed, Session};
+use crate::{Committed, News, Session};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -189,6 +189,16 @@ impl Session {
 
     fn halt(&mut self, unit: UnitId, reason: Refusal, committed: &mut Committed) {
         self.dismiss(unit);
+        let walker = self.world.map().unit(unit).expect("standing unit");
+        self.journal.push(
+            self.world.round(),
+            walker.at,
+            News::Halted {
+                unit,
+                kind: walker.kind,
+                reason: reason.clone(),
+            },
+        );
         committed.halted.push(Halted { unit, reason });
     }
 
@@ -214,7 +224,12 @@ impl Session {
                 break;
             }
             let events = self
-                .record(map.actor, &Order::Move { unit: id, path }, true)
+                .record(
+                    map.actor,
+                    &Order::Move { unit: id, path },
+                    true,
+                    &mut committed.travel,
+                )
                 .expect("a step from the player's own route is legal");
             let [
                 Event::Moved {

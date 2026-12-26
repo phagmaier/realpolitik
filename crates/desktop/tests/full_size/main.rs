@@ -7,12 +7,14 @@ mod world;
 
 use std::fs::{self, File};
 use std::path::Path;
-use std::thread::sleep;
+use std::thread::{scope, sleep};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{Color32, Key, Modifiers, PointerButton, Pos2, pos2};
+use eframe::egui::{Color32, Key, Modifiers, PointerButton, Pos2, Rect, pos2};
+use session::Session;
+use sim::Order;
 use window::{Capture, Gesture, LAPTOP, Stage, VirtualHands, wait_for};
-use world::{Holdings, write_save_with_history};
+use world::{HUMAN, Holdings, write_save_with_history};
 
 const PANNING: Duration = Duration::from_secs(10);
 const POINTER_STEP: Duration = Duration::from_millis(4);
@@ -25,6 +27,8 @@ const ZOOM_STEPS_TO_SMALLEST: usize = 4;
 const MIDDLE: Pos2 = pos2(564.0, 376.0);
 const DAY: f64 = 86_400_000.0;
 const CLOCK_TICK: f64 = 10.0;
+const MOVES: usize = 20;
+const MARKED: Color32 = Color32::from_rgb(0xf4, 0xb9, 0x1f);
 
 fn key(hands: &mut VirtualHands, modifiers: Modifiers, key: Key) {
     hands.perform(Gesture::Key(modifiers, key));
@@ -104,27 +108,113 @@ fn sweep(since: Duration) -> Pos2 {
     pos2(750.0 - along, 650.0 - along * 0.8)
 }
 
-fn drag(hands: &mut VirtualHands, time: Duration) {
+fn moves(game: &mut Session) -> Vec<Vec<Key>> {
+    let mut units = game.world().map().units.clone();
+    units.sort_by_key(|unit| unit.id);
+    units[..2 * MOVES]
+        .iter()
+        .copied()
+        .map(|unit| {
+            let map = game.world().map();
+            let mut keys = vec![Key::Enter];
+            let ways = map.journeys(unit);
+            let farthest = ways
+                .destinations()
+                .filter(|&(to, turns)| turns == 0 && to != unit.at && !ways.is_uncertain(to))
+                .max_by_key(|&(to, _)| unit.at.distance(to));
+            if let Some((to, _)) = farthest {
+                let order = Order::Move {
+                    unit: unit.id,
+                    path: ways.route(to),
+                };
+                game.play(HUMAN, &order).unwrap();
+                let horizontal = if unit.at.column < to.column {
+                    Key::ArrowRight
+                } else {
+                    Key::ArrowLeft
+                };
+                let vertical = if unit.at.row < to.row {
+                    Key::ArrowDown
+                } else {
+                    Key::ArrowUp
+                };
+                keys.extend((0..unit.at.column.abs_diff(to.column)).map(|_| horizontal));
+                keys.extend((0..unit.at.row.abs_diff(to.row)).map(|_| vertical));
+                keys.extend([Key::C, Key::M]);
+            }
+            keys
+        })
+        .collect()
+}
+
+fn selection_span(capture: &Capture) -> f32 {
+    let map = Rect::from_min_max(pos2(0.0, 50.0), pos2(800.0, 752.0));
+    let mut bounds = Rect::NOTHING;
+    for (at, color) in capture.within(map) {
+        if color == MARKED {
+            bounds.extend_with(at);
+        }
+    }
+    bounds.size().max_elem().max(0.0) / capture.pixels_per_point
+}
+
+fn drag(hands: &mut VirtualHands, time: Duration, orders: &[Vec<Key>]) {
     hands.perform(Gesture::Point(sweep(Duration::ZERO)));
     hands.perform(Gesture::Button(PointerButton::Primary, true));
     let started = Instant::now();
+    let mut next = 0;
     while started.elapsed() < time {
-        hands.send(Gesture::Point(sweep(started.elapsed())));
+        let since = started.elapsed();
+        if next < orders.len() && since >= time * next as u32 / orders.len() as u32 {
+            for &key in &orders[next] {
+                hands.send(Gesture::Key(Modifiers::NONE, key));
+            }
+            next += 1;
+        }
+        hands.send(Gesture::Point(sweep(since)));
         sleep(POINTER_STEP);
     }
     hands.perform(Gesture::Button(PointerButton::Primary, false));
 }
 
-fn measure_panning(stage: &Stage, hands: &mut VirtualHands, log: &Path, name: &str) {
+fn measure_panning(
+    stage: &Stage,
+    hands: &mut VirtualHands,
+    log: &Path,
+    name: &str,
+    radius: f32,
+    orders: &[Vec<Key>],
+) {
     let already = frames(log).len();
     let busy_before = processor_time(stage);
-    drag(hands, PANNING);
+    let spans = scope(|threads| {
+        let samples = threads.spawn(|| {
+            let start = Instant::now();
+            [1, 5, 9, 13, 17].map(|index| {
+                let ordered = PANNING * index / MOVES as u32;
+                [240, 420].map(|ms| {
+                    let during = ordered + Duration::from_millis(ms);
+                    sleep(during.saturating_sub(start.elapsed()));
+                    selection_span(&stage.capture())
+                })
+            })
+        });
+        drag(hands, PANNING, orders);
+        samples.join().unwrap()
+    });
     let busy = processor_time(stage) - busy_before;
     let drawn = frames(log).split_off(already + 1);
     let gaps = drawn
         .windows(2)
         .map(|pair| elapsed(pair[0].finished, pair[1].finished));
     println!("{name}: {} frames", drawn.len());
+    println!("  span of the selected token and its hex, in points: {spans:?}");
+    assert!(
+        spans.iter().any(|&[early, late]| {
+            early > 2.5 * radius && late > radius && early - late > 0.4 * radius
+        }),
+        "the selected unit was never seen approaching its destination"
+    );
     println!("  between frames: {}", spread(gaps.collect()));
     println!(
         "  drawing one: {}",
@@ -144,7 +234,10 @@ fn measure_panning_across_a_full_size_world() {
     let mut stage = Stage::open(&folder, LAPTOP);
     fs::create_dir_all(stage.saves()).unwrap();
     let save = stage.saves().join("quicksave.json");
-    write_save_with_history(&save, &Holdings::shipped());
+    let holdings = Holdings::shipped();
+    write_save_with_history(&save, &holdings);
+    let mut expected = Session::load(&save, &holdings.rules).unwrap();
+    let orders = moves(&mut expected);
     let log = folder.join("frames.log");
     stage.launch_with(|game| {
         game.env("WAYLAND_DEBUG", "client")
@@ -165,18 +258,22 @@ fn measure_panning_across_a_full_size_world() {
     });
     key(&mut hands, Modifiers::NONE, Key::Y);
     for _ in 0..DRAGS_INLAND {
-        drag(&mut hands, ONE_WAY);
+        drag(&mut hands, ONE_WAY, &[]);
     }
     sleep(SETTLING);
     println!("full screen on {}", stage.renderer());
     println!("peak memory after loading: {} MiB", peak_memory(&stage));
-    for (name, zoom_steps) in [("usual zoom", 0), ("zoomed out", ZOOM_STEPS_TO_SMALLEST)] {
+    let zooms = [
+        ("usual zoom", 0, 36.0),
+        ("zoomed out", ZOOM_STEPS_TO_SMALLEST, 18.0),
+    ];
+    for ((name, zoom_steps, radius), orders) in zooms.into_iter().zip(orders.chunks(MOVES)) {
         for _ in 0..zoom_steps {
             key(&mut hands, Modifiers::NONE, Key::Minus);
         }
         sleep(SETTLING);
         stage.keep_capture(&folder.join(format!("{name}.png")));
-        measure_panning(&stage, &mut hands, &log, name);
+        measure_panning(&stage, &mut hands, &log, name, radius, orders);
     }
 
     let autosave = stage.saves().join("autosave 1.json");
@@ -192,5 +289,12 @@ fn measure_panning_across_a_full_size_world() {
     });
     sleep(SETTLING);
     println!("peak memory after a turn: {} MiB", peak_memory(&stage));
+    let played = Session::load(&autosave, &holdings.rules).unwrap();
+    for unit in &expected.world().map().units {
+        let actual = played.world().map().unit(unit.id).unwrap();
+        assert_eq!(actual.at, unit.at, "unit {}", unit.id.0);
+    }
+    let moved = orders.iter().filter(|keys| keys.contains(&Key::M)).count();
+    println!("{moved} units moved to their expected tiles while panning");
     assert!(stage.close_game(), "the game closed cleanly");
 }

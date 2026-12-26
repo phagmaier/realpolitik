@@ -1,6 +1,7 @@
-use eframe::egui::{Color32, Frame, Margin, Stroke, Ui};
+use eframe::egui::{Button, Color32, Frame, Margin, Stroke, Ui};
 
 use crate::app::{Action, App};
+use crate::settings::Speed;
 use crate::theme;
 
 pub(crate) fn show(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
@@ -28,5 +29,23 @@ pub(crate) fn show(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
         ui.label(theme::quiet(
             "When your order leaves a unit nothing to do, the game goes where the blue button leads. Press or scroll at once to stay.",
         ));
+        ui.add_space(16.0);
+        ui.label(theme::strong("Map motion"));
+        ui.horizontal(|ui| {
+            for (speed, label) in [(Speed::Normal, "Normal"), (Speed::Short, "Short"), (Speed::Off, "Off")] {
+                let button = Button::new(label).selected(choices.motion == speed);
+                if ui.add(button).clicked() && choices.motion != speed {
+                    choices.motion = speed;
+                    actions.push(Action::Choose(choices));
+                }
+            }
+        });
+        let description = match choices.motion {
+            Speed::Normal => "Units follow their paths. A brief mark shows where something changed.",
+            Speed::Short => "Units move faster and marks fade sooner.",
+            Speed::Off => "Units move instantly. The map shows no temporary marks.",
+        };
+        ui.label(theme::quiet(description));
+        ui.label(theme::quiet("The event log (L) keeps the same history at every speed."));
     });
 }

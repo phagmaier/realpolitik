@@ -5,7 +5,7 @@ use super::parts;
 use crate::symbols::{self, Symbol};
 use crate::{theme, wording};
 
-const CONTROLS: [(&str, &str, &str); 17] = [
+const CONTROLS: [(&str, &str, &str); 18] = [
     ("Next decision, then end the turn", "Blue button", "Enter"),
     ("End the turn anyway", "End turn anyway", "Shift+Enter"),
     ("Select what is on a hex", "Click", "Arrows, then Space"),
@@ -16,6 +16,7 @@ const CONTROLS: [(&str, &str, &str); 17] = [
     ("Add to a city's queue", "Buttons", "1 to 9"),
     ("Work, release or buy a hex", "Buttons", "W or B"),
     ("Technology tree", "Research button", "T"),
+    ("Event log by round", "Log", "L"),
     ("Show yields", "Yields", "Y"),
     ("Pan the map", "Drag or two fingers", "Shift+arrows"),
     ("Zoom the map", "Wheel or pinch", "+ or −"),
@@ -36,8 +37,8 @@ pub(crate) fn show(ui: &mut Ui) {
             ui.label(theme::quiet("Tab moves through buttons. Escape goes back."));
             Grid::new("controls")
                 .num_columns(3)
-                .spacing([28.0, 3.0])
-                .min_row_height(19.0)
+                .spacing([28.0, 2.0])
+                .min_row_height(18.0)
                 .show(ui, |ui| {
                     for (what, pointer, keys) in CONTROLS {
                         ui.label(what);

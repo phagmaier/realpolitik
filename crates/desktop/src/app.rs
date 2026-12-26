@@ -7,13 +7,13 @@ use eframe::egui::{
     self, CentralPanel, Context, Event as Input, Key, Modifiers, MouseWheelUnit, PointerButton,
     Pos2, Rect, Response, Sense, Ui, Vec2, ViewportCommand, WidgetInfo, accesskit::Role, vec2,
 };
-use session::{Instruction, Standing};
+use session::{Committed, Instruction, Standing};
 use sim::{
     CityId, CityView, Event, Hex, Improvement, Journeys, Order, Refusal, Resource, Unit, UnitId,
 };
 
-use crate::alerts::{self, Alert};
-use crate::atlas::{self, Scene};
+use crate::alerts::{Alert, Log};
+use crate::atlas::{self, Motion, Scene};
 use crate::camera::{Camera, Projection, Sheet};
 use crate::citizens::Change;
 use crate::decisions::{self, Place};
@@ -38,6 +38,7 @@ pub enum Selection {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Screen {
     Map,
+    Log,
     Research,
     Saves,
     Settings,
@@ -125,6 +126,10 @@ pub struct App {
     pub(crate) screen: Screen,
     pub(crate) skipped: BTreeSet<UnitId>,
     pub(crate) alerts: Vec<Alert>,
+    pub(crate) log: Log,
+    motion: Motion,
+    moving_tokens: Vec<(UnitId, Pos2, f32)>,
+    pressed_token: Option<UnitId>,
     notice: Option<String>,
     notice_drawn: bool,
     pub(crate) saves: Saves,
@@ -170,6 +175,10 @@ impl App {
             screen: Screen::Map,
             skipped: BTreeSet::new(),
             alerts: Vec::new(),
+            log: Log::default(),
+            motion: Motion::default(),
+            moving_tokens: Vec::new(),
+            pressed_token: None,
             notice: None,
             notice_drawn: false,
             saves,
@@ -193,6 +202,14 @@ impl App {
             ordered_at: start,
             dragged_from: None,
         };
+        let opening = desk.session().notices();
+        app.log.add(&app.view, opening);
+        app.motion.start(
+            ctx.time(),
+            app.settings.choices().motion,
+            Vec::new(),
+            opening,
+        );
         app.warn_if_saving_is_off();
         if let Some(problem) = app.settings.problem() {
             let alert = Alert::urgent(problem.to_owned(), Place::Settings);
@@ -341,25 +358,24 @@ impl App {
         let before = std::mem::replace(&mut self.view, reply.view);
         let went_wrong = match &reply.outcome {
             Outcome::Refused(_) | Outcome::Failed(_) => true,
-            Outcome::Played { events, halted, .. } => {
+            Outcome::Played(Committed { events, halted, .. }) => {
                 !halted.is_empty() || events.iter().any(|event| self.cut_short(event).is_some())
             }
             _ => false,
         };
         match reply.outcome {
-            Outcome::Played {
+            Outcome::Played(Committed {
                 events,
                 halted,
+                travel,
                 autosave_error,
-            } => {
+            }) => {
                 if ended_turn {
                     self.notice = None;
                     self.alerts.clear();
                     self.warn_if_saving_is_off();
                     self.skipped.clear();
-                    let stopped = halted.iter();
-                    self.alerts
-                        .extend(stopped.map(|halted| alerts::stopped(&self.view, halted)));
+                    self.log.quiet();
                 } else {
                     self.follow(&events);
                     for halted in &halted {
@@ -367,8 +383,13 @@ impl App {
                         self.say(format!("Stopped. {reason}"));
                     }
                 }
-                self.alerts
-                    .extend(alerts::from_events(&before, &self.view, &events));
+                self.log.add(&self.view, &reply.notices);
+                self.motion.start(
+                    self.now,
+                    self.settings.choices().motion,
+                    travel,
+                    &reply.notices,
+                );
                 if let Some(problem) = autosave_error {
                     let text = format!("Autosave failed. {problem}");
                     self.alerts.insert(0, Alert::urgent(text, Place::Saves));
@@ -383,6 +404,10 @@ impl App {
                 self.saves.refresh();
                 self.skipped.clear();
                 self.alerts.clear();
+                self.motion = Motion::default();
+                self.log = Log::default();
+                self.log.add(&self.view, &reply.notices);
+                self.log.quiet();
                 self.screen = Screen::Map;
                 self.selection = Selection::Nothing;
                 self.cursor = home(&self.view);
@@ -573,6 +598,7 @@ impl App {
         self.select(selection);
         if let Some(at) = at {
             self.cursor = at;
+            self.hover = None;
             self.camera.reveal(at, &self.sheet());
         }
     }
@@ -778,6 +804,9 @@ impl App {
         if screen == Screen::Saves {
             self.saves.refresh();
         }
+        if screen == Screen::Log {
+            self.log.page = 0;
+        }
     }
 
     fn carry_out(&mut self, action: Action, ctx: &Context) {
@@ -845,7 +874,12 @@ impl App {
             Action::Explain(resource) => {
                 self.explained = (self.explained != Some(resource)).then_some(resource);
             }
-            Action::Choose(choices) => self.settings.choose(choices),
+            Action::Choose(choices) => {
+                if choices.motion != self.settings.choices().motion {
+                    self.motion = Motion::default();
+                }
+                self.settings.choose(choices);
+            }
             Action::ToggleYields => self.show_yields = !self.show_yields,
             Action::ToggleFullscreen => {
                 let full = ctx.input(|input| input.viewport().fullscreen == Some(true));
@@ -923,6 +957,7 @@ impl App {
             Key::F10 => return Some(Action::Show(Screen::Saves)),
             Key::F11 => return Some(Action::ToggleFullscreen),
             Key::T => return Some(Action::Show(Screen::Research)),
+            Key::L => return Some(Action::Show(Screen::Log)),
             Key::Y => return Some(Action::ToggleYields),
             _ => {}
         }
@@ -964,9 +999,11 @@ impl App {
         let response = ui.allocate_rect(area, Sense::CLICK | Sense::DRAG);
         response.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, "Map"));
         self.pointer(ui, &response, actions);
+        let mut moving = std::mem::take(&mut self.moving_tokens);
         let unit = self.selected_unit();
         let scene = Scene {
             view: &self.view,
+            motion: &self.motion,
             cursor: self.cursor,
             hover: self.hover,
             unit,
@@ -977,7 +1014,8 @@ impl App {
             walk: self.walk.as_ref(),
             show_yields: self.show_yields,
         };
-        atlas::paint(&ui.painter_at(area), self.projection(), &scene);
+        atlas::paint(&ui.painter_at(area), self.projection(), &scene, &mut moving);
+        self.moving_tokens = moving;
         screens::alerts(self, ui, area, actions);
     }
 
@@ -1028,6 +1066,22 @@ impl App {
         if ui.input(|input| input.pointer.is_moving()) || response.hover_pos().is_none() {
             self.hover = response.hover_pos().and_then(under);
         }
+        if ui.input(|input| input.pointer.primary_pressed()) {
+            self.pressed_token = response.interact_pointer_pos().and_then(|pos| {
+                self.moving_tokens
+                    .iter()
+                    .rev()
+                    .find_map(|&(id, center, radius)| {
+                        (center.distance_sq(pos) <= radius * radius).then_some(id)
+                    })
+            });
+        }
+        if response.clicked_by(PointerButton::Primary)
+            && let Some(unit) = self.pressed_token.take()
+        {
+            actions.push(Action::Visit(Place::Unit(unit)));
+            return;
+        }
         let Some(hex) = response.interact_pointer_pos().and_then(under) else {
             return;
         };
@@ -1041,9 +1095,10 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        self.receive();
         let ctx = ui.ctx().clone();
-        self.now = ctx.input(|input| input.time);
+        self.now = ctx.time();
+        self.receive();
+        self.motion.tick(&ctx, self.now);
         self.stay_if_the_player_acts(&ctx);
         self.resume(&ctx);
         if self.pending.is_some() {
@@ -1054,8 +1109,13 @@ impl eframe::App for App {
         let mut actions = Vec::new();
         screens::top_bar(self, ui, &mut actions);
         screens::side_panel(self, ui, &mut actions);
+        if self.screen != Screen::Map {
+            self.moving_tokens.clear();
+            self.pressed_token = None;
+        }
         CentralPanel::no_frame().show(ui, |ui| match self.screen {
             Screen::Map => self.map(ui, &mut actions),
+            Screen::Log => screens::log::show(self, ui, &mut actions),
             Screen::Research => screens::research::tree(self, ui, &mut actions),
             Screen::Saves => screens::saves::show(self, ui, &mut actions),
             Screen::Settings => screens::settings::show(self, ui, &mut actions),

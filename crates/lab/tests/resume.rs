@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use serde_json::{Value, json};
-use session::{Input, Session};
-use sim::{ActorId, Order, UnitId};
+use session::{Input, News, Session};
+use sim::{ActorId, CityId, Order, UnitId};
 
 const CONTENT: &str = include_str!("../../../content/rules.json");
 const LAB: &str = env!("CARGO_BIN_EXE_lab");
@@ -328,14 +328,14 @@ fn failed_loads_leave_live_play_and_the_previous_good_file_untouched() {
     let bad = path("damaged");
     fs::write(&bad, &bytes[..bytes.len() / 2]).unwrap();
     assert!(game.restore(&bad, CONTENT).is_err());
-    for (field, problem) in [
-        ("format_version", "format"),
-        ("rules_version", "rules"),
-        ("content_id", "content"),
-        ("checksum", "checksum"),
+    for (field, invalid, problem) in [
+        ("format_version", 5, "format"),
+        ("rules_version", 999, "rules"),
+        ("content_id", 999, "content"),
+        ("checksum", 999, "checksum"),
     ] {
         let mut data: Value = serde_json::from_slice(&bytes).unwrap();
-        data[field] = json!(999);
+        data[field] = json!(invalid);
         fs::write(&bad, data.to_string()).unwrap();
         let err = game.restore(&bad, CONTENT).unwrap_err();
         assert!(err.contains(problem), "{err}");
@@ -412,6 +412,52 @@ fn changed_save(name: &str, source: &Path, change: impl FnOnce(&mut Value)) -> P
     change(&mut data["payload"]);
     data["checksum"] = json!(sim::fingerprint(&data["payload"]));
     script(name, data)
+}
+
+#[test]
+fn replay_rejects_a_moved_notice_even_when_the_position_matches() {
+    let game = Session::new(serde_json::from_value(opening()).unwrap(), CONTENT).unwrap();
+    let save = path("notice");
+    game.save(&save).unwrap();
+    let changed = changed_save("moved-notice", &save, |payload| {
+        payload["notices"][0]["at"] = at(1);
+    });
+    let error = failure(lab("replay", &changed).output().unwrap());
+    assert!(error.contains("notices[0].at.column"), "{error}");
+}
+
+#[test]
+fn training_a_settler_is_not_starvation_and_does_not_hide_real_growth() {
+    for (food, expected) in [(26, None), (30, Some(5))] {
+        let mut world = opening();
+        world["city_center"] = json!({"food":food,"production":18});
+        world["rivals"] = json!([]);
+        world["units"] = json!([]);
+        let mut game = Session::new(serde_json::from_value(world).unwrap(), CONTENT).unwrap();
+        let mut play = |order| game.play(ActorId(7), &order).unwrap();
+        play(Order::FoundCity { settler: UnitId(1) });
+        for _ in 0..3 {
+            play(Order::EndTurn);
+        }
+        play(Order::SetProduction {
+            city: CityId(1),
+            queue: vec!["settler".into()],
+        });
+        play(Order::EndTurn);
+        play(Order::EndTurn);
+        let mut growth = None;
+        let mut trained = false;
+        for notice in game.notices().iter().filter(|notice| notice.round == 6) {
+            match &notice.kind {
+                News::Grew { population, .. } => growth = Some(*population),
+                News::Starved { .. } => panic!("training did not cost food"),
+                News::Completed { product, .. } => trained = product == "settler",
+                _ => {}
+            }
+        }
+        assert!(trained);
+        assert_eq!(growth, expected);
+    }
 }
 
 #[test]

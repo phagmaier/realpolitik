@@ -173,18 +173,10 @@ fn technology(app: &App, ui: &mut Ui, id: &str, rect: Rect, actions: &mut Vec<Ac
     };
     let small = FontId::proportional(13.0);
     painter.text(left + vec2(0.0, 20.0), Align2::LEFT_TOP, status, small, ink);
-    let gives: Vec<_> = view
-        .book
-        .unlocks(id)
-        .map(|unlocked| match unlocked {
-            sim::Unlocked::Building(id) => wording::title(id),
-            sim::Unlocked::Improvement(improvement) => wording::title(improvement.id()),
-        })
-        .collect();
     painter.text(
         left + vec2(0.0, 38.0),
         Align2::LEFT_TOP,
-        gives.join(", "),
+        wording::unlocks(&view.book, id),
         theme::italic(14.0),
         ink,
     );

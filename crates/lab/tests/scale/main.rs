@@ -85,6 +85,7 @@ fn every_seat_ends_its_own_turn_and_a_resumed_game_plays_the_same_round() {
         game.play(HUMAN, &Order::EndTurn).unwrap();
     }
     assert!(game.world().checkpoint(true) == resumed.world().checkpoint(true));
+    assert_eq!(game.notices(), resumed.notices());
 }
 
 #[test]

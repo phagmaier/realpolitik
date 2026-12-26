@@ -250,7 +250,12 @@ impl MapView {
 }
 
 impl World {
-    pub(crate) fn move_unit(&mut self, id: UnitId, path: &[Hex]) -> Result<Event, Refusal> {
+    pub(crate) fn move_unit(
+        &mut self,
+        id: UnitId,
+        path: &[Hex],
+        mut visited: impl FnMut(&World, Hex, Unit),
+    ) -> Result<Event, Refusal> {
         self.map().preview_move(id, path)?;
         let index = self.map().unit_index(id)?;
         let mut unit = self.map().units[index];
@@ -261,9 +266,11 @@ impl World {
                 stopped_before = Some(at);
                 break;
             };
+            let from = unit.at;
             unit.movement -= step.cost;
             unit.at = at;
             self.move_and_reveal(index, unit);
+            visited(self, from, unit);
         }
         Ok(Event::Moved {
             unit: id,

@@ -1,12 +1,13 @@
 mod ground;
 mod labels;
+mod motion;
 
 use std::collections::BTreeSet;
 
 use eframe::egui::{
     Color32, CornerRadius, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, pos2, vec2,
 };
-use sim::{CityView, Hex, Journeys, MapView, Unit, UnitId, UnitKind};
+use sim::{ActorId, CityView, Hex, Journeys, MapView, Unit, UnitId, UnitKind};
 
 use crate::app::Walk;
 use crate::banners;
@@ -17,6 +18,7 @@ use crate::symbols::{self, Symbol};
 use crate::{theme, wording};
 pub(crate) use labels::yield_groups;
 use labels::{Heading, Label, bounds};
+pub(crate) use motion::Motion;
 
 const GLYPHS_FROM: f32 = 27.0;
 const FIGURES_FROM: f32 = 35.0;
@@ -45,6 +47,7 @@ enum Token {
 
 pub(crate) struct Scene<'a> {
     pub(crate) view: &'a View,
+    pub(crate) motion: &'a Motion,
     pub(crate) cursor: Hex,
     pub(crate) hover: Option<Hex>,
     pub(crate) unit: Option<&'a Unit>,
@@ -63,7 +66,13 @@ struct Atlas<'a> {
     own_land: BTreeSet<Hex>,
 }
 
-pub(crate) fn paint(painter: &Painter, place: Projection, scene: &Scene) {
+pub(crate) fn paint(
+    painter: &Painter,
+    place: Projection,
+    scene: &Scene,
+    moving: &mut Vec<(UnitId, Pos2, f32)>,
+) {
+    moving.clear();
     let cities = scene.view.observation.cities.iter();
     let atlas = Atlas {
         painter,
@@ -102,10 +111,22 @@ pub(crate) fn paint(painter: &Painter, place: Projection, scene: &Scene) {
         Some(city) => atlas.citizens(city, &plates),
         None => atlas.reach(),
     }
+    for (at, progress) in scene.motion.marks() {
+        let ink = theme::MARKED.gamma_multiply(1.0 - progress);
+        atlas.outline(at, 0.62 + 0.3 * progress, Stroke::new(3.5, ink));
+    }
     if atlas.shows_yields() {
         let mut taken = taken.clone();
-        if !atlas.shows_figures() && scene.city.is_none() {
-            taken.extend(atlas.unit_marks(&plates));
+        if scene.city.is_none() {
+            if !atlas.shows_figures() {
+                taken.extend(atlas.unit_marks(&plates));
+            }
+            for (key, kind) in scene.motion.travelers() {
+                if let Some(at) = atlas.traveling(key, kind, &plates) {
+                    let reach = atlas.unit_reach() * 1.3;
+                    taken.push(Rect::from_center_size(at, Vec2::splat(2.0 * reach)));
+                }
+            }
         }
         atlas.write(shown.iter().filter_map(|&hex| atlas.yields(hex)), &taken);
     }
@@ -117,7 +138,6 @@ pub(crate) fn paint(painter: &Painter, place: Projection, scene: &Scene) {
         atlas.outline(unit.at, 0.86, Stroke::new(3.0, theme::MARKED));
         atlas.routes();
     }
-    atlas.write(names, &[]);
     match scene.city {
         Some(city) if atlas.shows_glyphs() => {
             let land = scene.view.observation.claimable(city);
@@ -125,8 +145,9 @@ pub(crate) fn paint(painter: &Painter, place: Projection, scene: &Scene) {
             atlas.write(prices, &taken);
         }
         Some(_) => {}
-        None => atlas.units(&plates),
+        None => atlas.units(&plates, moving),
     }
+    atlas.write(names, &[]);
     atlas.write(arrivals, &[]);
 }
 
@@ -384,10 +405,43 @@ impl<'a> Atlas<'a> {
         })
     }
 
-    fn units(&self, plates: &[Rect]) {
+    fn traveling(&self, key: (ActorId, UnitId), kind: UnitKind, plates: &[Rect]) -> Option<Pos2> {
+        let step = self.scene.motion.step(key)?;
+        let map = self.map();
+        let visible = &map.visible;
+        if key.0 != map.actor && !(visible.contains(&step.from) && visible.contains(&step.to)) {
+            return None;
+        }
+        let spot = |at| self.unit_spot(at, kind, self.unit_reach(), plates);
+        Some(spot(step.from).lerp(spot(step.to), step.fraction))
+    }
+
+    fn units(&self, plates: &[Rect], moving: &mut Vec<(UnitId, Pos2, f32)>) {
         let radius = self.unit_reach();
-        for unit in &self.map().units {
-            let at = self.unit_spot(unit.at, unit.kind, radius, plates);
+        let map = self.map();
+        for unit in &map.contacts {
+            let key = (unit.owner, unit.id);
+            if self.traveling(key, unit.kind, plates).is_none() {
+                let at = self.unit_spot(unit.at, unit.kind, radius, plates);
+                self.foreign(unit.kind, at);
+            }
+        }
+        for (key, kind) in self.scene.motion.travelers() {
+            if key.0 != map.actor
+                && let Some(at) = self.traveling(key, kind, plates)
+            {
+                self.foreign(kind, at);
+            }
+        }
+        let selected = self.scene.unit.map(|unit| unit.id);
+        let others = map.units.iter().filter(|unit| selected != Some(unit.id));
+        for unit in others.chain(self.scene.unit) {
+            let at = if let Some(at) = self.traveling((map.actor, unit.id), unit.kind, plates) {
+                moving.push((unit.id, at, radius));
+                at
+            } else {
+                self.unit_spot(unit.at, unit.kind, radius, plates)
+            };
             let ready = unit.movement > 0
                 && !self.scene.skipped.contains(&unit.id)
                 && !self.scene.view.standing.contains_key(&unit.id);
@@ -406,30 +460,26 @@ impl<'a> Atlas<'a> {
                 radius * 0.58,
                 glyph,
             );
-            if self
-                .scene
-                .unit
-                .is_some_and(|selected| selected.id == unit.id)
-            {
+            if selected == Some(unit.id) {
                 self.painter
                     .circle_stroke(at, radius + 3.0, Stroke::new(3.0, theme::MARKED));
             }
         }
-        for unit in &self.map().contacts {
-            let at = self.unit_spot(unit.at, unit.kind, radius, plates);
-            let reach = radius * 1.3;
-            self.painter.add(Shape::convex_polygon(
-                diamond(at, reach),
-                theme::FOREIGN,
-                Stroke::new(1.5, Color32::WHITE),
-            ));
-            symbols::draw(
-                self.painter,
-                symbols::of_unit(unit.kind),
-                at,
-                radius * 0.52,
-                Color32::WHITE,
-            );
-        }
+    }
+
+    fn foreign(&self, kind: UnitKind, at: Pos2) {
+        let radius = self.unit_reach();
+        self.painter.add(Shape::convex_polygon(
+            diamond(at, radius * 1.3),
+            theme::FOREIGN,
+            Stroke::new(1.5, Color32::WHITE),
+        ));
+        symbols::draw(
+            self.painter,
+            symbols::of_unit(kind),
+            at,
+            radius * 0.52,
+            Color32::WHITE,
+        );
     }
 }

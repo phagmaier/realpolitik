@@ -1,6 +1,7 @@
 pub(crate) mod choices;
 pub(crate) mod city;
 pub(crate) mod guide;
+pub(crate) mod log;
 mod overview;
 mod parts;
 pub(crate) mod research;
@@ -46,6 +47,7 @@ pub(crate) fn top_bar(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
                         ("Guide", "Controls and map symbols (F1)", Screen::Guide),
                         ("Settings", "Settings (F2)", Screen::Settings),
                         ("Games", "Save and load (F10)", Screen::Saves),
+                        ("Log", "Event log by round (L)", Screen::Log),
                     ] {
                         let button = Button::selectable(app.screen == screen, label);
                         if ui.add(button).on_hover_text(hint).clicked() {
@@ -147,7 +149,7 @@ pub(crate) fn side_panel(app: &mut App, ui: &mut Ui, actions: &mut Vec<Action>) 
                 .auto_shrink(false)
                 .show(ui, |ui| match content {
                     (Screen::Research, _) => research::details(app, ui),
-                    (Screen::Saves | Screen::Settings | Screen::Guide, _)
+                    (Screen::Log | Screen::Saves | Screen::Settings | Screen::Guide, _)
                     | (_, Selection::Nothing) => overview::show(app, ui, actions),
                     (Screen::Map, Selection::Unit(_)) => unit::show(app, ui, actions),
                     (Screen::Map, Selection::City(_)) => city::show(app, ui, actions),
@@ -195,7 +197,7 @@ fn next_step(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
 }
 
 pub(crate) fn alerts(app: &App, ui: &Ui, area: Rect, actions: &mut Vec<Action>) {
-    if app.alerts.is_empty() {
+    if app.alerts.is_empty() && app.log.current().next().is_none() {
         return;
     }
     let id = Id::unique("alerts");
@@ -213,12 +215,27 @@ pub(crate) fn alerts(app: &App, ui: &Ui, area: Rect, actions: &mut Vec<Action>) 
         .fixed_pos(corner)
         .show(ui.ctx(), |ui| {
             ui.set_width(ALERT_WIDTH);
-            let tallest = area.height() * 0.45;
+            let tallest = area.height() * 0.25 - ALERT_MARGIN;
             ScrollArea::vertical()
+                .id_salt(app.view.observation.round)
                 .max_height(tallest)
                 .min_scrolled_height(tallest)
                 .show(ui, |ui| {
-                    for alert in &app.alerts {
+                    let local = app.alerts.iter().map(|alert| (alert, alert.place));
+                    let by_urgency = [true, false].into_iter().flat_map(|urgent| {
+                        app.log
+                            .current()
+                            .filter(move |entry| entry.alert.urgent == urgent)
+                    });
+                    let current = by_urgency.map(|entry| {
+                        let alert = &entry.alert;
+                        let place = match alert.place {
+                            decisions::Place::Unit(_) => alert.location(&app.view, entry.at),
+                            other => other,
+                        };
+                        (alert, place)
+                    });
+                    for (alert, place) in local.chain(current) {
                         let color = if alert.urgent {
                             theme::WARNING
                         } else {
@@ -230,7 +247,7 @@ pub(crate) fn alerts(app: &App, ui: &Ui, area: Rect, actions: &mut Vec<Action>) 
                             .stroke(Stroke::new(1.0, color))
                             .wrap();
                         if ui.add(button).clicked() {
-                            actions.push(Action::Visit(alert.place));
+                            actions.push(Action::Visit(place));
                         }
                     }
                 });

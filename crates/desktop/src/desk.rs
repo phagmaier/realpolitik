@@ -4,9 +4,9 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 
 use serde::Deserialize;
-use session::{Committed, Halted, Instruction, Session, Standing};
+use session::{Committed, Instruction, Notice, Session, Standing};
 use sim::{
-    ActorId, CityId, CityView, Event, Hex, Observation, Order, Refusal, Rulebook, Unit, UnitId,
+    ActorId, CityId, CityView, Hex, Observation, Order, Refusal, Rulebook, Unit, UnitId,
     Unresolved, WorldDefinition,
 };
 
@@ -24,11 +24,7 @@ pub enum Command {
 }
 
 pub(crate) enum Outcome {
-    Played {
-        events: Vec<Event>,
-        halted: Vec<Halted>,
-        autosave_error: Option<String>,
-    },
+    Played(Committed),
     Refused(Refusal),
     Saved(PathBuf),
     Loaded(PathBuf),
@@ -38,6 +34,7 @@ pub(crate) enum Outcome {
 pub(crate) struct Reply {
     pub(crate) view: Arc<View>,
     pub(crate) outcome: Outcome,
+    pub(crate) notices: Vec<Notice>,
 }
 
 pub struct View {
@@ -162,6 +159,7 @@ impl Desk {
     }
 
     fn answer(&mut self, command: Command) {
+        let mut first = self.session.notices().len();
         let outcome = match command {
             Command::Play(order) => self.play(&order),
             Command::Instruct(instruction) => outcome_of(self.session.instruct(instruction)),
@@ -173,6 +171,7 @@ impl Desk {
                 Ok(()) => {
                     self.book = Arc::new(self.session.world().rulebook().clone());
                     self.loaded = Some(path.clone());
+                    first = 0;
                     self.autosaving = false;
                     Outcome::Loaded(path)
                 }
@@ -183,7 +182,12 @@ impl Desk {
             },
         };
         let view = View::of(&self.session, self.book.clone());
-        let _ = self.replies.send(Reply { view, outcome });
+        let notices = self.session.notices()[first..].to_vec();
+        let _ = self.replies.send(Reply {
+            view,
+            outcome,
+            notices,
+        });
         (self.wake)();
     }
 
@@ -214,15 +218,7 @@ impl Desk {
 
 fn outcome_of(result: Result<Committed, Refusal>) -> Outcome {
     match result {
-        Ok(Committed {
-            events,
-            halted,
-            autosave_error,
-        }) => Outcome::Played {
-            events,
-            halted,
-            autosave_error,
-        },
+        Ok(committed) => Outcome::Played(committed),
         Err(refusal) => Outcome::Refused(refusal),
     }
 }
