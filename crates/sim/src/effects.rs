@@ -20,6 +20,14 @@ struct State {
     workers: u32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Situation {
+    pub city: CityId,
+    pub round: u32,
+    pub population: u32,
+    pub connected: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Output {
     pub food: Quantity,
@@ -64,6 +72,7 @@ impl Effects {
                     Source::Training { .. }
                         | Source::Improvement { .. }
                         | Source::Process
+                        | Source::Connection
                         | Source::Civilization(_)
                 )
             {
@@ -123,6 +132,7 @@ impl Effects {
                 Source::Training { .. }
                 | Source::Improvement { .. }
                 | Source::Process
+                | Source::Connection
                 | Source::Civilization(_),
                 _,
             ) => {
@@ -186,8 +196,10 @@ impl Effects {
         self.state.buildings.get(&city).unwrap_or(&EMPTY)
     }
 
-    fn active(&self, id: &str, source: &Source, city: CityId, round: u32) -> bool {
+    fn active(&self, id: &str, source: &Source, situation: Situation) -> bool {
+        let Situation { city, round, .. } = situation;
         match source {
+            Source::Connection => situation.connected,
             Source::Training { .. }
             | Source::Improvement { .. }
             | Source::Process
@@ -209,8 +221,7 @@ impl Effects {
     pub fn ledger(
         &self,
         content: &Content,
-        city: CityId,
-        round: u32,
+        situation: Situation,
         tiles: impl IntoIterator<Item = (Yields, Option<Improvement>)>,
     ) -> Ledger {
         let mut food = 0;
@@ -247,14 +258,14 @@ impl Effects {
             }
         }
         let holds = |condition: &Condition| match condition {
-            Condition::Building(id) => self.buildings(city).contains(id),
+            Condition::Building(id) => self.buildings(situation.city).contains(id),
             Condition::GoldenAge => content.entries.iter().any(|(id, entry)| {
                 matches!(entry.source, Source::GoldenAge { .. })
-                    && self.active(id, &entry.source, city, round)
+                    && self.active(id, &entry.source, situation)
             }),
         };
         for (id, entry) in &content.entries {
-            if !self.active(id, &entry.source, city, round) {
+            if !self.active(id, &entry.source, situation) {
                 continue;
             }
             for effect in &entry.effects {
@@ -265,6 +276,9 @@ impl Effects {
                     None => 1,
                     Some(Count::WorkedImprovement(counted)) => {
                         improved.get(&counted).copied().unwrap_or_default()
+                    }
+                    Some(Count::Citizens(group)) => {
+                        i64::from(situation.population / u32::from(group.get()))
                     }
                 };
                 if count == 0 || !effect.conditions.iter().all(holds) {

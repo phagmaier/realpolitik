@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use sim::{
     CityId, CityView, Effects, FOOD_PER_CITIZEN, Hex, Improvement, Ledger, Observation, Output,
-    ProductKind, Quantity, Rulebook, TileDefinition, UnitKind,
+    ProductKind, Quantity, Rulebook, Situation, TileDefinition, UnitKind,
 };
 
 use crate::trace::Points;
@@ -66,9 +66,10 @@ impl<'a> Outlook<'a> {
     ) -> Ledger {
         self.book.forecast(
             effects,
-            city.city,
-            self.observation.round,
-            population,
+            Situation {
+                population,
+                ..city.situation(self.observation.round)
+            },
             &city.locked_tiles,
             land.iter().copied(),
         )
@@ -176,16 +177,44 @@ impl<'a> Outlook<'a> {
         population: u32,
         land: impl IntoIterator<Item = TileDefinition>,
     ) -> Points {
-        let id = CityId(self.observation.cities.len() as u32 + 1);
-        let ledger = self.book.forecast(
-            self.effects(),
-            id,
-            self.observation.round,
+        let situation = Situation {
+            city: CityId(self.observation.cities.len() as u32 + 1),
+            round: self.observation.round,
             population,
-            &[],
-            land,
-        );
+            connected: false,
+        };
+        let ledger = self.book.forecast(self.effects(), situation, &[], land);
         let eaten = Points::from(population) * Points::from(FOOD_PER_CITIZEN) * 100;
         worth(ledger.total) - eaten * FOOD
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+    use sim::{Content, World};
+
+    use super::*;
+
+    #[test]
+    fn a_forecast_at_todays_size_is_the_citys_own_ledger_connected_or_not() {
+        let scenario = include_str!("../../../scenarios/closed-pass.json");
+        let rules = include_str!("../../../scenarios/rules/first-cities.json");
+        let mut setup = serde_json::from_str::<Value>(scenario).unwrap()["world"].take();
+        for (rights, gold) in [(setup["passage_rights"].clone(), 4), (json!([]), 0)] {
+            setup["passage_rights"] = rights;
+            let definition = serde_json::from_value(setup.clone()).unwrap();
+            let world = World::new(&definition, Content::load(rules).unwrap()).unwrap();
+            let observation = world.observe();
+            let outlook = Outlook {
+                observation: &observation,
+                book: world.rulebook(),
+            };
+            let city = &observation.cities[1];
+            let land = outlook.land(city);
+            let forecast = outlook.forecast(city, city.population, outlook.effects(), &land);
+            assert_eq!(forecast.total, city.output);
+            assert_eq!(forecast.total.gold.hundredths(), gold * 100);
+        }
     }
 }

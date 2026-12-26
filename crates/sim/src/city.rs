@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use crate::definition::Rules;
 use crate::hex::{Hex, MapSize};
 use crate::{
-    Effects, Ledger, LedgerLine, MapView, Observation, Output, ProductKind, Quantity, Refusal,
-    Rulebook, TileDefinition, UnitKind,
+    Connection, Effects, Ledger, LedgerLine, MapView, Observation, Output, ProductKind, Quantity,
+    Refusal, Rulebook, Situation, TileDefinition, UnitKind,
 };
 
 pub const WORK_RADIUS: u16 = 3;
@@ -32,6 +32,7 @@ pub struct CityReport {
     pub population_change: Option<PopulationChange>,
     #[serde(skip)]
     pub blocked: Option<String>,
+    pub connection: Connection,
     pub ledger: Ledger,
     pub food_surplus: Quantity,
     pub food_stored: Quantity,
@@ -50,6 +51,7 @@ pub struct CityView {
     pub name: String,
     pub at: Hex,
     pub population: u32,
+    pub connection: Connection,
     pub output: Output,
     pub sources: Vec<LedgerLine>,
     pub food_surplus: Quantity,
@@ -178,12 +180,11 @@ fn release_surplus(locked: &mut Vec<Hex>, population: u32) {
 fn ledger_of(
     book: &Rulebook,
     effects: &Effects,
-    city: CityId,
-    round: u32,
+    situation: Situation,
     worked: &[TileDefinition],
     queue: &[String],
 ) -> Ledger {
-    let ledger = book.ledger(effects, city, round, worked);
+    let ledger = book.ledger(effects, situation, worked);
     match queue.first() {
         Some(product) => book.convert(ledger, product),
         None => ledger,
@@ -195,6 +196,15 @@ fn food_surplus(output: Output, population: u32) -> Quantity {
 }
 
 impl CityView {
+    pub fn situation(&self, round: u32) -> Situation {
+        Situation {
+            city: self.city,
+            round,
+            population: self.population,
+            connected: self.connection.pays(),
+        }
+    }
+
     pub fn turns_to_grow(&self) -> Option<i128> {
         self.food_stored
             .settlements_to(self.food_to_grow, self.food_surplus)
@@ -250,6 +260,19 @@ impl Observation {
         self.recounted(book, &self.effects, city)
     }
 
+    pub(crate) fn with_connection(
+        &self,
+        book: &Rulebook,
+        city: &CityView,
+        connection: Connection,
+    ) -> CityView {
+        let city = CityView {
+            connection,
+            ..city.clone()
+        };
+        self.recounted(book, &self.effects, city)
+    }
+
     pub fn preview_product(&self, book: &Rulebook, city: &CityView, id: &str) -> Option<Prospect> {
         let product = book.product(id)?;
         if !Rulebook::can_train(city.population, product.kind) {
@@ -296,13 +319,15 @@ impl Observation {
             &city.locked_tiles,
             city.population,
         );
-        let ledger = ledger_of(book, effects, city.city, self.round, &worked, &city.queue);
+        let situation = city.situation(self.round);
+        let ledger = ledger_of(book, effects, situation, &worked, &city.queue);
         CityView {
             output: ledger.total,
             sources: ledger.lines,
             food_surplus: food_surplus(ledger.total, city.population),
             food_to_grow: Quantity::whole(food_to_grow(city.population)),
             worked_tiles: worked.iter().map(|tile| tile.at).collect(),
+            connection: city.connection.for_population(city.population),
             ..city
         }
     }
@@ -339,6 +364,10 @@ impl City {
             progress: BTreeMap::new(),
             production_overflow: Quantity::ZERO,
         }
+    }
+
+    pub(crate) fn with_population(self, population: u32) -> Self {
+        Self { population, ..self }
     }
 
     pub(crate) fn population(&self) -> u32 {
@@ -399,6 +428,7 @@ impl City {
         &self,
         rules: &Rules,
         effects: &Effects,
+        connection: &Connection,
         round: u32,
     ) -> (Ledger, Vec<Hex>) {
         let land = self
@@ -407,12 +437,19 @@ impl City {
             .filter(|&&tile| tile != self.at)
             .map(|&tile| rules.tile(tile));
         let worked = assign_citizens(land, &self.locked_tiles, self.population);
-        let ledger = ledger_of(&rules.book, effects, self.id, round, &worked, &self.queue);
+        let situation = Situation {
+            city: self.id,
+            round,
+            population: self.population,
+            connected: connection.pays(),
+        };
+        let ledger = ledger_of(&rules.book, effects, situation, &worked, &self.queue);
         (ledger, worked.iter().map(|tile| tile.at).collect())
     }
 
     pub(crate) fn settle(
         &mut self,
+        connection: Connection,
         ledger: Ledger,
         rules: &Rules,
         claimed: Option<Hex>,
@@ -436,6 +473,7 @@ impl City {
             },
             claimed,
             culture_stored: self.culture_stored,
+            connection,
             ledger,
             food_surplus,
             food_stored: self.food_stored,
@@ -447,13 +485,20 @@ impl City {
         }
     }
 
-    pub(crate) fn view(&self, rules: &Rules, effects: &Effects, round: u32) -> CityView {
-        let (ledger, worked_tiles) = self.output(rules, effects, round);
+    pub(crate) fn view(
+        &self,
+        rules: &Rules,
+        effects: &Effects,
+        connection: Connection,
+        round: u32,
+    ) -> CityView {
+        let (ledger, worked_tiles) = self.output(rules, effects, &connection, round);
         CityView {
             city: self.id,
             name: self.name.clone(),
             at: self.at,
             population: self.population,
+            connection,
             output: ledger.total,
             sources: ledger.lines,
             food_surplus: food_surplus(ledger.total, self.population),

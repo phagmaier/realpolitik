@@ -146,6 +146,7 @@ pub(crate) fn effect(effect: &Effect, converts: bool) -> String {
         Some(Count::WorkedImprovement(counted)) => {
             format!(" for each worked {}", name(counted.id()))
         }
+        Some(Count::Citizens(group)) => format!(" for every {group} citizens"),
         None => String::new(),
     };
     let conditions: String = effect

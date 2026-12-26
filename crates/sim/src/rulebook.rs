@@ -8,7 +8,7 @@ use crate::content::{Effect, Entry, Kind, Resource, Source};
 use crate::research::Discoveries;
 use crate::{
     Amount, CityId, CityView, Content, Effects, Hex, Improvement, Ledger, Quantity, Refusal,
-    TileDefinition, UnitKind, Yields,
+    Situation, TileDefinition, UnitKind, Yields,
 };
 
 #[derive(Clone, Debug)]
@@ -275,15 +275,14 @@ impl Rulebook {
     pub(crate) fn ledger(
         &self,
         effects: &Effects,
-        city: CityId,
-        round: u32,
+        situation: Situation,
         worked: &[TileDefinition],
     ) -> Ledger {
         let tiles = worked
             .iter()
             .map(|tile| (tile.yields, tile.improvement))
             .chain([(self.city_center, None)]);
-        effects.ledger(&self.content, city, round, tiles)
+        effects.ledger(&self.content, situation, tiles)
     }
 
     pub fn convert(&self, ledger: Ledger, product: &str) -> Ledger {
@@ -298,13 +297,11 @@ impl Rulebook {
     pub fn forecast(
         &self,
         effects: &Effects,
-        city: CityId,
-        round: u32,
-        population: u32,
+        situation: Situation,
         locked: &[Hex],
         land: impl IntoIterator<Item = TileDefinition>,
     ) -> Ledger {
-        let worked = assign_citizens(land, locked, population);
-        self.ledger(effects, city, round, &worked)
+        let worked = assign_citizens(land, locked, situation.population);
+        self.ledger(effects, situation, &worked)
     }
 }

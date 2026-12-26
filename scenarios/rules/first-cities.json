@@ -110,6 +110,13 @@
       "source": "process",
       "effects": [{ "kind": { "yield": "gold" }, "amount": { "percent": 25 } }]
     },
+    "connection": {
+      "source": "connection",
+      "effects": [
+        { "kind": { "yield": "gold" }, "amount": { "flat": 2 } },
+        { "kind": { "yield": "gold" }, "amount": { "flat": 1 }, "per": { "citizens": 3 } }
+      ]
+    },
     "guild_charter": {
       "source": "policy",
       "effects": [

@@ -1,0 +1,49 @@
+{
+  "world": {
+    "map": {
+      "columns": 11,
+      "rows": 5,
+      "tiles": [
+        {"at": {"column": 1, "row": 2}, "yields": {"food": 2}},
+        {"at": {"column": 7, "row": 1}, "yields": {"food": 2}},
+        {"at": {"column": 8, "row": 1}, "yields": {"food": 2}},
+        {"at": {"column": 7, "row": 2}, "yields": {"food": 2}},
+        {"at": {"column": 9, "row": 2}, "yields": {"food": 2}},
+        {"at": {"column": 7, "row": 3}, "yields": {"food": 2}},
+        {"at": {"column": 8, "row": 3}, "yields": {"food": 2}}
+      ],
+      "links": [
+        {"id": "p1", "ends": [{"column": 2, "row": 2}, {"column": 6, "row": 2}], "cost": 1, "controller": 1},
+        {"id": "p2", "ends": [{"column": 6, "row": 2}, {"column": 8, "row": 2}], "cost": 1, "controller": 2},
+        {"id": "q1", "ends": [{"column": 2, "row": 2}, {"column": 5, "row": 4}], "cost": 2, "controller": 1},
+        {"id": "q2", "ends": [{"column": 5, "row": 4}, {"column": 8, "row": 2}], "cost": 2, "controller": 1, "condition": "unbuilt"}
+      ]
+    },
+    "city_center": {},
+    "buildings": [],
+    "settler": {"id": 1, "at": {"column": 2, "row": 2}},
+    "cities": [
+      {"owner": 1, "at": {"column": 2, "row": 2}},
+      {"owner": 1, "at": {"column": 8, "row": 2}, "population": 6, "buildings": ["workshop", "ledger_house"]}
+    ],
+    "rivals": [{"actor": 2}],
+    "units": [{"owner": 2, "id": 1, "kind": "warrior", "at": {"column": 6, "row": 2}}],
+    "passage_rights": [{"link": "p2", "empire": 1}]
+  },
+  "steps": [
+    {"order": {"set_production": {"city": 2, "queue": ["storehouse"]}}},
+    {"order": {"set_research": {"queue": ["furrows"]}}},
+    {"order": "end_turn"},
+    {"order": "end_turn"},
+    {"order": "end_turn"},
+    {"order": {"withdraw_passage": {"link": "p2", "empire": 1}}},
+    {"order": "end_turn"},
+    {"order": {"set_link": {"link": "q2", "condition": "complete"}}},
+    {"order": "end_turn"},
+    {"order": "end_turn"},
+    {"order": "end_turn"},
+    {"order": {"grant_passage": {"link": "p2", "empire": 1}}},
+    {"order": "end_turn"},
+    "observe"
+  ]
+}

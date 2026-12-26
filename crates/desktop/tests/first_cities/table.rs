@@ -452,6 +452,9 @@ impl Table {
                     }
                 }
             }
+            Order::GrantPassage(_) | Order::WithdrawPassage { .. } | Order::SetLink { .. } => {
+                unreachable!("the window offers no orders for links")
+            }
             Order::EndTurn => self.end_turn(hands),
         }
     }

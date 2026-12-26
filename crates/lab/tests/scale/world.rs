@@ -399,6 +399,7 @@ pub fn definition(land: &Land) -> WorldDefinition {
             rows: SIZE.rows,
             tiles: land.tiles.values().copied().collect(),
             rivers,
+            links: Vec::new(),
         },
         city_center: CITY_CENTER,
         buildings: Vec::new(),
@@ -420,6 +421,8 @@ pub fn definition(land: &Land) -> WorldDefinition {
         actor: HUMAN,
         civilization: None,
         units: seats.flat_map(|actor| land.army(actor)).collect(),
+        cities: Vec::new(),
+        passage_rights: Vec::new(),
     }
 }
 

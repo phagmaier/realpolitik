@@ -7,7 +7,11 @@ use serde::{Deserialize, Serialize};
 use crate::exploration::{ActorId, Exploration, UnitDefinition};
 use crate::hex::{Hex, MapSize};
 use crate::naming::Naming;
-use crate::{Content, Effects, Improved, Improvement, Refusal, Rulebook};
+use crate::passage::check_rights;
+use crate::{
+    CITY_SPACING, CityId, Content, Effects, Improved, Improvement, LinkDefinition, LinkId,
+    PassageRight, Refusal, Rulebook,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -28,6 +32,25 @@ pub struct WorldDefinition {
     pub civilization: Option<String>,
     #[serde(default)]
     pub units: Vec<UnitDefinition>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cities: Vec<CityDefinition>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub passage_rights: Vec<PassageRight>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CityDefinition {
+    pub owner: ActorId,
+    pub at: Hex,
+    #[serde(default = "one_citizen")]
+    pub population: NonZeroU16,
+    #[serde(default)]
+    pub buildings: Vec<String>,
+}
+
+fn one_citizen() -> NonZeroU16 {
+    NonZeroU16::MIN
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,6 +73,8 @@ pub struct MapDefinition {
     pub tiles: Vec<TileDefinition>,
     #[serde(default)]
     pub rivers: Vec<[Hex; 2]>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<LinkDefinition>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,6 +160,7 @@ pub(crate) struct Rules {
     pub(crate) tiles: BTreeMap<Hex, TileDefinition>,
     pub(crate) rivers: BTreeSet<[Hex; 2]>,
     pub(crate) improved: BTreeMap<Hex, Improvement>,
+    pub(crate) links: BTreeMap<LinkId, LinkDefinition>,
     pub(crate) book: Rulebook,
 }
 
@@ -172,6 +198,7 @@ impl WorldDefinition {
             tiles: BTreeMap::new(),
             rivers: BTreeSet::new(),
             improved: BTreeMap::new(),
+            links: BTreeMap::new(),
         };
 
         for (index, &tile) in self.map.tiles.iter().enumerate() {
@@ -202,6 +229,8 @@ impl WorldDefinition {
             }
         }
 
+        self.add_links(&mut rules)?;
+
         for (index, building) in self.buildings.iter().enumerate() {
             let field = || format!("buildings[{index}].id");
             if !rules.book.content.is_building(&building.id) {
@@ -222,6 +251,84 @@ impl WorldDefinition {
                 .insert(building.id.clone(), building.cost);
         }
         Ok(rules)
+    }
+
+    pub(crate) fn seats(&self) -> impl Iterator<Item = ActorId> {
+        std::iter::once(self.actor).chain(self.rivals.iter().map(|rival| rival.actor))
+    }
+
+    fn add_links(&self, rules: &mut Rules) -> Result<(), InvalidDefinition> {
+        let is_seat = |actor| self.seats().any(|seat| seat == actor);
+        for (index, link) in self.map.links.iter().enumerate() {
+            let field = |name: &str| format!("map.links[{index}].{name}");
+            if link.id.0.is_empty() {
+                return Err(invalid(field("id"), "missing".into()));
+            }
+            for (end, &at) in link.ends.iter().enumerate() {
+                require_on_map(rules, at, || field(&format!("ends[{end}]")))?;
+            }
+            if link.ends[0] == link.ends[1] {
+                let problem = "a link joins two different places";
+                return Err(invalid(field("ends"), problem.into()));
+            }
+            if link.controller.is_some_and(|actor| !is_seat(actor)) {
+                return Err(invalid(field("controller"), "unknown actor".into()));
+            }
+            if rules.links.insert(link.id.clone(), link.clone()).is_some() {
+                return Err(invalid(
+                    field("id"),
+                    format!("{:?} is listed twice", link.id.0),
+                ));
+            }
+        }
+        let field = |index, name| format!("passage_rights[{index}].{name}");
+        check_rights(&self.passage_rights, rules, is_seat)
+            .map_err(|(index, name, problem)| invalid(field(index, name), problem))?;
+        for (index, right) in self.passage_rights.iter().enumerate() {
+            if right.until.is_some_and(|end| end <= 1) {
+                let problem = "a right that ends must last through round 1";
+                return Err(invalid(field(index, "until"), problem.into()));
+            }
+        }
+        Ok(())
+    }
+
+    fn add_cities(
+        &self,
+        rules: &Rules,
+        seats: &BTreeMap<ActorId, usize>,
+        starts: &mut [(Exploration, Effects)],
+    ) -> Result<(), InvalidDefinition> {
+        for (index, city) in self.cities.iter().enumerate() {
+            let field = |name: &str| format!("cities[{index}].{name}");
+            let Some(&seat) = seats.get(&city.owner) else {
+                return Err(invalid(field("owner"), "unknown actor".into()));
+            };
+            require_on_map(rules, city.at, || field("at"))?;
+            if rules.tile(city.at).terrain.land_cost().is_none() {
+                return Err(invalid(field("at"), format!("{} is impassable", city.at)));
+            }
+            let earlier = &self.cities[..index];
+            if earlier
+                .iter()
+                .any(|other| other.at.distance(city.at) < CITY_SPACING)
+            {
+                return Err(invalid(field("at"), Refusal::TooClose.to_string()));
+            }
+            let before = earlier.iter().filter(|other| other.owner == city.owner);
+            let id = CityId(before.count() as u32 + 1);
+            for (number, building) in city.buildings.iter().enumerate() {
+                let field = || field(&format!("buildings[{number}]"));
+                if city.buildings[..number].contains(building) {
+                    return Err(invalid(field(), format!("{building:?} is listed twice")));
+                }
+                let effects = &mut starts[seat].1;
+                effects
+                    .acquire(&rules.book.content, building, Some(id), 1)
+                    .map_err(|problem| invalid(field(), problem))?;
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn naming(&self, content: &Content) -> Result<Vec<Naming>, InvalidDefinition> {
@@ -289,6 +396,7 @@ impl WorldDefinition {
             }
             starts.push((Exploration::new(actor, rules.size), effects));
         }
+        self.add_cities(rules, &owners, &mut starts)?;
 
         let first = UnitDefinition {
             owner: self.actor,

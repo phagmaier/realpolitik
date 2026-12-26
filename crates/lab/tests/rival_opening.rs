@@ -131,6 +131,7 @@ fn world(tiles: BTreeMap<Hex, TileDefinition>, rivers: Vec<[Hex; 2]>) -> WorldDe
             rows: SIZE.rows,
             tiles: tiles.into_values().collect(),
             rivers,
+            links: Vec::new(),
         },
         city_center: Yields {
             food: 3,
@@ -154,6 +155,8 @@ fn world(tiles: BTreeMap<Hex, TileDefinition>, rivers: Vec<[Hex; 2]>) -> WorldDe
         actor: HUMAN,
         civilization: None,
         units: others.into_iter().chain(rivals).collect(),
+        cities: Vec::new(),
+        passage_rights: Vec::new(),
     }
 }
 

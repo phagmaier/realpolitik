@@ -41,6 +41,7 @@ pub(crate) enum Source {
     Technology(Technology),
     Policy,
     Process,
+    Connection,
     GoldenAge {
         rounds: NonZeroU16,
     },
@@ -127,6 +128,7 @@ pub enum Amount<T> {
 #[serde(rename_all = "snake_case")]
 pub enum Count {
     WorkedImprovement(Improvement),
+    Citizens(NonZeroU16),
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -231,6 +233,11 @@ impl Content {
                         "{}: a process turns 1 to 100 percent of production into another yield",
                         path()
                     ));
+                }
+                if matches!(entry.source, Source::Connection)
+                    && !matches!(effect.kind, Kind::Yield(_))
+                {
+                    return Err(format!("{}: a connection only changes yields", path()));
                 }
                 if matches!(effect.kind, Kind::Grant(_))
                     && (!matches!(effect.amount, Amount::Flat(1..)) || !unconditional)

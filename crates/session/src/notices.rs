@@ -198,9 +198,7 @@ impl Journal {
             }
             return;
         }
-        let at = accounts
-            .and_then(|s| s.cities.first())
-            .map_or_else(|| map.units[0].at, |capital| capital.at);
+        let at = world.capital().unwrap_or_else(|| map.units[0].at);
         self.push(round, at, News::Turn);
         if let Some(accounts) = accounts {
             for id in &accounts.research.completed {

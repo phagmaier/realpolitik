@@ -14,10 +14,12 @@ use crate::definition::{InvalidDefinition, Rules, UnitId, WorldDefinition};
 use crate::exploration::{Exploration, MapView, Observation, UnitKind};
 use crate::hex::Hex;
 use crate::naming::Naming;
+use crate::passage::{Links, SeenLink, connections};
 use crate::research::{Discoveries, Research};
 use crate::{
-    ActorId, Content, Effects, Improved, Improvement, Ledger, ProductKind, Project, Quantity,
-    ResearchReport, Rulebook, Unit, UnitDefinition,
+    ActorId, Connection, Content, Effects, Improved, Improvement, KnownLink, Ledger, LinkCondition,
+    LinkId, PassageRight, ProductKind, Project, Quantity, ResearchReport, Rulebook, Unit,
+    UnitDefinition,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,6 +54,15 @@ pub enum Order {
     },
     SetResearch {
         queue: Vec<String>,
+    },
+    GrantPassage(PassageRight),
+    WithdrawPassage {
+        link: LinkId,
+        empire: ActorId,
+    },
+    SetLink {
+        link: LinkId,
+        condition: LinkCondition,
     },
     EndTurn,
 }
@@ -91,6 +102,15 @@ pub enum Event {
     ResearchSet {
         queue: VecDeque<String>,
     },
+    PassageGranted(PassageRight),
+    PassageWithdrawn {
+        link: LinkId,
+        empire: ActorId,
+    },
+    LinkSet {
+        link: LinkId,
+        condition: LinkCondition,
+    },
     TurnEnded {
         actor: ActorId,
         round: u32,
@@ -127,7 +147,10 @@ pub enum Refusal {
     NotYourTurn,
     NoSuchUnit(UnitId),
     EmptyPath,
-    NotAdjacent { from: Hex, to: Hex },
+    NotAdjacent {
+        from: Hex,
+        to: Hex,
+    },
     Impassable(Hex),
     Occupied(Hex),
     InsufficientMovement(Hex),
@@ -143,7 +166,10 @@ pub enum Refusal {
     NeverFinishes(String),
     OffTheMap(Hex),
     CityCenter,
-    TooFarToWork { tile: Hex, distance: u32 },
+    TooFarToWork {
+        tile: Hex,
+        distance: u32,
+    },
     AlreadyLocked(Hex),
     NotLocked(Hex),
     TooClose,
@@ -158,6 +184,19 @@ pub enum Refusal {
     NoSuchImprovement(Improvement),
     WrongTerrain(Hex),
     YieldLimit(Hex),
+    NoSuchLink(LinkId),
+    NotController(LinkId),
+    NotMet(ActorId),
+    NoPassage {
+        link: LinkId,
+        empire: ActorId,
+    },
+    RoundBegan(u32),
+    LinkOutOfSight(LinkId),
+    LinkIs {
+        link: LinkId,
+        condition: LinkCondition,
+    },
 }
 
 impl fmt::Display for Refusal {
@@ -217,6 +256,23 @@ impl fmt::Display for Refusal {
             }
             Refusal::WrongTerrain(at) => write!(formatter, "unsuitable terrain at {at}"),
             Refusal::YieldLimit(at) => write!(formatter, "improvement exceeds yield limit at {at}"),
+            Refusal::NoSuchLink(LinkId(id)) => write!(formatter, "you know of no link {id:?}"),
+            Refusal::NotController(LinkId(id)) => {
+                write!(formatter, "you do not control link {id:?}")
+            }
+            Refusal::NotMet(ActorId(id)) => write!(formatter, "you have not met empire {id}"),
+            Refusal::NoPassage {
+                link: LinkId(id),
+                empire: ActorId(empire),
+            } => write!(formatter, "empire {empire} has no passage over link {id:?}"),
+            Refusal::RoundBegan(round) => write!(formatter, "round {round} has already begun"),
+            Refusal::LinkOutOfSight(LinkId(id)) => {
+                write!(formatter, "link {id:?} is out of sight")
+            }
+            Refusal::LinkIs {
+                link: LinkId(id),
+                condition,
+            } => write!(formatter, "link {id:?} is {condition}"),
         }
     }
 }
@@ -230,6 +286,7 @@ pub struct World {
     round: u32,
     seat: usize,
     actors: Vec<Actor>,
+    links: Links,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -239,6 +296,8 @@ pub struct Position<'a> {
     seat: usize,
     actors: Cow<'a, [Actor]>,
     improvements: Vec<Improved>,
+    #[serde(default, skip_serializing_if = "Links::is_empty")]
+    links: Cow<'a, Links>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -263,10 +322,20 @@ impl World {
         let rules = definition.rules(content)?;
         let naming = definition.naming(&rules.book.content)?;
         let mut actors = Vec::new();
-        for (exploration, effects) in definition.starts(&rules)? {
+        for ((exploration, effects), naming) in definition.starts(&rules)?.into_iter().zip(&naming)
+        {
             let mut civilians = Civilians::new(&exploration.view);
+            let mut cities = Vec::new();
+            let own = definition.cities.iter();
+            let own = own.filter(|city| city.owner == exploration.view.actor);
+            for (city, id) in own.zip((1..).map(CityId)) {
+                let new = City::new(id, naming.city(id), city.at, &exploration.view, &cities);
+                cities.push(new.with_population(city.population.get().into()));
+            }
             if effects.workers_granted() > 0 {
-                let start = if exploration.view.actor == definition.actor {
+                let start = if let Some(capital) = cities.first() {
+                    capital.at
+                } else if exploration.view.actor == definition.actor {
                     definition.settler.at
                 } else {
                     exploration
@@ -287,7 +356,7 @@ impl World {
                 empire: Empire {
                     gold: Quantity::ZERO,
                     effects,
-                    cities: Vec::new(),
+                    cities,
                     research: Research::default(),
                     civilians,
                 },
@@ -295,6 +364,7 @@ impl World {
             });
         }
         let mut world = World {
+            links: Links::new(&rules, &definition.passage_rights),
             rules,
             naming,
             round: 1,
@@ -303,12 +373,12 @@ impl World {
         };
         for seat in 0..world.actors.len() {
             world.seat = seat;
-            world.reveal();
+            world.look_around();
             let actor = &mut world.actors[seat];
             let spawned = actor.empire.civilians.deliver(&actor.exploration.view);
             if !spawned.is_empty() {
                 actor.exploration.view.units.extend(spawned);
-                world.reveal();
+                world.look_around();
             }
         }
         world.seat = 0;
@@ -327,6 +397,7 @@ impl World {
                 .iter()
                 .map(|(&at, &improvement)| Improved { at, improvement })
                 .collect(),
+            links: Cow::Borrowed(&self.links),
         }
     }
 
@@ -340,13 +411,23 @@ impl World {
             .naming(&rules.book.content)
             .map_err(|e| e.to_string())?;
         let mut actors = position.actors.into_owned();
-        let seats =
-            std::iter::once(definition.actor).chain(definition.rivals.iter().map(|r| r.actor));
         if position.round == 0
             || position.seat >= actors.len()
-            || !seats.eq(actors.iter().map(|a| a.exploration.view.actor))
+            || !definition
+                .seats()
+                .eq(actors.iter().map(|a| a.exploration.view.actor))
         {
             return Err("invalid saved round or seats".into());
+        }
+        let is_seat = |actor| definition.seats().any(|seat| seat == actor);
+        position.links.validate(&rules, is_seat)?;
+        for actor in &actors {
+            for (id, seen) in &actor.exploration.links {
+                if !rules.links.contains_key(id) || !(1..=position.round).contains(&seen.last_seen)
+                {
+                    return Err(format!("invalid saved knowledge of link {:?}", id.0));
+                }
+            }
         }
         for change in position.improvements {
             let invalid =
@@ -432,6 +513,7 @@ impl World {
             round: position.round,
             seat: position.seat,
             actors,
+            links: position.links.into_owned(),
         };
         world.reveal();
         Ok(world)
@@ -455,6 +537,11 @@ impl World {
     }
 
     fn reveal(&mut self) {
+        self.look_around();
+        self.learn_links();
+    }
+
+    fn look_around(&mut self) {
         let (earlier, rest) = self.actors.split_at_mut(self.seat);
         let (active, later) = rest.split_first_mut().unwrap();
         let exploration = &mut active.exploration;
@@ -504,6 +591,59 @@ impl World {
                 }
             }
         }
+    }
+
+    fn learn_links(&mut self) {
+        let round = self.round;
+        let exploration = &mut self.actors[self.seat].exploration;
+        let (view, known) = (&exploration.view, &mut exploration.links);
+        for (id, link) in &self.rules.links {
+            let condition = self.links.conditions[id];
+            let planned = condition == LinkCondition::Unbuilt && link.controller.is_some();
+            let in_sight = !planned && link.ends.iter().any(|end| view.visible.contains(end));
+            if in_sight
+                || link.controller == Some(view.actor)
+                || self.links.has_right(id, view.actor, round)
+            {
+                let last_seen = round;
+                known.insert(
+                    id.clone(),
+                    SeenLink {
+                        condition,
+                        last_seen,
+                    },
+                );
+            }
+        }
+        while self.finds_a_used_link_changed() {}
+    }
+
+    fn finds_a_used_link_changed(&mut self) -> bool {
+        let last_seen = self.round;
+        let connections = self.connections(self.round);
+        let known = &mut self.actors[self.seat].exploration.links;
+        let mut changed = false;
+        for id in connections.iter().flat_map(Connection::links) {
+            let condition = self.links.conditions[id];
+            let seen = SeenLink {
+                condition,
+                last_seen,
+            };
+            let before = known.insert(id.clone(), seen);
+            changed |= before.is_some_and(|before| before.condition != condition);
+        }
+        changed
+    }
+
+    fn known_links(&self, rights_in_round: u32) -> Vec<KnownLink> {
+        let exploration = &self.actors[self.seat].exploration;
+        self.links.known(exploration, &self.rules, rights_in_round)
+    }
+
+    fn connections(&self, rights_in_round: u32) -> Vec<Connection> {
+        let cities = self.actors[self.seat].empire.cities.iter();
+        let places = cities.map(|city| (city.at, city.population()));
+        connections(&self.known_links(rights_in_round), self.round, places)
     }
 
     fn discoveries(&self) -> Discoveries {
@@ -591,12 +731,82 @@ impl World {
                 actor.empire.research.queue = ordered.clone();
                 Ok(vec![Event::ResearchSet { queue: ordered }])
             }
+            Order::GrantPassage(right) => {
+                self.require_control(&right.link)?;
+                if !self.met().contains(&right.empire) {
+                    return Err(Refusal::NotMet(right.empire));
+                }
+                if let Some(end) = right.until.filter(|&end| end <= self.round) {
+                    return Err(Refusal::RoundBegan(end));
+                }
+                self.links.grant(right.clone());
+                Ok(vec![Event::PassageGranted(right.clone())])
+            }
+            Order::WithdrawPassage { link, empire } => {
+                self.require_control(link)?;
+                let (link, empire) = (link.clone(), *empire);
+                if !self.links.has_right(&link, empire, self.round) {
+                    return Err(Refusal::NoPassage { link, empire });
+                }
+                self.links.withdraw(&link, empire);
+                Ok(vec![Event::PassageWithdrawn { link, empire }])
+            }
+            Order::SetLink { link, condition } => self.set_link(link, *condition),
             Order::EndTurn => Ok(vec![Event::TurnEnded {
                 actor: self.map().actor,
                 round: self.round,
                 unresolved: self.unresolved_decisions(),
             }]),
         }
+    }
+
+    fn controller(&self, link: &LinkId) -> Result<Option<ActorId>, Refusal> {
+        let known = &self.actors[self.seat].exploration.links;
+        if !known.contains_key(link) {
+            return Err(Refusal::NoSuchLink(link.clone()));
+        }
+        Ok(self.rules.links[link].controller)
+    }
+
+    fn require_control(&self, link: &LinkId) -> Result<(), Refusal> {
+        if self.controller(link)? != Some(self.map().actor) {
+            return Err(Refusal::NotController(link.clone()));
+        }
+        Ok(())
+    }
+
+    fn set_link(&mut self, id: &LinkId, next: LinkCondition) -> Result<Vec<Event>, Refusal> {
+        if self.controller(id)?.is_some() {
+            self.require_control(id)?;
+        }
+        let link = id.clone();
+        let known = &mut self.actors[self.seat].exploration.links;
+        let SeenLink {
+            condition,
+            last_seen,
+        } = known[id];
+        if last_seen < self.round {
+            return Err(Refusal::LinkOutOfSight(link));
+        }
+        if !condition.can_become(next) {
+            return Err(Refusal::LinkIs { link, condition });
+        }
+        let condition = next;
+        known.insert(
+            id.clone(),
+            SeenLink {
+                condition,
+                last_seen,
+            },
+        );
+        self.links.conditions.insert(id.clone(), condition);
+        self.learn_links();
+        Ok(vec![Event::LinkSet { link, condition }])
+    }
+
+    pub fn capital(&self) -> Option<Hex> {
+        let cities = &self.actors[self.seat].empire.cities;
+        cities.first().map(|city| city.at)
     }
 
     pub fn map(&self) -> &MapView {
@@ -621,7 +831,10 @@ impl World {
         let cities: Vec<_> = empire
             .cities
             .iter()
-            .map(|city| city.view(&self.rules, &empire.effects, self.round))
+            .zip(self.connections(self.round))
+            .map(|(city, connection)| {
+                city.view(&self.rules, &empire.effects, connection, self.round)
+            })
             .collect();
         let science = cities
             .iter()
@@ -643,6 +856,10 @@ impl World {
             projects: empire.civilians.projects.values().copied().collect(),
             pending: empire.civilians.pending.clone(),
             cities,
+            links: self.known_links(self.round),
+            passage_rights: self
+                .links
+                .rights_concerning(self.map().actor, &self.rules, self.round),
             map: self.map().clone(),
         }
     }
@@ -651,16 +868,23 @@ impl World {
         &self.actors[self.seat].empire.effects
     }
 
+    fn connected_city(&self, id: CityId) -> Result<(&City, Connection), Refusal> {
+        let cities = self.actors[self.seat].empire.cities.iter();
+        cities
+            .zip(self.connections(self.round))
+            .find(|(city, _)| city.id == id)
+            .ok_or(Refusal::NoSuchCity(id))
+    }
+
     pub fn inspect_city(&self, id: CityId) -> Result<CityView, Refusal> {
-        Ok(self.actors[self.seat]
-            .city(id)?
-            .view(&self.rules, self.effects(), self.round))
+        let (city, connection) = self.connected_city(id)?;
+        Ok(city.view(&self.rules, self.effects(), connection, self.round))
     }
 
     pub fn explain_city(&self, id: CityId) -> Result<Ledger, Refusal> {
-        Ok(self.actors[self.seat]
-            .city(id)?
-            .output(&self.rules, self.effects(), self.round)
+        let (city, connection) = self.connected_city(id)?;
+        Ok(city
+            .output(&self.rules, self.effects(), &connection, self.round)
             .0)
     }
 
@@ -670,6 +894,7 @@ impl World {
             self.map(),
             self.round + 1,
             &self.discoveries(),
+            self.connections(self.round + 1),
         )
     }
 
@@ -678,11 +903,15 @@ impl World {
         self.round = round;
         self.reveal();
         let discoveries = self.discoveries();
+        let connections = self.connections(round);
         let actor = &mut self.actors[seat];
-        let settlement =
-            actor
-                .empire
-                .settle(&self.rules, &actor.exploration.view, round, &discoveries);
+        let settlement = actor.empire.settle(
+            &self.rules,
+            &actor.exploration.view,
+            round,
+            &discoveries,
+            connections,
+        );
         for &change in &settlement.improved {
             self.rules
                 .improve(change)
@@ -727,10 +956,15 @@ impl World {
         let book = &self.rules.book;
         empire.research.queue.is_empty()
             && book.technologies().any(|id| !empire.effects.has(id))
-            && empire.cities.iter().any(|city| {
-                let (ledger, _) = city.output(&self.rules, &empire.effects, self.round);
-                ledger.total.science > Quantity::ZERO
-            })
+            && empire
+                .cities
+                .iter()
+                .zip(self.connections(self.round))
+                .any(|(city, connection)| {
+                    let (ledger, _) =
+                        city.output(&self.rules, &empire.effects, &connection, self.round);
+                    ledger.total.science > Quantity::ZERO
+                })
     }
 }
 
@@ -820,11 +1054,13 @@ impl Empire {
         view: &MapView,
         round: u32,
         discoveries: &Discoveries,
+        connections: Vec<Connection>,
     ) -> Settlement {
         let ledgers: Vec<_> = self
             .cities
             .iter()
-            .map(|city| city.output(rules, &self.effects, round).0)
+            .zip(&connections)
+            .map(|(city, connection)| city.output(rules, &self.effects, connection, round).0)
             .collect();
         let gold_added = ledgers
             .iter()
@@ -832,12 +1068,12 @@ impl Empire {
         self.gold = self.gold + gold_added;
         let mut science = Quantity::ZERO;
         let mut cities = Vec::with_capacity(self.cities.len());
-        for (index, ledger) in ledgers.into_iter().enumerate() {
+        for (index, (ledger, connection)) in ledgers.into_iter().zip(connections).enumerate() {
             science = science + ledger.total.science;
             let claim =
                 self.cities[index].next_claim(ledger.total.culture, rules, view, &self.cities);
             let city = &mut self.cities[index];
-            let report = city.settle(ledger, rules, claim);
+            let report = city.settle(connection, ledger, rules, claim);
             if let Some(id) = &report.completed {
                 match rules.book.product(id).map(|product| product.kind) {
                     Some(ProductKind::Unit(unit)) => self.civilians.enqueue(city.at, unit, 1),

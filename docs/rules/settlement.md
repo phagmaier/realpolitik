@@ -6,7 +6,7 @@ What happens to an empire's accounts at the start of its turn, with a worked exa
 
 Settle one empire completely before the next actor acts.
 
-1. **Observe connections.** Recompute every city's [connection](passage.md) once. Use that answer for the whole settlement.
+1. **Observe connections.** Recompute every city's [connection](passage.md) once. Use that answer for the whole settlement, and report it with the city.
 2. **Collect.** Compute every city's yields from the state before this settlement. Record each source in the ledger.
 3. **Pay.** Add income and subtract upkeep. If the treasury would fall below zero, apply the [shortfall rule](../SPEC.md#resources-and-trade).
 4. **Resolve cities**, in stable city ID order: food and growth, then production, then border growth.

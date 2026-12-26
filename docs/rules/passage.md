@@ -16,11 +16,45 @@ An empire can use a link if it is complete, undamaged, not blockaded and permitt
 
 War between two empires ends open borders and passage rights between them.
 
+### Rights by order
+
+Only a link's controller can grant or withdraw passage, and only to an empire it has met. A new grant replaces the old one for that link and empire. A grant may name the round it ends: `"until": 3` is valid through round 2. Until deals arrive in M4, these are scripted orders.
+
+### Listed links
+
+Roads do not exist yet, so a scenario lists its links under `map.links`: a stable ID, two different hexes as places, a cost, an optional controller and a condition, which is `unbuilt`, `complete` (the default) or `damaged`. Rights go under `passage_rights`. Two links may join the same places. The controller of a listed link never changes; once roads exist it follows the owner of the land.
+
+The order `set_link` stands in for work and damage that units will do later. It completes an unbuilt or damaged link, or damages a complete one. The controller can give it, and for an uncontrolled link anyone who knows its present condition. Computer rivals never give it, and the window does not offer it.
+
+## What an empire knows
+
+An empire always knows the present condition of a link it controls, holds a right to, uses now or has an end of in sight. It remembers any other link as it last knew it. An unbuilt link with a controller is a plan: only that empire and those it has given a right know of it. An unbuilt link that nobody controls can be seen like any other.
+
+- **Routes use only links the empire knows.** A shorter road built out of sight changes nothing until someone sees it. Otherwise the route itself would give the road away.
+- **Finding out.** If a route would use a link that has been damaged out of sight, the empire learns that at once and the route is found again. A repair out of sight goes unnoticed until the link is seen.
+- **Its own orders.** An empire that changes a link knows the result, even after losing sight of it.
+- **Whose link it is** shows only once the empire has [met](../SPEC.md#technology) its controller. Until then the link shows only whether the empire may use it.
+- **Before its first turn** an empire knows nothing about links, so what an earlier seat changes in round 1 is never remembered as it was.
+- **Orders and previews** treat an unknown link exactly like one that does not exist.
+- **Rights** are known to the two empires they concern and to nobody else.
+
 ## Finding a route
 
-1. Pick the least total cost usable path from the capital to the city. Break ties by fewer links, then lexicographically by the sequence of stable link IDs **from the capital**. The capital is always connected at zero cost. No path means isolated.
+1. Pick the least total cost usable path from the capital to the city. Break ties by fewer links, then lexicographically by the sequence of stable link IDs **from the capital**, compared as text. The capital is always connected at zero cost. No path means isolated.
 2. A closure, grant, expiry, repair, completed bypass, blockade or change of owner affects the next query and order, not just the next round. Simultaneous scheduled changes take effect together before recalculating. A grant ending at the start of round N is valid through round N − 1. Output already settled is never reversed.
 3. Preview a change using only the links and rights the asking empire knows about, without committing anything. Show affected cities, changed cost, lost or regained benefits and the known obstruction. Do not invent certainty about an unobserved road or reveal an unseen army. Using a link gives notice of its interruption, not sight of the surrounding area.
+
+**Previewing a change.** Ask what one link would do with passage given or withdrawn, or in another condition. The answer lists each of the asking empire's own cities whose connection would change, as the whole city would be afterwards: route and cost, yields and isolation. Anyone may ask about a link it knows, whoever controls it. A route that relies on a link out of sight is marked uncertain. A controller sees what closing a link does to its own cities, never what it does to others.
+
+**The known obstruction.** An isolated city names the links that stand in its way: those that cannot be used on the route with the fewest such links, ties going to the usual order. In the [fixture](#fixture-closed-pass) that is `p2` while the pass is closed, because `p1,p2` and `q1,q2` each lack one link and the first is shorter. If no known links lead to the city, it names none.
+
+## What a connection pays
+
+A connected city other than the capital earns 2 gold at each settlement, plus 1 for every three citizens, rounded down. Six citizens earn 4. The gold is a [content entry](../adr/0002-content-effects.md#first-content-file) with its own lines in the city's ledger, so percentages on that city's gold apply to it.
+
+- Counting in threes, like isolation below, makes one step easy to remember: every third citizen is worth a gold while connected and is unhappy while not.
+- Vox Populi also counts the capital's size. We leave that out, so the ledger of a city depends on that city alone.
+- These are starting values. Weigh them against road upkeep once [the treasury](../SPEC.md#resources-and-trade) charges it.
 
 ## What isolation changes
 
@@ -37,6 +71,8 @@ War between two empires ends open borders and passage rights between them.
 - Withholding resources can put the rest of the empire over its limit. The [shortage rule](../SPEC.md#resources-and-trade) then applies: nothing is disbanded, but affected units cannot heal or upgrade.
 - Isolation alone never removes citizens, units, buildings or ownership. Its unhappiness counts like any other, so a badly run empire can still suffer unrest.
 - Previews, saves, loads and repeated queries never pay income.
+- Count the unhappy citizens from the city's size when the settlement observes its connection, before it grows.
+- **A city nobody has linked yet is isolated.** That includes every city but the capital in a world without links. Reports say so plainly rather than leaving it out, because it is the reason to build the first road. Until [happiness](../SPEC.md#happiness) counts them, the unhappy citizens are only reported and change no result.
 
 ## Fixture: `closed-pass`
 
@@ -49,7 +85,7 @@ A is the capital, B a workshop city of six citizens, P a pass and Q a second cro
 | `q1` | A–Q | 2 | Complete |
 | `q2` | Q–B | 2 | Unbuilt |
 
-B adds 3 production and 2 science at each settlement. Its connection is worth 4 gold. Two iron from A's mines are in the shared pool; B has none of its own. No spending, growth or other income. Totals start at zero. The scripted order that completes `q2` stands for the end of paid construction, not an instant build.
+B adds 3 production and 2 science at each settlement, from a workshop and a ledger house. Its connection is worth 4 gold by [the ordinary rule](#what-a-connection-pays). Two iron from A's mines are in the shared pool; B has none of its own. No spending, growth or other income. Totals start at zero. The scripted order that completes `q2` stands for the end of paid construction, not an instant build. The setup also needs a settler for the first empire; it stands idle at A.
 
 | Step, then settle once | Route from A | Iron B can use | Total production / science / gold | Isolation unhappiness |
 | --- | --- | ---: | --- | ---: |

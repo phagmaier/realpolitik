@@ -1,8 +1,8 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sim::{
-    CityId, Content, Effects, Event, Improvement, Ledger, Order, UnitId, World, WorldDefinition,
-    Yields,
+    CityId, Content, Effects, Event, Improvement, Ledger, Order, Situation, UnitId, World,
+    WorldDefinition, Yields,
 };
 
 const CONTENT: &str = include_str!("../../../scenarios/rules/first-cities.json");
@@ -14,6 +14,15 @@ const SOURCES: [&str; 5] = [
     "guild_charter",
     "golden_age",
 ];
+
+fn at(city: CityId, round: u32) -> Situation {
+    Situation {
+        city,
+        round,
+        population: 1,
+        connected: false,
+    }
+}
 
 fn example(content: &Content, order: &[&str]) -> (Effects, Ledger) {
     let mut effects = Effects::default();
@@ -30,7 +39,7 @@ fn example(content: &Content, order: &[&str]) -> (Effects, Ledger) {
             effects.acquire(content, id, location, 1).unwrap();
         }
     }
-    let ledger = effects.ledger(content, CITY, 1, tiles);
+    let ledger = effects.ledger(content, at(CITY, 1), tiles);
     (effects, ledger)
 }
 
@@ -56,9 +65,9 @@ fn losing_the_workshop_removes_only_its_flat_contribution() {
         },
         Some(Improvement::named("mine")),
     ); 2];
-    let other = effects.ledger(&content, CityId(2), 1, tiles);
+    let other = effects.ledger(&content, at(CityId(2), 1), tiles);
     effects.lose("workshop", Some(CITY));
-    let without = effects.ledger(&content, CITY, 1, tiles);
+    let without = effects.ledger(&content, at(CITY, 1), tiles);
     assert_eq!(without.total.production.hundredths(), 1560);
     ledger.lines.retain(|line| line.source != "workshop");
     assert_eq!(without.lines, ledger.lines);
@@ -100,9 +109,9 @@ fn a_sixth_source_needs_only_data_and_all_its_conditions_must_hold() {
     order.push("quarry_rights");
     let (effects, ledger) = example(&content, &order);
     assert_eq!(ledger.total.production.hundredths(), 2080);
-    let other = effects.ledger(&content, CityId(2), 1, []);
+    let other = effects.ledger(&content, at(CityId(2), 1), []);
     assert_eq!(other.total.production.hundredths(), 0);
-    let expired = effects.ledger(&content, CITY, 11, []);
+    let expired = effects.ledger(&content, at(CITY, 11), []);
     assert_eq!(expired.total.production.hundredths(), 330);
 }
 
@@ -122,6 +131,43 @@ fn invalid_content_names_the_entry_and_field_before_play() {
             "{error}"
         );
     }
+}
+
+#[test]
+fn a_connection_adds_its_yields_only_while_connected_and_counts_whole_groups_of_citizens() {
+    let content = Content::load(CONTENT).unwrap();
+    let gold = |population, connected| {
+        let situation = Situation {
+            population,
+            connected,
+            ..at(CITY, 1)
+        };
+        let ledger = Effects::default().ledger(&content, situation, []);
+        ledger.total.gold.hundredths()
+    };
+    assert_eq!(
+        [1, 2, 3, 5, 6].map(|size| gold(size, true)),
+        [200, 200, 300, 300, 400]
+    );
+    assert_eq!(gold(6, false), 0);
+
+    let mut data: Value = serde_json::from_str(CONTENT).unwrap();
+    for (effect, field) in [
+        (
+            json!({"kind":{"grant":"worker"}, "amount":{"flat":1}}),
+            "connection.effects[0]",
+        ),
+        (
+            json!({"kind":{"yield":"gold"}, "amount":{"flat":1}, "per":{"citizens":0}}),
+            "citizens",
+        ),
+    ] {
+        data["entries"]["connection"]["effects"] = json!([effect]);
+        let error = Content::load(&data.to_string()).unwrap_err();
+        assert!(error.contains(field), "{error}");
+    }
+    let refused = Effects::default().acquire(&content, "connection", None, 1);
+    assert!(refused.unwrap_err().contains("cannot be acquired"));
 }
 
 fn mining_city() -> World {
@@ -207,7 +253,7 @@ fn large_stacks_keep_exact_hundredths_in_the_ledger_and_json() {
     let tiles = [(base, Some(Improvement::named("mine"))); 36]
         .into_iter()
         .chain([(base, None)]);
-    let total = held.ledger(&content, CITY, 1, tiles).total.production;
+    let total = held.ledger(&content, at(CITY, 1), tiles).total.production;
     assert_eq!(total.hundredths(), 9_372_989_750_164_353_915);
     assert_eq!(
         serde_json::to_string(&total).unwrap(),

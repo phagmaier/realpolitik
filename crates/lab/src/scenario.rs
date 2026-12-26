@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use session::{Committed, Halted, Input, Instruction, RivalTurn, Session, Standing};
 use sim::{
-    CityId, CityView, Event, Hex, Ledger, MovePreview, Observation, Order, Refusal, Settlement,
-    UnitId, WorldDefinition,
+    CityId, CityView, Event, Hex, Ledger, LinkChange, LinkId, MovePreview, Observation, Order,
+    Refusal, Settlement, UnitId, WorldDefinition,
 };
 
 #[derive(Deserialize)]
@@ -26,6 +26,7 @@ enum Step {
     Reachable { unit: UnitId },
     PreviewLock { city: CityId, tile: Hex },
     PreviewRelease { city: CityId, tile: Hex },
+    PreviewLink { link: LinkId, change: LinkChange },
     PreviewSettlement,
 }
 
@@ -40,6 +41,7 @@ enum Outcome {
     PreviewedMove(MovePreview),
     Reachable(Vec<MovePreview>),
     PreviewedCity(Box<CityView>),
+    PreviewedCities(Vec<CityView>),
     Previewed(Settlement),
 }
 
@@ -166,6 +168,11 @@ fn perform_step(session: &mut Session, step: &Step) -> Result<(Outcome, Vec<Halt
             let preview = seen.preview_release(world.rulebook(), &city, *tile)?;
             Outcome::PreviewedCity(Box::new(preview))
         }
+        Step::PreviewLink { link, change } => Outcome::PreviewedCities(
+            world
+                .observe()
+                .preview_link(world.rulebook(), link, *change)?,
+        ),
         Step::PreviewSettlement => Outcome::Previewed(world.preview_settlement()),
     };
     Ok((outcome, Vec::new()))

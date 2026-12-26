@@ -4,10 +4,11 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use crate::city::{City, WORK_RADIUS};
 use crate::definition::Rules;
+use crate::passage::SeenLink;
 use crate::research::Discoveries;
 use crate::{
-    CityView, Delivery, Effects, Hex, MapSize, Project, Quantity, ResearchView, TileDefinition,
-    UnitId,
+    CityView, Delivery, Effects, Hex, KnownLink, LinkId, MapSize, PassageRight, Project, Quantity,
+    ResearchView, TileDefinition, UnitId,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -142,6 +143,8 @@ pub struct Observation {
     pub projects: Vec<Project>,
     pub pending: VecDeque<Delivery>,
     pub cities: Vec<CityView>,
+    pub links: Vec<KnownLink>,
+    pub passage_rights: Vec<PassageRight>,
     pub map: MapView,
 }
 
@@ -182,6 +185,8 @@ pub(crate) struct Exploration {
     #[serde(with = "RememberedMap")]
     pub(crate) view: MapView,
     pub(crate) met: BTreeSet<ActorId>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) links: BTreeMap<LinkId, SeenLink>,
 }
 
 impl Exploration {
@@ -199,6 +204,7 @@ impl Exploration {
                 rivers: BTreeSet::new(),
             },
             met: BTreeSet::new(),
+            links: BTreeMap::new(),
         }
     }
 
