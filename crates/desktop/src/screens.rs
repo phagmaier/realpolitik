@@ -4,6 +4,7 @@ mod overview;
 mod parts;
 pub(crate) mod research;
 pub(crate) mod saves;
+pub(crate) mod settings;
 mod unit;
 
 use eframe::egui::{
@@ -40,6 +41,7 @@ pub(crate) fn top_bar(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     for (label, hint, screen) in [
                         ("Guide", "Controls and map symbols (F1)", Screen::Guide),
+                        ("Settings", "Settings (F2)", Screen::Settings),
                         ("Games", "Save and load (F10)", Screen::Saves),
                     ] {
                         let button = Button::selectable(app.screen == screen, label);
@@ -142,9 +144,8 @@ pub(crate) fn side_panel(app: &mut App, ui: &mut Ui, actions: &mut Vec<Action>) 
                 .auto_shrink(false)
                 .show(ui, |ui| match content {
                     (Screen::Research, _) => research::details(app, ui),
-                    (Screen::Saves | Screen::Guide, _) | (_, Selection::Nothing) => {
-                        overview::show(app, ui, actions);
-                    }
+                    (Screen::Saves | Screen::Settings | Screen::Guide, _)
+                    | (_, Selection::Nothing) => overview::show(app, ui, actions),
                     (Screen::Map, Selection::Unit(_)) => unit::show(app, ui, actions),
                     (Screen::Map, Selection::City(_)) => city::show(app, ui, actions),
                 });

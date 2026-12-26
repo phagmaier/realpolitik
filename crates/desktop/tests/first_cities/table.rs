@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use desktop::{App, Command, Desk, Saves, Selection};
+use desktop::{App, Command, Desk, Saves, Selection, Settings};
 use eframe::egui::accesskit::Role;
 use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2};
 use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable, by};
@@ -13,6 +13,7 @@ use sim::{Hex, Order, UnitId};
 use crate::window::Gesture;
 
 const LONGEST_TAB_WALK: usize = 60;
+const USUAL_STEP: f32 = 0.25;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hands {
@@ -27,25 +28,37 @@ pub struct Table {
     pub desk: Desk,
     pub mirror: Option<Mirror>,
     pub folder: PathBuf,
+    pub presses: usize,
     pointer: Pos2,
 }
 
 pub fn fresh_folder(name: &str) -> PathBuf {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&folder);
+    let _ = std::fs::remove_file(settings_beside(&folder));
     folder
+}
+
+pub fn settings_beside(folder: &Path) -> PathBuf {
+    folder.with_extension("settings")
 }
 
 impl Table {
     pub fn open(folder: PathBuf, size: Vec2) -> Self {
+        Self::open_at_pace(folder, size, USUAL_STEP)
+    }
+
+    pub fn open_at_pace(folder: PathBuf, size: Vec2, seconds_per_frame: f32) -> Self {
         let desk = Rc::new(RefCell::new(None));
         let seat = desk.clone();
         let saves = Saves::in_folder(&folder);
+        let settings = Settings::in_file(&settings_beside(&folder));
         let harness = Harness::builder()
             .with_size(size)
             .with_max_steps(60)
+            .with_step_dt(seconds_per_frame)
             .build_eframe(|creation| {
-                let (app, desk) = App::open(&creation.egui_ctx, saves).unwrap();
+                let (app, desk) = App::open(&creation.egui_ctx, saves, settings).unwrap();
                 seat.replace(Some(desk));
                 app
             });
@@ -55,6 +68,7 @@ impl Table {
             desk,
             mirror: None,
             folder,
+            presses: 0,
             pointer: Pos2::ZERO,
         };
         table.settle();
@@ -90,6 +104,10 @@ impl Table {
     }
 
     pub fn gesture(&mut self, gesture: Gesture) {
+        self.presses += usize::from(matches!(
+            gesture,
+            Gesture::Button(_, true) | Gesture::Key(..)
+        ));
         match gesture {
             Gesture::Point(at) => {
                 self.pointer = at;
@@ -146,7 +164,8 @@ impl Table {
 
     pub fn texts(&self) -> Vec<(String, Rect)> {
         let written = |node: &AccessKitNode| {
-            matches!(node.role(), Role::Label | Role::Button) && !node.is_disabled()
+            matches!(node.role(), Role::Label | Role::Button | Role::CheckBox)
+                && !node.is_disabled()
         };
         let mut texts = self.nodes(written);
         texts.retain(|(text, _)| !text.is_empty());

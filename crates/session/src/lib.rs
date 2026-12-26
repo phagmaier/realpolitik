@@ -10,6 +10,7 @@ pub use computer::RivalTurn;
 pub use replay::Input;
 use replay::{Instructed, Record};
 use rivals::Memory;
+pub use save::replace_file;
 use sim::{ActorId, Content, Event, Hex, Order, Refusal, UnitId, World, WorldDefinition};
 pub use standing::{Halted, Instruction, Standing};
 

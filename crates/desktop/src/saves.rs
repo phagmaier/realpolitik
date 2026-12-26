@@ -38,17 +38,21 @@ pub struct Saves {
     games: Vec<SavedGame>,
 }
 
+pub(crate) fn data_folder() -> Option<PathBuf> {
+    let absolute = |name: &str| {
+        std::env::var_os(name)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    let data = absolute("XDG_DATA_HOME")
+        .or_else(|| absolute("HOME").map(|home| home.join(".local/share")));
+    data.map(|data| data.join("realpolitik"))
+}
+
 impl Saves {
     pub fn in_home() -> Self {
-        let absolute = |name: &str| {
-            std::env::var_os(name)
-                .map(PathBuf::from)
-                .filter(|path| path.is_absolute())
-        };
-        let data = absolute("XDG_DATA_HOME")
-            .or_else(|| absolute("HOME").map(|home| home.join(".local/share")));
-        match data {
-            Some(data) => Self::in_folder(&data.join("realpolitik/saves")),
+        match data_folder() {
+            Some(folder) => Self::in_folder(&folder.join("saves")),
             None => Self {
                 folder: Err("Set HOME or XDG_DATA_HOME to save games.".into()),
                 games: Vec::new(),

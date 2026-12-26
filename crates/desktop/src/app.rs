@@ -19,11 +19,13 @@ use crate::decisions::{self, Place};
 use crate::desk::{Command, Desk, Link, Outcome, Reply, View};
 use crate::pacing::OnePressPerFrame;
 use crate::saves::{self, Saves};
+use crate::settings::{Choices, Settings};
 use crate::{screens, theme, wording};
 
 const PAN_STEP: f32 = 60.0;
 const ZOOM_STEP: f32 = 1.2;
 const REPLY_CHECK: Duration = Duration::from_millis(250);
+const SECOND_PRESS: f64 = 0.3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Selection {
@@ -37,6 +39,7 @@ pub(crate) enum Screen {
     Map,
     Research,
     Saves,
+    Settings,
     Guide,
 }
 
@@ -75,6 +78,7 @@ pub(crate) enum Action {
     QuickSave,
     QuickLoad,
     Explain(Resource),
+    Choose(Choices),
     ToggleYields,
     ToggleFullscreen,
     Center,
@@ -92,6 +96,7 @@ impl Action {
                 | Self::Show(_)
                 | Self::Close
                 | Self::Explain(_)
+                | Self::Choose(_)
                 | Self::ToggleYields
                 | Self::ToggleFullscreen
                 | Self::Center
@@ -106,6 +111,11 @@ pub(crate) struct Walk {
     pub(crate) ways: Option<Journeys>,
 }
 
+struct Handled {
+    unit: UnitId,
+    at: f64,
+}
+
 pub struct App {
     pub(crate) view: Arc<View>,
     pub(crate) selection: Selection,
@@ -115,6 +125,7 @@ pub struct App {
     notice: Option<String>,
     notice_drawn: bool,
     pub(crate) saves: Saves,
+    pub(crate) settings: Settings,
     pub(crate) save_name: String,
     pub(crate) explained: Option<Resource>,
     pub(crate) show_yields: bool,
@@ -126,6 +137,8 @@ pub struct App {
     map_area: Rect,
     pending: Option<Pending>,
     deferred: VecDeque<Action>,
+    handled: Option<Handled>,
+    now: f64,
     stopped: bool,
     link: Link,
     had_focus: bool,
@@ -141,7 +154,7 @@ fn home(view: &View) -> Hex {
 }
 
 impl App {
-    pub fn open(ctx: &Context, saves: Saves) -> Result<(Self, Desk), String> {
+    pub fn open(ctx: &Context, saves: Saves, settings: Settings) -> Result<(Self, Desk), String> {
         theme::install(ctx);
         ctx.add_plugin(OnePressPerFrame::default());
         let waker = ctx.clone();
@@ -157,6 +170,7 @@ impl App {
             notice: None,
             notice_drawn: false,
             saves,
+            settings,
             save_name: String::new(),
             explained: None,
             show_yields: false,
@@ -168,6 +182,8 @@ impl App {
             map_area: Rect::ZERO,
             pending: None,
             deferred: VecDeque::new(),
+            handled: None,
+            now: 0.0,
             stopped: false,
             link,
             had_focus: false,
@@ -175,6 +191,10 @@ impl App {
             dragged_from: None,
         };
         app.warn_if_saving_is_off();
+        if let Some(problem) = app.settings.problem() {
+            let alert = Alert::urgent(problem.to_owned(), Place::Settings);
+            app.alerts.push(alert);
+        }
         if !app.saves.games().is_empty() {
             app.alerts
                 .push(Alert::note("Continue an earlier game".into(), Place::Saves));
@@ -357,6 +377,9 @@ impl App {
             }
             Outcome::Failed(problem) => self.say(problem),
         }
+        if went_wrong {
+            self.handled = None;
+        }
         if went_wrong && !self.deferred.is_empty() {
             self.deferred.clear();
             let problem = self.notice.take().unwrap_or_default();
@@ -461,6 +484,7 @@ impl App {
                     unit: unit.id,
                     path: journeys.route(to),
                 }));
+                self.finish_with(unit.id);
             }
             Ok(_) => self.instruct(unit.id, Some(Standing::GoTo(to))),
         }
@@ -469,19 +493,64 @@ impl App {
     fn instruct(&mut self, unit: UnitId, order: Option<Standing>) {
         self.skipped.remove(&unit);
         self.send(Command::Instruct(Instruction { unit, order }));
+        if order.is_some() {
+            self.finish_with(unit);
+        }
+    }
+
+    fn finish_with(&mut self, unit: UnitId) {
+        self.handled = Some(Handled { unit, at: self.now });
+    }
+
+    fn stay_if_the_player_acts(&mut self, ctx: &Context) {
+        let acts = |event: &Input| {
+            matches!(
+                event,
+                Input::Key { pressed: true, .. } | Input::MouseWheel { .. } | Input::Zoom(_)
+            )
+        };
+        if ctx.input(|input| input.pointer.any_down() || input.events.iter().any(acts)) {
+            self.handled = None;
+        }
+    }
+
+    fn move_on(&mut self, ctx: &Context) {
+        if self.pending.is_some() {
+            return;
+        }
+        let Some(Handled { unit, at }) = self.handled else {
+            return;
+        };
+        let wait = at + SECOND_PRESS - self.now;
+        if wait > 0.0 {
+            ctx.request_repaint_after(Duration::from_secs_f64(wait));
+            return;
+        }
+        self.handled = None;
+        if self.settings.choices().move_on
+            && !self.waiting().contains(&Place::Unit(unit))
+            && let Some(next) = self.next_decision()
+        {
+            self.notice = None;
+            if let Some(button) = ctx.memory(|memory| memory.focused()) {
+                ctx.memory_mut(|memory| memory.surrender_focus(button));
+            }
+            self.visit(next);
+        }
     }
 
     fn visit(&mut self, place: Place) {
         self.open_screen(match place {
             Place::Research => Screen::Research,
             Place::Saves => Screen::Saves,
+            Place::Settings => Screen::Settings,
             _ => Screen::Map,
         });
         let (selection, at) = match place {
             Place::Unit(id) => (Selection::Unit(id), self.view.unit(id).map(|unit| unit.at)),
             Place::City(id) => (Selection::City(id), self.view.city(id).map(|city| city.at)),
             Place::Hex(at) => (Selection::Nothing, Some(at)),
-            Place::Research | Place::Saves => return,
+            Place::Research | Place::Saves | Place::Settings => return,
         };
         self.select(selection);
         if let Some(at) = at {
@@ -530,6 +599,7 @@ impl App {
             self.say("This unit already has orders.");
         } else if !self.skipped.remove(&id) {
             self.skipped.insert(id);
+            self.finish_with(id);
         }
     }
 
@@ -563,10 +633,13 @@ impl App {
             Err(_) => 1,
         });
         match &plans[0] {
-            &Ok(improvement) => self.send(Command::Play(Order::Improve {
-                worker,
-                improvement,
-            })),
+            &Ok(improvement) => {
+                self.send(Command::Play(Order::Improve {
+                    worker,
+                    improvement,
+                }));
+                self.finish_with(worker);
+            }
             Err(refusal) => self.say(wording::refusal(refusal)),
         }
     }
@@ -664,6 +737,7 @@ impl App {
     }
 
     fn carry_out(&mut self, action: Action, ctx: &Context) {
+        self.handled = None;
         match action {
             Action::Research { goal, after } => self.research(goal, after),
             Action::Enqueue(id) => {
@@ -730,6 +804,7 @@ impl App {
             Action::Explain(resource) => {
                 self.explained = (self.explained != Some(resource)).then_some(resource);
             }
+            Action::Choose(choices) => self.settings.choose(choices),
             Action::ToggleYields => self.show_yields = !self.show_yields,
             Action::ToggleFullscreen => {
                 let full = ctx.input(|input| input.viewport().fullscreen == Some(true));
@@ -804,6 +879,7 @@ impl App {
             }
             Key::Escape if !self.had_focus => return Some(Action::Close),
             Key::F1 => return Some(Action::Show(Screen::Guide)),
+            Key::F2 => return Some(Action::Show(Screen::Settings)),
             Key::F5 => return Some(Action::QuickSave),
             Key::F9 => return Some(Action::QuickLoad),
             Key::F10 => return Some(Action::Show(Screen::Saves)),
@@ -928,11 +1004,14 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.receive();
         let ctx = ui.ctx().clone();
+        self.now = ctx.input(|input| input.time);
+        self.stay_if_the_player_acts(&ctx);
         self.resume(&ctx);
         if self.pending.is_some() {
             ctx.request_repaint_after(REPLY_CHECK);
         }
         self.keyboard(&ctx);
+        self.move_on(&ctx);
         let mut actions = Vec::new();
         screens::top_bar(self, ui, &mut actions);
         screens::side_panel(self, ui, &mut actions);
@@ -940,6 +1019,7 @@ impl eframe::App for App {
             Screen::Map => self.map(ui, &mut actions),
             Screen::Research => screens::research::tree(self, ui, &mut actions),
             Screen::Saves => screens::saves::show(self, ui, &mut actions),
+            Screen::Settings => screens::settings::show(self, ui, &mut actions),
             Screen::Guide => screens::guide::show(ui),
         });
         self.notice_drawn = true;

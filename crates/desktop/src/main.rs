@@ -1,7 +1,7 @@
 use std::process::ExitCode;
 use std::thread;
 
-use desktop::{App, Saves};
+use desktop::{App, Saves, Settings};
 use eframe::egui::ViewportBuilder;
 use eframe::{NativeOptions, Renderer};
 
@@ -23,7 +23,7 @@ fn main() -> ExitCode {
         "realpolitik",
         options,
         Box::new(|creation| {
-            let (app, desk) = App::open(&creation.egui_ctx, Saves::in_home())?;
+            let (app, desk) = App::open(&creation.egui_ctx, Saves::in_home(), Settings::in_home())?;
             let worker = thread::Builder::new().name("session".into());
             session = Some(worker.spawn(move || desk.serve())?);
             Ok(Box::new(app))

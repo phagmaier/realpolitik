@@ -290,12 +290,12 @@ A native 2D atlas, not a 3D flyover. It must stay readable with this much inform
 - **Minimap.** Known land, borders and the part in view. Unexplored land stays blank.
 - **City sites.** With a settler selected, mark where a city could stand and give the reasons: known yields, resources, spacing and what it could connect to. Say what is unknown instead of guessing.
 - **Screens.** City, technology tree, policies, religion, culture and great works, diplomacy and deals, city-states, trade routes, espionage, congress, military, resources, happiness, victory progress and event log. One screen lists every city and changes its production in place.
-- **Flow.** One button leads to the next unresolved decision, then ends the turn. After an order that leaves a unit nothing to do, the game moves on to the next decision by itself; a setting turns this off. It never does so while the player is only looking around, and a key pressed beforehand still applies to the unit that was shown. Alerts jump to their cause. Report a first meeting even if the other empire is already out of sight. Never require dismissing one dialog per event. Every alert stays in the event log by round, and the log is saved with the game.
+- **Flow.** One button leads to the next unresolved decision, then ends the turn. After an order that leaves a unit nothing to do, the game [moves on](#moving-on) to the next decision by itself. Alerts jump to their cause. Report a first meeting even if the other empire is already out of sight. Never require dismissing one dialog per event. Every alert stays in the event log by round, and the log is saved with the game.
 - **Explanations.** Every number opens its ledger. Every refused action says why. Selecting an isolated city answers what stopped, what still works, who can reopen the route and what could bypass it.
 - **Handbook.** A searchable in-game reference with an entry for every unit, building, technology, policy and concept. Its rules text is generated from the content data, so it cannot disagree with the game. First-time hints can be switched off.
 - **Skip.** Skipping quiets a unit for this turn. It only changes which decisions the button visits, so it is not an order and never reaches a save. Sleeping is a [standing order](#standing-orders).
 - **Motion.** Units travel along their path. Founding, growth, new land, finished work, discoveries, first meetings and a new turn each get a brief, quiet mark where they happened, and a discovery names what it unlocked. Motion never delays input and never shows anything out of sight. It can be shortened or turned off, and nothing is conveyed by motion alone.
-- **Settings.** Kept on this computer, outside saves, so they never change a campaign.
+- **Settings.** Kept on this computer, outside saves, so they never change a campaign. A file that cannot be read gives way to the usual settings, with an alert, and stays as it is until the player changes a setting.
 - **Sound.** Short cues for turn start, combat, discoveries and warnings, plus quiet background music, with separate volume controls. Nothing is conveyed by sound alone.
 
 **Input.** Pointer and keyboard reach the same actions, and the in-game guide lists both. A map cursor moves with the arrow keys; Space selects at it and M moves the selected unit there. Selecting repeatedly on one hex cycles through units that can act, then the city, then spent units. With a city open, the first press on nearby land only points at it, so it can be worked or bought. While a turn, save or load is running, refuse anything that would change the world and say why, but keep panning, zooming and selecting. Input that follows an ordinary order waits for its result and then acts in the order it was given, on the item the player was shown. If the order is refused or cut short, or a save fails, drop what was waiting and say so. End each frame at its first key press or click, so that nothing arriving later changes what the press meant. A reply never pulls the cursor back if the player has moved on.
@@ -303,6 +303,19 @@ A native 2D atlas, not a 3D flyover. It must stay readable with this much inform
 **Atlas style.** Flat land colors on pale paper, each with its own drawn glyph, and Charter for all text. Ownership and state use shape as well as color: own borders are solid and own units round, foreign borders are dashed and foreign units diamonds. A filled token can still act. A route or reachable hex that depends on land out of sight is dotted and worded as a maybe. Remembered land is washed out and hatched, and unexplored land is blank. Keep each hex in rows so that nothing covers a label: terrain or yields at the top, units or citizens in the middle, improvements at the foot, and a city's name plate over its own hex only. Text is at least 13 points with a contrast of 4.5 to 1. New symbols join the same line-and-fill set and the [asset ledger](ASSETS.md).
 
 One small symbol per hex is a starting point. Move toward land that joins up, like a drawn map: woods and hills that vary and run across hexes, drawn coasts, improvements that belong to the landscape, and cities that grow with their population. Vary a drawing by its position, never by the game's random numbers.
+
+### Moving on
+
+Decisions come in a fixed order: research, cities, then units by number. The next one is the first after what the player is looking at, starting over at the end, so a decision passed over comes back last.
+
+After an order that leaves a unit nothing to do, the game goes where the button would lead. A setting turns this off. A move, a long walk, sleep, skipping and starting an improvement all count.
+
+- **Quick presses.** Wait 0.3 seconds after the order first. A hurried second press, such as a double right-click, then still goes to the unit that was shown and not to the next one.
+- **Looking around.** Any press, drag or scroll during that wait keeps the player where they are. Without a fresh order the view never moves.
+- **Staying.** Stay with a unit that can still act, whose move was cut short, or whose order was only canceled. The first two need a decision or a look at the reason.
+- **Cities and research** never move on. Players often add a second item there.
+
+**Example.** The player passes over the settler, puts the warrior to sleep and does nothing else. The scout is selected 0.3 seconds later, and the settler after the scout has its orders.
 
 ### Standing orders
 

@@ -4,9 +4,9 @@
 
 ## Pickup
 
-- **Next: RP-040.** RP-041, RP-042, RP-043, RP-044, RP-018, RP-019, RP-024 and RP-031 depend on nothing and can go ahead at any time. IDs name tasks; the order on this page is the order of work.
-- **Last done: RP-039** on 2026-12-25. Long walks and sleep are [standing orders](SPEC.md#standing-orders) kept in the save. The [evidence](evidence/rp-039.md) covers the review, 400 random games and the real window. All lab, session, sim, rivals and desktop checks passed, as did Clippy and formatting.
-- **Still valid:** the [real-window evidence](evidence/rp-039.md#real-window), until `content/`, `crates/*/src`, the opening scenario, the fonts or the locked shell change.
+- **Next: RP-041.** RP-042, RP-043, RP-044, RP-046, RP-018, RP-019, RP-024 and RP-031 depend on nothing and can go ahead at any time. IDs name tasks; the order on this page is the order of work.
+- **Last done: RP-040** on 2026-12-25. The game [moves on](SPEC.md#moving-on) by itself, and a settings screen turns that off. A scripted 60 rounds takes [462 presses instead of 554](evidence/rp-040.md#presses). All desktop and session checks and the lab's `resume` passed, as did Clippy and formatting.
+- **Still valid:** the [real-window evidence](evidence/rp-040.md#real-window), until `content/`, `crates/*/src`, the opening scenario, the fonts or the locked shell change.
 - **Out of date:** the RP-016 [timings](evidence/rp-016.md), last [rerun for RP-017](evidence/rp-017.md#reruns). RP-039 changed `crates/session`, path searches in `crates/sim` and the map drawing, and the laptop was on battery, so they were not repeated. Rivals follow the same rules as before. RP-018 needs a fresh baseline anyway; take it on AC power before changing anything.
 - **Owner build 1 is answered.** The [record](evidence/owner-build-1.md) traces every point to a task. Turn rhythm, city management and the map are the owner's high priorities; the atlas stays, but the world in it should come alive. The owner noticed nothing wrong.
 - **Known limit from RP-016:** zoomed all the way out with yields shown, the figures of neighboring hexes [run into each other](evidence/rp-016.md#limits). The owner wants it fixed; RP-045 does.
@@ -48,11 +48,6 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
 
 ### What build 1 asked for
 
-- [ ] **RP-040 — Move on to the next decision.** No dependency. [Flow](SPEC.md#interface).
-  - After an order that leaves a unit nothing to do, select the next decision. Add a settings screen to turn this off, kept outside saves for later settings to join.
-  - Count the presses a scripted 60 rounds needs before and after, and look for what still repeats. That number goes with every later owner build.
-  - Check `cargo test -p desktop --test flow`: two quick presses never give the second to the wrong unit, looking around never moves the view, and the setting survives a restart. An unreadable settings file falls back to the defaults and says so.
-
 - [ ] **RP-041 — Let a scout explore by itself.** No dependency. [Standing orders](SPEC.md#standing-orders).
   - Give the player's scouts and warriors the scouting rule the rivals already use, from the player's own observation.
   - Check `standing`: given the same observation and memory, a scout goes where a rival's would. It asks for orders once nothing in reach is left to see, and hidden differences never change its path.
@@ -74,8 +69,9 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
   - Stop the camera from showing mostly blank paper, choose what to draw at each zoom, and tint territory. Make unexplored land look unexplored rather than missing, and tell it apart from land out of sight.
   - Check `cargo test -p desktop --test map`: from every hex and at five zooms, no text touches another or falls below 13 points, and the view never passes the spec's edge. Own, foreign and unclaimed land differ in a grayscale capture. Then rerun `full_size`, because this redraws the map.
 
-- [ ] **RP-046 — Notice what changed.** Depends on RP-040. [Motion and log](SPEC.md#interface).
-  - Move units along their path, mark each event in the spec's list where it happened, and name what a discovery unlocked. Keep every alert in a log by round. Add the motion setting.
+- [ ] **RP-046 — Notice what changed.** No dependency. [Motion and log](SPEC.md#interface).
+  - Move units along their path, mark each event in the spec's list where it happened, and name what a discovery unlocked. Keep every alert in a log by round. Add the motion setting to the settings screen.
+  - Decide whether a new turn should open on its first decision. Asking for it is [25 of the 462 presses](evidence/rp-040.md#what-still-repeats) in a scripted 60 rounds, but going there at once would hide what changed.
   - The window works out alerts by comparing two views. The log belongs in the save, so the session must record what happened and where; the window words it.
   - Check `cargo test -p desktop --test notices`: each kind of event makes one entry that leads to its place and survives a save. Entries are the same with motion off. Input during a movement acts at once, and nothing out of sight is mentioned. Then rerun `full_size` with units moving.
   - **A second look at build 1.** The owner can replay the opening. Question: did you have to repeat a decision, and does the map feel better? Later work does not wait for the answer.

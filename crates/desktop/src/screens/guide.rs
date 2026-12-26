@@ -21,7 +21,7 @@ const CONTROLS: [(&str, &str, &str); 17] = [
     ("Zoom the map", "Wheel or pinch", "+ or −"),
     ("Center on the cursor", "", "C"),
     ("Save quickly, load quickly", "Games", "F5, F9"),
-    ("Full screen", "", "F11"),
+    ("Settings, full screen", "Settings", "F2, F11"),
     ("Larger or smaller interface", "", "Ctrl with + or −"),
 ];
 

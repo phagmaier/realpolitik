@@ -60,7 +60,7 @@ impl Session {
             checksum: fingerprint(&payload),
             payload: &payload,
         };
-        replace(path, &file, File::sync_all).map_err(|e| format!("{}: {e}", path.display()))
+        replace_file(path, &file).map_err(|e| format!("{}: {e}", path.display()))
     }
 
     pub fn load(path: &Path, rules: &str) -> Result<Self, String> {
@@ -120,9 +120,13 @@ impl Session {
     }
 }
 
+pub fn replace_file(path: &Path, content: &impl Serialize) -> io::Result<()> {
+    replace(path, content, File::sync_all)
+}
+
 fn replace(
     path: &Path,
-    envelope: &Envelope<'_>,
+    content: &impl Serialize,
     sync_folder: impl FnOnce(&File) -> io::Result<()>,
 ) -> io::Result<()> {
     let parent = path
@@ -138,7 +142,7 @@ fn replace(
     let temp = parent.join(name);
     let mut file = BufWriter::new(File::create(&temp)?);
     let mut write = || -> io::Result<()> {
-        serde_json::to_writer(&mut file, envelope)?;
+        serde_json::to_writer(&mut file, content)?;
         file.flush()?;
         file.get_ref().sync_all()?;
         fs::rename(&temp, path)

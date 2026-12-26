@@ -13,13 +13,17 @@ use desktop::Selection;
 use eframe::egui::{Color32, Key, Modifiers, Pos2, Rect, Vec2, vec2};
 use rivals::Memory;
 use session::Session;
-use sim::{Hex, UnitId};
+use sim::{Hex, Order, UnitId};
 
 const INK: Color32 = Color32::from_rgb(0x1c, 0x28, 0x33);
 const OWN: Color32 = Color32::from_rgb(0x1d, 0x4f, 0x91);
+const HALFWAY: u32 = 38;
 const LAST_ROUND: u32 = 60;
 const REPLY_PAUSE: Duration = Duration::from_millis(70);
 const PAINT_PAUSE: Duration = Duration::from_millis(60);
+const MOVING_ON: Duration = Duration::from_millis(400);
+const PRESS_IN_THE_WINDOW: Duration = Duration::from_millis(17);
+const CHOICE: &str = "Move on to the next decision automatically";
 
 fn near(a: Color32, b: Color32, tolerance: u8) -> bool {
     (0..3).all(|channel| a[channel].abs_diff(b[channel]) <= tolerance)
@@ -165,13 +169,27 @@ fn open_both(name: &str, prepared: Option<&Session>) -> Pair {
 
 #[test]
 #[ignore = "needs a graphics device and the window-check shell"]
-fn sixty_rounds_in_a_real_window() {
+fn the_early_rounds_in_a_real_window() {
+    rounds_match("window-rounds-early", None, HALFWAY);
+}
+
+#[test]
+#[ignore = "needs a graphics device and the window-check shell"]
+fn the_later_rounds_in_a_real_window() {
+    rounds_match("window-rounds-late", Some(&played_to(HALFWAY)), LAST_ROUND);
+}
+
+fn rounds_match(name: &str, prepared: Option<&Session>, last_round: u32) {
     let Pair {
         mut stage,
         mut table,
         hands,
         folder,
-    } = open_both("window-rounds", None);
+    } = open_both(name, prepared);
+    if prepared.is_some() {
+        table.key(Key::F9);
+        sleep(REPLY_PAUSE);
+    }
     table.key(Key::F11);
     wait_for("full screen", || stage.is_full_screen().then_some(()));
     println!("rounds: full screen on {}", stage.renderer());
@@ -180,16 +198,26 @@ fn sixty_rounds_in_a_real_window() {
     let shadow = table.folder.join("autosave 1.json");
     let real = stage.saves().join("autosave 1.json");
     let started = Instant::now();
-    while round(&table) < LAST_ROUND {
+    let first_round = round(&table);
+    let mut moved_on = 0;
+    while round(&table) < last_round {
         let hands = if round(&table) % 2 == 1 {
             Hands::Pointer
         } else {
             Hands::Keyboard
         };
         plan_turn(&mut table, &mut memory, |table, order| {
+            let start = table.presses;
             let answered = table.give(hands, order);
             assert!(!answered.is_empty(), "{order:?}");
             sleep(REPLY_PAUSE);
+            if let Order::Move { unit, .. } | Order::Improve { worker: unit, .. } = *order
+                && table.app().selection() != Selection::Unit(unit)
+            {
+                moved_on += 1;
+                let presses = table.presses - start;
+                sleep(MOVING_ON + PRESS_IN_THE_WINDOW * presses as u32);
+            }
         });
         let expected = fs::read(&shadow).unwrap();
         let agreed = patiently(|| (fs::read(&real).ok()? == expected).then_some(()));
@@ -201,7 +229,7 @@ fn sixty_rounds_in_a_real_window() {
         sleep(REPLY_PAUSE);
     }
     println!(
-        "rounds: reached {LAST_ROUND} with {} gestures in {:.0} s, every autosave identical",
+        "rounds: {first_round} to {last_round} with {} gestures in {:.0} s, moved on {moved_on} times, every autosave identical",
         hands.borrow().gestures,
         started.elapsed().as_secs_f32()
     );
@@ -277,11 +305,23 @@ fn tour(stage: &Stage, table: &mut Table) {
         ("yields", Key::Y),
         ("technology", Key::T),
         ("games", Key::F10),
+        ("settings", Key::F2),
         ("guide", Key::F1),
     ] {
         table.key(key);
         measure(table, name);
     }
+    let kept = stage.saves().with_file_name("settings.json");
+    assert!(!kept.exists());
+    table.key(Key::F2);
+    for expected in [r#"{"move_on":false}"#, r#"{"move_on":true}"#] {
+        table.tab_to(CHOICE);
+        table.key(Key::Space);
+        wait_for("the settings file", || {
+            (fs::read_to_string(&kept).ok()? == expected).then_some(())
+        });
+    }
+    table.key(Key::Escape);
     table.key(Key::Escape);
     table.key(Key::Y);
     let units = &table.app().view().observation.map.units;
@@ -292,8 +332,18 @@ fn tour(stage: &Stage, table: &mut Table) {
     assert!(table.reads("The way is partly out of sight."));
     measure(table, "route");
     table.key(Key::M);
-    sleep(REPLY_PAUSE);
+    sleep(MOVING_ON);
+    let next = table.app().cursor();
+    assert_ne!(next, far, "the game moved on");
+    wait_for("the window to move on", || {
+        (cursor_marks(&stage.capture(), table, next) >= 5).then_some(())
+    });
+    measure(table, "moved-on");
+    let at = table.app().view().unit(warrior.id).unwrap().at;
+    table.select(Hands::Keyboard, at, Selection::Unit(warrior.id));
     assert!(table.has_button("Stop walking"));
+    table.point(Hands::Keyboard, far);
+    table.point(Hands::Keyboard, Hex { column: 1, ..far });
     measure(table, "walk");
     measure_flag(&stage.capture(), table, far);
 }

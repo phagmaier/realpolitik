@@ -172,6 +172,7 @@ fn every_screen_fits(table: &mut Table) {
     for (screen, key) in [
         ("technology", Key::T),
         ("games", Key::F10),
+        ("settings", Key::F2),
         ("guide", Key::F1),
     ] {
         table.key(key);
@@ -277,7 +278,13 @@ fn pointer_and_keyboard_select_the_same_things() {
 }
 
 fn try_everything(table: &mut Table) {
-    for screen in [None, Some(Key::T), Some(Key::F10), Some(Key::F1)] {
+    for screen in [
+        None,
+        Key::T.into(),
+        Key::F10.into(),
+        Key::F2.into(),
+        Key::F1.into(),
+    ] {
         table.gesture(Gesture::Key(Modifiers::NONE, Key::Escape));
         table.draw();
         if let Some(screen) = screen {
@@ -437,7 +444,7 @@ fn one_button_leads_through_every_decision_and_then_ends_the_turn() {
 
 fn far_walk(table: &mut Table, hands: Hands, to: Hex) -> Vec<Command> {
     table.select(hands, START, WARRIOR);
-    match hands {
+    let answered = match hands {
         Hands::Pointer => {
             let at = table.app().projection().center_of(to);
             table.click_with(PointerButton::Secondary, at);
@@ -447,7 +454,10 @@ fn far_walk(table: &mut Table, hands: Hands, to: Hex) -> Vec<Command> {
             table.point(hands, to);
             table.key(Key::M)
         }
-    }
+    };
+    let warrior = table.app().view().unit(UnitId(2)).unwrap().at;
+    table.select(hands, warrior, WARRIOR);
+    answered
 }
 
 #[test]
@@ -524,6 +534,7 @@ fn a_sleeping_unit_is_still_asleep_after_loading() {
     table.select(Hands::Keyboard, START, WARRIOR);
     table.key(Key::Z);
     table.key(Key::F5);
+    table.select(Hands::Keyboard, START, WARRIOR);
     table.key(Key::Z);
     assert!(table.has_button("Sleep"));
     table.key(Key::F9);

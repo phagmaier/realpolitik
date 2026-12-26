@@ -396,6 +396,7 @@ fn key_code(key: Key) -> u32 {
         Key::M => 50,
         Key::Space => 57,
         Key::F1 => 59,
+        Key::F2 => 60,
         Key::F5 => 63,
         Key::F9 => 67,
         Key::F10 => 68,

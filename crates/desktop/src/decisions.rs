@@ -5,13 +5,14 @@ use sim::{CityId, Hex, UnitId, Unresolved};
 use crate::desk::View;
 use crate::wording;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Place {
     Research,
     City(CityId),
     Unit(UnitId),
     Hex(Hex),
     Saves,
+    Settings,
 }
 
 pub(crate) fn waiting(view: &View, skipped: &BTreeSet<UnitId>) -> Vec<Place> {
@@ -27,18 +28,13 @@ pub(crate) fn waiting(view: &View, skipped: &BTreeSet<UnitId>) -> Vec<Place> {
         })
         .filter(|place| !matches!(place, Place::Unit(unit) if skipped.contains(unit)))
         .collect();
-    places.sort_by_key(|place| match place {
-        Place::Research => 0,
-        Place::City(_) => 1,
-        _ => 2,
-    });
+    places.sort();
     places
 }
 
 pub(crate) fn following(waiting: &[Place], current: Option<Place>) -> Option<Place> {
-    let current = current.and_then(|place| waiting.iter().position(|&other| other == place));
-    let next = current.map_or(0, |index| (index + 1) % waiting.len());
-    waiting.get(next).copied()
+    let later = waiting.iter().find(|&&place| Some(place) > current);
+    later.or(waiting.first()).copied()
 }
 
 pub(crate) fn prompt(view: &View, place: Place) -> String {
@@ -51,5 +47,6 @@ pub(crate) fn prompt(view: &View, place: Place) -> String {
         },
         Place::Hex(_) => "Look at the map".into(),
         Place::Saves => "Open saved games".into(),
+        Place::Settings => "Open settings".into(),
     }
 }
