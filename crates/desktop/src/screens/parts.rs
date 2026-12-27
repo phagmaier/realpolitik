@@ -47,9 +47,10 @@ pub(super) fn whole(ui: &Ui, text: impl Into<WidgetText>) -> Arc<Galley> {
 }
 
 pub(super) fn next_in_row(ui: &mut Ui, gap: f32, width: f32) {
+    let is_first = ui.cursor().left() <= ui.max_rect().left();
     if ui.available_size_before_wrap().x < gap + width {
         ui.end_row();
-    } else {
+    } else if !is_first {
         ui.add_space(gap);
     }
 }

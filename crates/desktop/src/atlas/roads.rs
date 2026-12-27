@@ -1,107 +1,40 @@
+use std::array::from_fn;
+
 use eframe::egui::{Color32, Pos2, Rect, Shape, Stroke, Vec2};
 use sim::{Hex, KnownLink, Place, RoadCondition};
 
 use super::Atlas;
-use super::ground::faded;
+use super::edges::Lanes;
 use crate::camera::{SIDES, neighbor};
 use crate::network::{self, LinkState};
 use crate::symbols::{self, Symbol};
 use crate::theme;
 
-const CAP_INSET: f32 = 0.4;
-const UPPER_SIDES: [usize; 2] = [4, 5];
-
-struct Pen {
-    width: f32,
-    color: Color32,
-}
+const BACKING: f32 = 0.7;
 
 impl Atlas<'_> {
     fn road(&self, hex: Hex) -> Option<RoadCondition> {
         self.map().tiles.get(&hex)?.tile.road
     }
 
-    fn road_sides(&self, hex: Hex) -> impl Iterator<Item = usize> + use<'_> {
-        (0..SIDES).filter(move |&side| {
+    fn lanes(&self, hex: Hex) -> Lanes {
+        let roads = from_fn(|side| {
             let next = neighbor(hex, side, self.map().size);
             next.is_some_and(|next| self.road(next).is_some())
-        })
+        });
+        Lanes::new(hex, &roads, self.has_city(hex))
     }
 
-    pub(super) fn road_runs_behind_yields(&self, hex: Hex) -> bool {
-        let mut sides = self.road_sides(hex);
-        self.road(hex).is_some() && sides.any(|side| UPPER_SIDES.contains(&side))
+    fn lane(&self, hex: Hex, toward: Hex) -> Option<Vec<Pos2>> {
+        let size = self.map().size;
+        let side = (0..SIDES).find(|&side| neighbor(hex, side, size) == Some(toward))?;
+        let lane = self.lanes(hex).toward(side).into_iter();
+        Some(lane.map(|at| self.place.offset(hex, at.x, at.y)).collect())
     }
 
-    pub(super) fn has_road(&self, hex: Hex) -> bool {
-        self.road(hex).is_some()
-    }
-
-    fn middle_of_side(&self, hex: Hex, side: usize) -> Pos2 {
-        let [from, to] = self.edge(hex, side, 1.0);
-        from.lerp(to, 0.5)
-    }
-
-    pub(super) fn roads(&self, shown: &[Hex]) {
-        let width = (self.place.radius * 0.17).max(3.6);
-        let line = (self.place.radius * 0.035).max(0.9);
-        let edge = Pen {
-            width,
-            color: theme::ROAD_EDGE,
-        };
-        let bed = Pen {
-            width: width - 2.0 * line,
-            color: theme::ROAD,
-        };
-        for pen in [edge, bed] {
-            for &hex in shown {
-                if let Some(condition) = self.road(hex) {
-                    self.lay(hex, condition, &pen);
-                }
-            }
-        }
-    }
-
-    fn lay(&self, hex: Hex, condition: RoadCondition, pen: &Pen) {
-        let visible = &self.map().visible;
-        let is_visible = visible.contains(&hex);
-        let color = if is_visible {
-            pen.color
-        } else {
-            faded(pen.color)
-        };
-        let center = self.place.center_of(hex);
-        let mut sides = self.road_sides(hex).peekable();
-        if sides.peek().is_none() && self.has_city(hex) {
-            return;
-        }
-        if condition == RoadCondition::Damaged {
-            if pen.color == theme::ROAD_EDGE {
-                let stroke = Stroke::new(pen.width * 0.5, color);
-                let dash = self.place.radius * 0.14;
-                for side in sides {
-                    let to = self.middle_of_side(hex, side);
-                    let line = Shape::dashed_line(&[to, center], stroke, dash, dash);
-                    self.painter.extend(line);
-                }
-            }
-            return;
-        }
-        let stroke = Stroke::new(pen.width, color);
-        for side in sides {
-            let next = neighbor(hex, side, self.map().size);
-            let twin = next.filter(|next| {
-                self.road(*next) == Some(condition) && visible.contains(next) == is_visible
-            });
-            let to = match twin {
-                Some(_) if side >= SIDES / 2 => continue,
-                Some(next) => self.place.center_of(next),
-                None => self.middle_of_side(hex, side),
-            };
-            self.painter.line_segment([center, to], stroke);
-        }
-        self.painter
-            .circle_filled(center, pen.width / 2.0 - CAP_INSET, color);
+    fn hub(&self, hex: Hex) -> Pos2 {
+        let hub = self.lanes(hex).hub();
+        self.place.offset(hex, hub.x, hub.y)
     }
 
     pub(super) fn connections(&self) {
@@ -132,25 +65,20 @@ impl Atlas<'_> {
         }
     }
 
-    fn strokes(&self, known: &KnownLink) -> Vec<[Pos2; 2]> {
+    fn strokes(&self, known: &KnownLink) -> Vec<Vec<Pos2>> {
         let link = &known.link;
-        let along = link.hexes.windows(2);
-        let along = along.map(|pair| [pair[0], pair[1]].map(|at| self.place.center_of(at)));
+        let along = link.hexes.array_windows().filter_map(|&[from, to]| {
+            let mut stroke = self.lane(to, from)?;
+            stroke.reverse();
+            stroke.pop();
+            stroke.extend(self.lane(from, to)?);
+            Some(stroke)
+        });
         let ends = link.ends.iter().filter_map(|&end| match end {
-            Place::Border { inside, .. } => {
-                Some([self.place.center_of(inside), self.border_of(end)?])
-            }
+            Place::Border { inside, outside } => self.lane(inside, outside),
             Place::At(_) | Place::DeadEnd(_) => None,
         });
         along.chain(ends).collect()
-    }
-
-    fn border_of(&self, end: Place) -> Option<Pos2> {
-        let Place::Border { inside, outside } = end else {
-            return None;
-        };
-        let [inside, outside] = [inside, outside].map(|at| self.place.center_of(at));
-        Some(inside.lerp(outside, 0.5))
     }
 
     fn link(&self, known: &KnownLink, state: LinkState) {
@@ -162,46 +90,49 @@ impl Atlas<'_> {
             LinkState::Damaged => ((radius * 0.1).max(2.5), theme::WARNING),
         };
         let strokes = self.strokes(known);
-        for &[from, to] in &strokes {
-            self.painter
-                .line_segment([from, to], Stroke::new(width + 2.4, theme::PAPER));
+        for line in &strokes {
+            let casing = Stroke::new(width + 2.4, theme::PAPER);
+            self.painter.add(Shape::line(line.clone(), casing));
         }
-        for [from, to] in strokes {
+        for line in strokes {
             let stroke = Stroke::new(width, color);
             if state != LinkState::InUse && !self.map().is_certain(known) {
-                self.dotted(&[from, to], width * 0.5, color);
+                self.dotted(&line, width * 0.5, color);
             } else if matches!(state, LinkState::InUse | LinkState::Open) {
-                self.painter.line_segment([from, to], stroke);
-                for end in [from, to] {
+                for end in [line[0], line[line.len() - 1]] {
                     self.painter.circle_filled(end, width / 2.0, color);
                 }
+                self.painter.add(Shape::line(line, stroke));
             } else {
                 let dash = radius * 0.2;
                 self.painter
-                    .extend(Shape::dashed_line(&[from, to], stroke, dash, dash * 0.7));
+                    .extend(Shape::dashed_line(&line, stroke, dash, dash * 0.7));
             }
         }
     }
 
     fn gate(&self, known: &KnownLink) -> Pos2 {
-        let ends = known.link.ends.iter();
-        let mut borders = ends.filter_map(|&end| self.border_of(end));
+        let mut borders = known.link.ends.iter().filter_map(|&end| match end {
+            Place::Border { inside, outside } => Some(self.lane(inside, outside)?[0]),
+            Place::At(_) | Place::DeadEnd(_) => None,
+        });
         borders.next().unwrap_or_else(|| self.middle(known))
     }
 
     fn break_in(&self, known: &KnownLink) -> Pos2 {
         let mut hexes = known.link.hexes.iter();
         let damaged = hexes.find(|&&at| self.road(at) == Some(RoadCondition::Damaged));
-        damaged.map_or_else(|| self.middle(known), |&at| self.place.center_of(at))
+        damaged.map_or_else(|| self.middle(known), |&at| self.hub(at))
     }
 
     fn middle(&self, known: &KnownLink) -> Pos2 {
         let hexes = &known.link.hexes;
-        let last = hexes.len() - 1;
-        let [one, other] = [last / 2, last.div_ceil(2)].map(|index| hexes[index]);
-        self.place
-            .center_of(one)
-            .lerp(self.place.center_of(other), 0.5)
+        let middle = hexes.len() / 2;
+        if hexes.len() % 2 == 1 {
+            return self.hub(hexes[middle]);
+        }
+        let border = self.lane(hexes[middle], hexes[middle - 1]);
+        border.map_or_else(|| self.hub(hexes[middle]), |lane| lane[0])
     }
 
     fn obstacle(&self, symbol: Symbol, color: Color32, at: Pos2, blocks_a_city: bool) {
@@ -221,6 +152,6 @@ impl Atlas<'_> {
             .iter()
             .fold(Rect::NOTHING, |all, rect| all.union(*rect));
         let whole = whole.expand2(Vec2::new(2.0, 0.0));
-        Shape::rect_filled(whole, 2.0, theme::PAPER.gamma_multiply(0.85))
+        Shape::rect_filled(whole, 2.0, theme::PAPER.gamma_multiply(BACKING))
     }
 }

@@ -11,7 +11,6 @@ use crate::{theme, wording};
 const SMALLEST_TEXT: f32 = 13.0;
 const LARGEST_PLATE_TEXT: f32 = 18.0;
 const LARGEST_TEXT: f32 = 16.0;
-const CITY_ROW: f32 = -0.6;
 const PLATE_ROW: f32 = 0.52;
 const PLATE_ROW_AFAR: f32 = 0.28;
 const ARRIVAL_ROWS: [f32; 4] = [-0.55, -1.15, 0.65, 1.25];
@@ -110,9 +109,7 @@ impl Atlas<'_> {
         }
         let figures = self.shows_figures().then(|| self.figures(hex, &groups));
         let mut label = figures.flatten().unwrap_or_else(|| self.pips(hex, &groups));
-        if self.road_runs_behind_yields(hex) {
-            label.shapes.insert(0, self.backing(&label.bounds));
-        }
+        label.shapes.insert(0, self.backing(&label.bounds));
         Some(label)
     }
 
@@ -179,9 +176,7 @@ impl Atlas<'_> {
         let whole = Rect::from_center_size(self.place.offset(tile, 0.0, MIDDLE_ROW), whole);
         let mut label = Label::default();
         label.bounds.push(whole);
-        if self.has_road(tile) {
-            label.shapes.push(self.backing(&label.bounds));
-        }
+        label.shapes.push(self.backing(&label.bounds));
         label.write(whole.min, price, theme::OWN);
         let coin = whole.right_center() - vec2(symbol / 2.0, 0.0);
         label.mark(symbols::GOLD, coin, symbol / 2.0, theme::OWN);
@@ -279,13 +274,8 @@ impl Atlas<'_> {
             Facts::Foreign { .. } if amount == Amount::Citizens => Label::default(),
             Facts::Foreign { owner } => self.foreign_banner(banner, owner, amount),
         };
-        let row = match (self.shows_glyphs(), label.bounds.is_empty()) {
-            (true, _) => Some(CITY_ROW),
-            (false, true) => Some(0.0),
-            (false, false) => None,
-        };
-        if let Some(row) = row {
-            let at = self.place.offset(banner.at, 0.0, row);
+        if label.bounds.is_empty() {
+            let at = self.place.center_of(banner.at);
             let radius = (self.place.radius * 0.3).max(7.0);
             label.mark(symbols::CITY, at, radius, color);
         }

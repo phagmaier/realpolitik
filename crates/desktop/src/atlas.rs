@@ -1,9 +1,13 @@
+mod edges;
 mod ground;
 mod labels;
+mod landscape;
 mod motion;
+mod pen;
 mod roads;
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use eframe::egui::{
     Color32, CornerRadius, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, pos2, vec2,
@@ -20,6 +24,7 @@ use crate::symbols::{self, Symbol};
 use crate::{theme, wording};
 pub(crate) use labels::yield_groups;
 use labels::{Heading, Label, bounds};
+pub(crate) use landscape::{Land, Landscape, swatch};
 pub(crate) use motion::Motion;
 
 const GLYPHS_FROM: f32 = 27.0;
@@ -49,7 +54,7 @@ enum Token {
 }
 
 pub(crate) struct Scene<'a> {
-    pub(crate) view: &'a View,
+    pub(crate) view: &'a Arc<View>,
     pub(crate) motion: &'a Motion,
     pub(crate) cursor: Hex,
     pub(crate) hover: Option<Hex>,
@@ -75,6 +80,7 @@ pub(crate) fn paint(
     painter: &Painter,
     place: Projection,
     scene: &Scene,
+    landscape: &mut Landscape,
     moving: &mut Vec<(UnitId, Pos2, f32)>,
 ) {
     moving.clear();
@@ -100,17 +106,10 @@ pub(crate) fn paint(
 
     let shown: Vec<_> = place.hexes(atlas.map().size).collect();
     atlas.sheet();
-    for &hex in &shown {
-        atlas.land(hex);
-    }
-    for &hex in &shown {
-        atlas.frontier(hex);
-    }
-    atlas.rivers();
+    landscape.paint(&atlas, scene.view, &shown);
     atlas.borders(&shown);
-    atlas.roads(&shown);
     for &hex in &shown {
-        atlas.improvement(hex);
+        atlas.find(hex);
     }
     if scene.show_connections {
         atlas.connections();
@@ -214,7 +213,9 @@ impl<'a> Atlas<'a> {
                 continue;
             }
             if journeys.is_uncertain(hex) {
-                self.dotted(&self.place.corners_scaled(hex, 0.84), 1.0, theme::OWN);
+                let mut outline = self.place.corners_scaled(hex, 0.84).to_vec();
+                outline.push(outline[0]);
+                self.dotted(&outline, 1.0, theme::OWN);
             } else {
                 self.painter.add(Shape::convex_polygon(
                     self.place.corners_scaled(hex, 0.86).to_vec(),
@@ -226,11 +227,7 @@ impl<'a> Atlas<'a> {
     }
 
     fn dotted(&self, path: &[Pos2], radius: f32, color: Color32) {
-        let mut path = path.to_vec();
-        if path.len() == SIDES {
-            path.push(path[0]);
-        }
-        let dots = Shape::dotted_line(&path, color, radius * 4.0, radius);
+        let dots = Shape::dotted_line(path, color, radius * 4.0, radius);
         self.painter.extend(dots);
     }
 

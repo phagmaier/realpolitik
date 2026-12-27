@@ -4,14 +4,21 @@ use eframe::egui::{
     Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin,
     RichText, Shadow, Stroke, TextStyle, Theme, Visuals, vec2,
 };
-use sim::Terrain;
+use sim::{Climate, Feature, Terrain};
+
+use crate::atlas::Land;
+
+pub(crate) const fn rgb(hex: u32) -> Color32 {
+    Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
+}
 
 pub(crate) const INK: Color32 = Color32::from_rgb(0x1c, 0x28, 0x33);
 pub(crate) const SOFT_INK: Color32 = Color32::from_rgb(0x4d, 0x5b, 0x66);
 pub(crate) const PAPER: Color32 = Color32::from_rgb(0xf0, 0xf2, 0xea);
 pub(crate) const SHADED_PAPER: Color32 = Color32::from_rgb(0xdf, 0xe4, 0xd9);
-pub(crate) const WASHED_OUT: Color32 = Color32::from_rgb(0xe2, 0xe5, 0xdb);
-pub(crate) const UNCHARTED: Color32 = Color32::from_rgb(0x86, 0x92, 0x97);
+pub(crate) const SEPIA: Color32 = rgb(0x3a2f28);
+pub(crate) const WASHED_OUT: Color32 = rgb(0xe9e6da);
+pub(crate) const UNCHARTED: Color32 = rgb(0x918877);
 pub(crate) const SURROUND: Color32 = Color32::from_rgb(0xd3, 0xd8, 0xcc);
 pub(crate) const RULE: Color32 = Color32::from_rgb(0xb4, 0xbd, 0xb2);
 pub(crate) const OWN: Color32 = Color32::from_rgb(0x1d, 0x4f, 0x91);
@@ -20,22 +27,57 @@ pub(crate) const FOREIGN: Color32 = Color32::from_rgb(0xa8, 0x2b, 0x2b);
 pub(crate) const FOREIGN_LAND: Color32 = Color32::from_rgb(0x7a, 0x2b, 0x6b);
 pub(crate) const MARKED: Color32 = Color32::from_rgb(0xf4, 0xb9, 0x1f);
 pub(crate) const WARNING: Color32 = Color32::from_rgb(0x8a, 0x3b, 0x12);
-pub(crate) const ROAD: Color32 = Color32::from_rgb(0xf6, 0xea, 0xc8);
-pub(crate) const ROAD_EDGE: Color32 = Color32::from_rgb(0x5f, 0x43, 0x28);
-pub(crate) const RIVER: Color32 = Color32::from_rgb(0x35, 0x74, 0x9b);
+pub(crate) const ROAD: Color32 = rgb(0xf8f1dc);
+pub(crate) const ROAD_EDGE: Color32 = SEPIA;
+pub(crate) const RIVER: Color32 = rgb(0x9cc6d6);
+pub(crate) const SHALLOWS: Color32 = rgb(0xcfe3e4);
+pub(crate) const SEA: Color32 = rgb(0xb4d2da);
 
 const ROMAN: &str = "charter";
 const BOLD: &str = "charter-bold";
 const ITALIC: &str = "charter-italic";
 
-pub(crate) fn land(terrain: Terrain) -> Color32 {
-    match terrain {
-        Terrain::Plain => Color32::from_rgb(0xd3, 0xdf, 0xa8),
-        Terrain::Hill => Color32::from_rgb(0xdd, 0xc3, 0x8c),
-        Terrain::Woodland => Color32::from_rgb(0x9f, 0xc0, 0x92),
-        Terrain::Mountain => Color32::from_rgb(0xb9, 0xb3, 0xae),
-        Terrain::Coast => Color32::from_rgb(0xa6, 0xcb, 0xd8),
+pub(crate) fn climate(climate: Climate) -> Color32 {
+    match climate {
+        Climate::Temperate => rgb(0xc9dba6),
+        Climate::Tropical => rgb(0xa9cc90),
+        Climate::Steppe => rgb(0xe9dca6),
+        Climate::Desert => rgb(0xf7e4be),
+        Climate::Cold => rgb(0xeff3f2),
     }
+}
+
+pub(crate) fn woods(climate: Climate) -> Color32 {
+    match climate {
+        Climate::Temperate => rgb(0x7fa56a),
+        Climate::Tropical => rgb(0x66a464),
+        Climate::Steppe | Climate::Desert => rgb(0xa5a75c),
+        Climate::Cold => rgb(0x7f9c8c),
+    }
+}
+
+pub(crate) fn land(land: Land) -> Color32 {
+    let soil = climate(land.climate);
+    let ground = match land.terrain {
+        Terrain::Plain => soil,
+        Terrain::Hill => soil.lerp_to_gamma(rgb(0xc79a5b), 0.28),
+        Terrain::Woodland => soil.lerp_to_gamma(woods(land.climate), 0.4),
+        Terrain::Mountain => soil.lerp_to_gamma(rgb(0xdcd3c8), 0.75),
+        Terrain::Coast => SEA,
+    };
+    match land.feature {
+        Some(Feature::Marsh) => ground.lerp_to_gamma(rgb(0x6fa89a), 0.4),
+        Some(Feature::Floodplain) => ground.lerp_to_gamma(rgb(0x86b85c), 0.6),
+        Some(Feature::Oasis) | None => ground,
+    }
+}
+
+pub(crate) fn remembered(color: Color32) -> Color32 {
+    let [red, green, blue] = [color.r(), color.g(), color.b()].map(f32::from);
+    let gray = Color32::from_gray((0.3 * red + 0.59 * green + 0.11 * blue) as u8);
+    color
+        .lerp_to_gamma(gray, 0.45)
+        .lerp_to_gamma(WASHED_OUT, 0.64)
 }
 
 pub(crate) fn bold(size: f32) -> FontId {

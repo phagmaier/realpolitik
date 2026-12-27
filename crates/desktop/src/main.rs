@@ -9,6 +9,8 @@ use sim::Content;
 
 const REFERENCE_SIZE: [f32; 2] = [1128.0, 752.0];
 const SMALLEST_SIZE: [f32; 2] = [960.0, 640.0];
+const LARGEST_HEAP_BLOCK: i32 = 32 << 20;
+const FREE_MEMORY_KEPT: i32 = 256 << 20;
 const USAGE: &str = "usage: desktop [--rules <file>]";
 
 fn chosen_rules() -> Result<String, String> {
@@ -26,7 +28,19 @@ fn checked_rules(file: &Path) -> Result<String, String> {
         .map_err(|e| format!("{}: {e}", file.display()))
 }
 
+fn keep_memory_between_frames() {
+    let limits = [
+        (libc::M_MMAP_THRESHOLD, LARGEST_HEAP_BLOCK),
+        (libc::M_TRIM_THRESHOLD, FREE_MEMORY_KEPT),
+    ];
+    for (limit, bytes) in limits {
+        let is_accepted = unsafe { libc::mallopt(limit, bytes) } == 1;
+        debug_assert!(is_accepted);
+    }
+}
+
 fn main() -> ExitCode {
+    keep_memory_between_frames();
     let rules = match chosen_rules() {
         Ok(rules) => rules,
         Err(problem) => {

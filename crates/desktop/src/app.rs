@@ -14,7 +14,7 @@ use sim::{
 };
 
 use crate::alerts::{Alert, Log};
-use crate::atlas::{self, Motion, Scene};
+use crate::atlas::{self, Landscape, Motion, Scene};
 use crate::camera::{self, Camera, Projection, Sheet};
 use crate::citizens::Change;
 use crate::decisions::{self, Place};
@@ -46,7 +46,13 @@ pub(crate) enum Screen {
     Research,
     Saves,
     Settings,
-    Guide,
+    Guide(Page),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Page {
+    Controls,
+    Map,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,6 +148,7 @@ pub struct App {
     pub(crate) alerts: Vec<Alert>,
     pub(crate) log: Log,
     motion: Motion,
+    landscape: Landscape,
     moving_tokens: Vec<(UnitId, Pos2, f32)>,
     pressed_token: Option<UnitId>,
     notice: Option<String>,
@@ -201,6 +208,7 @@ impl App {
             alerts: Vec::new(),
             log: Log::default(),
             motion: Motion::default(),
+            landscape: Landscape::default(),
             moving_tokens: Vec::new(),
             pressed_token: None,
             notice: None,
@@ -1085,7 +1093,13 @@ impl App {
                 });
             }
             Key::Escape if !self.had_focus => return Some(Action::Close),
-            Key::F1 => return Some(Action::Show(Screen::Guide)),
+            Key::F1 => {
+                return Some(Action::Show(match self.screen {
+                    Screen::Guide(Page::Controls) => Screen::Guide(Page::Map),
+                    Screen::Guide(Page::Map) => Screen::Map,
+                    _ => Screen::Guide(Page::Controls),
+                }));
+            }
             Key::F2 => return Some(Action::Show(Screen::Settings)),
             Key::F5 => return Some(Action::QuickSave),
             Key::F9 => return Some(Action::QuickLoad),
@@ -1138,6 +1152,7 @@ impl App {
         response.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, "Map"));
         self.pointer(ui, &response, actions);
         let mut moving = std::mem::take(&mut self.moving_tokens);
+        let mut landscape = std::mem::take(&mut self.landscape);
         let unit = self.selected_unit();
         let scene = Scene {
             view: &self.view,
@@ -1154,8 +1169,15 @@ impl App {
             show_yields: self.show_yields,
             show_connections: self.show_connections,
         };
-        atlas::paint(&ui.painter_at(area), self.projection(), &scene, &mut moving);
+        atlas::paint(
+            &ui.painter_at(area),
+            self.projection(),
+            &scene,
+            &mut landscape,
+            &mut moving,
+        );
         self.moving_tokens = moving;
+        self.landscape = landscape;
         let place = self.projection();
         self.minimap
             .show(&self.view, &place, self.cursor, ui, actions);
@@ -1264,7 +1286,9 @@ impl App {
             Screen::Research => screens::research::tree(self, ui, &mut actions),
             Screen::Saves => screens::saves::show(self, ui, &mut actions),
             Screen::Settings => screens::settings::show(self, ui, &mut actions),
-            Screen::Guide => screens::guide::show(&self.view.book, ui),
+            Screen::Guide(page) => {
+                screens::guide::show(&self.view.book, page, ui, &mut actions);
+            }
         });
         self.notice_drawn = true;
         if !actions.is_empty() {

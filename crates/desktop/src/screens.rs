@@ -18,7 +18,7 @@ use eframe::egui::{
 };
 use sim::{Quantity, Yield};
 
-use crate::app::{Action, App, Screen, Selection};
+use crate::app::{Action, App, Page, Screen, Selection};
 use crate::changes::output_of;
 use crate::decisions;
 use crate::{symbols, theme, wording};
@@ -46,8 +46,16 @@ pub(crate) fn top_bar(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
                     actions.push(Action::Show(Screen::Research));
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let guide = match app.screen {
+                        Screen::Guide(page) => page,
+                        _ => Page::Controls,
+                    };
                     for (label, hint, screen) in [
-                        ("Guide", "Controls and map symbols (F1)", Screen::Guide),
+                        (
+                            "Guide",
+                            "Controls and map symbols (F1)",
+                            Screen::Guide(guide),
+                        ),
                         ("Settings", "Settings (F2)", Screen::Settings),
                         ("Games", "New game, save and load (F10)", Screen::Saves),
                         ("Log", "Event log by round (L)", Screen::Log),
@@ -159,7 +167,7 @@ pub(crate) fn side_panel(app: &mut App, ui: &mut Ui, actions: &mut Vec<Action>) 
                 .auto_shrink(false)
                 .show(ui, |ui| match content {
                     (Screen::Research, _) => research::details(app, ui),
-                    (Screen::Log | Screen::Saves | Screen::Settings | Screen::Guide, _)
+                    (Screen::Log | Screen::Saves | Screen::Settings | Screen::Guide(_), _)
                     | (_, Selection::Nothing) => overview::show(app, ui, actions),
                     (Screen::Map, Selection::Unit(_)) => unit::show(app, ui, actions),
                     (Screen::Map, Selection::City(_)) => city::show(app, ui, actions),

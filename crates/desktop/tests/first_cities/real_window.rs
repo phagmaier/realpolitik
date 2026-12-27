@@ -244,6 +244,7 @@ fn tour(stage: &Stage, table: &mut Table) {
         ("games", Key::F10),
         ("settings", Key::F2),
         ("guide", Key::F1),
+        ("guide-map", Key::F1),
     ] {
         table.key(key);
         measure(stage, table, name);

@@ -11,7 +11,7 @@ use crate::closed_pass::{self, B};
 use crate::measure::{Pair, lettering, measure, open_both};
 use crate::table::{Hands, Table};
 use crate::window::{Capture, LAPTOP, MONITOR, Stage};
-use crate::{FAR, PASS, cut_off, hex};
+use crate::{FAR, PASS, along, cut_off, hex, way_between};
 
 const PAINT_PAUSE: Duration = Duration::from_millis(100);
 const DARK: f32 = 135.0;
@@ -28,12 +28,23 @@ fn is_dark(color: Color32) -> bool {
     brightness(color) < DARK
 }
 
-fn bed_and_edges(capture: &Capture, table: &Table, [from, to]: [Hex; 2]) -> [f32; 3] {
-    let place = table.app().projection();
-    let [from, to] = [from, to].map(|at| place.center_of(at));
-    let across = (to - from).normalized().rot90() * place.radius;
-    let middle = from.lerp(to, 0.3);
-    let at = |share: f32| brightness(capture.at(middle + across * share));
+type Course = Vec<Pos2>;
+
+fn course(table: &Table, ends: [Hex; 2]) -> Course {
+    let ways = way_between(table, ends);
+    let shares = (0..=48).map(|step| step as f32 / 96.0);
+    shares.map(|share| along(&ways[0], share)).collect()
+}
+
+fn step(course: &Course, share: f32) -> (Pos2, Vec2) {
+    let [before, after] = [-0.02, 0.02].map(|away| along(course, (share + away).clamp(0.0, 1.0)));
+    (along(course, share), (after - before).normalized().rot90())
+}
+
+fn bed_and_edges(capture: &Capture, table: &Table, course: &Course) -> [f32; 3] {
+    let radius = table.app().projection().radius;
+    let (middle, across) = step(course, 0.6);
+    let at = |share: f32| brightness(capture.at(middle + across * share * radius));
     let edges = [-1.0, 1.0].map(|side| {
         let near = (0..=40).map(|step| at(side * 0.13 * step as f32 / 40.0));
         near.fold(f32::MAX, f32::min)
@@ -52,16 +63,12 @@ fn dark_width(capture: &Capture, at: Pos2, across: Vec2, reach: f32) -> f32 {
     run(1.0) + run(-1.0)
 }
 
-fn widths(capture: &Capture, table: &Table, [from, to]: [Hex; 2]) -> Vec<f32> {
-    let place = table.app().projection();
-    let [from, to] = [from, to].map(|at| place.center_of(at));
-    let across = (to - from).normalized().rot90();
-    let half = from.lerp(to, 0.5);
-    (0..=24)
-        .map(|step| {
-            let at = from.lerp(half, step as f32 / 24.0 * 0.9);
-            dark_width(capture, at, across, place.radius * 0.2)
-        })
+fn widths(capture: &Capture, table: &Table, course: &Course) -> Vec<f32> {
+    let reach = table.app().projection().radius * 0.2;
+    let shares = (0..=24).map(|index| 0.05 + index as f32 / 24.0 * 0.85);
+    let steps = shares.map(|share| step(course, share));
+    steps
+        .map(|(at, across)| dark_width(capture, at, across, reach))
         .collect()
 }
 
@@ -119,9 +126,12 @@ fn real_window_tells_every_kind_of_link_apart_in_gray() {
             mut table,
             ..
         } = open_both(&format!("window-network-{size}"), &open, screen);
+        table.key(Key::N);
+        let [pass, bypass] = [PASS_ROAD, BYPASS_ROAD].map(|ends| course(&table, ends));
+        table.key(Key::N);
         let capture = photograph(&stage, &mut table, &format!("network-{size}-roads"));
-        let road = widths(&capture, &table, PASS_ROAD);
-        let [lighter, upper, lower] = bed_and_edges(&capture, &table, PASS_ROAD);
+        let road = widths(&capture, &table, &pass);
+        let [lighter, upper, lower] = bed_and_edges(&capture, &table, &pass);
         println!(
             "{size}, road: {lighter:.0} lighter than its land, edges {upper:.0} and {lower:.0}"
         );
@@ -133,15 +143,15 @@ fn real_window_tells_every_kind_of_link_apart_in_gray() {
         measure_map_texts(&capture, &table, "connections and yields");
         table.key(Key::Y);
         let capture = photograph(&stage, &mut table, &format!("network-{size}-open-plain"));
-        let used = widths(&capture, &table, PASS_ROAD);
-        let unused = widths(&capture, &table, BYPASS_ROAD);
+        let used = widths(&capture, &table, &pass);
+        let unused = widths(&capture, &table, &bypass);
         measure(&stage, &mut table, &format!("network-{size}-empire"));
 
         load(&stage, &mut table, &cut_off());
         table.key(Key::Escape);
         let capture = photograph(&stage, &mut table, &format!("network-{size}-closed"));
         measure_map_texts(&capture, &table, "closed pass");
-        let closed = widths(&capture, &table, CLOSED_ROAD);
+        let closed = widths(&capture, &table, &course(&table, CLOSED_ROAD));
         for (name, widths) in [
             ("road", &road),
             ("used", &used),

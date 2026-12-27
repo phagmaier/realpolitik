@@ -8,6 +8,7 @@ use eframe::egui::{
 use sim::Hex;
 
 use crate::app::Action;
+use crate::atlas::Land;
 use crate::camera::{Projection, SIDES, Sheet};
 use crate::claims::{Claims, Owner};
 use crate::desk::View;
@@ -185,7 +186,7 @@ fn draw(view: &View, miniature: &Projection) -> Mesh {
     let claims = Claims::known_to(view);
     let tiles = &view.observation.map.tiles;
     for (&hex, seen) in tiles {
-        let land = theme::land(seen.tile.terrain);
+        let land = theme::land(Land::of(&seen.tile));
         let color = match claims.owner(hex) {
             Owner::Nobody => land,
             Owner::Player => land.lerp_to_gamma(theme::OWN, OWN_TINT),

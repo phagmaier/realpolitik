@@ -83,14 +83,20 @@ fn spread(mut times: Vec<f64>) -> String {
     format!("median {median:.1} ms, p95 {high:.1} ms, slowest {slowest:.1} ms")
 }
 
-fn processor_time(stage: &Stage) -> f64 {
+struct Effort {
+    processor_time: f64,
+    page_faults: f64,
+}
+
+fn effort(stage: &Stage) -> Effort {
     let stat = fs::read_to_string(stage.game_facts().join("stat")).unwrap();
     let fields: Vec<_> = stat.rsplit_once(") ").unwrap().1.split(' ').collect();
-    let ticks: f64 = fields[11..13]
-        .iter()
-        .map(|field| field.parse::<f64>().unwrap())
-        .sum();
-    ticks * CLOCK_TICK
+    let [page_faults, in_game, in_kernel] =
+        [7, 11, 12].map(|index: usize| fields[index].parse::<f64>().unwrap());
+    Effort {
+        processor_time: (in_game + in_kernel) * CLOCK_TICK,
+        page_faults,
+    }
 }
 
 fn peak_memory(stage: &Stage) -> u64 {
@@ -186,13 +192,13 @@ fn measure_panning(
     orders: &[Vec<Key>],
 ) {
     let already = frames(log).len();
-    let busy_before = processor_time(stage);
+    let before = effort(stage);
     let spans = scope(|threads| {
         let samples = threads.spawn(|| {
             let start = Instant::now();
             [1, 5, 9, 13, 17].map(|index| {
                 let ordered = PANNING * index / MOVES as u32;
-                [240, 420].map(|ms| {
+                [240, 380, 460].map(|ms| {
                     let during = ordered + Duration::from_millis(ms);
                     sleep(during.saturating_sub(start.elapsed()));
                     selection_span(&stage.capture())
@@ -202,7 +208,7 @@ fn measure_panning(
         drag(hands, PANNING, orders);
         samples.join().unwrap()
     });
-    let busy = processor_time(stage) - busy_before;
+    let after = effort(stage);
     let drawn = frames(log).split_off(already + 1);
     let gaps = drawn
         .windows(2)
@@ -216,11 +222,16 @@ fn measure_panning(
     );
     println!(
         "  processor time: {:.1} ms a frame",
-        busy / drawn.len() as f64
+        (after.processor_time - before.processor_time) / drawn.len() as f64
     );
+    let faults = (after.page_faults - before.page_faults) / drawn.len() as f64;
+    println!("  page faults: {faults:.0} a frame");
+    assert!(faults < 100.0, "memory is kept from one frame to the next");
     assert!(
-        spans.iter().any(|&[early, late]| {
-            early > 2.5 * radius && late > radius && early - late > 0.4 * radius
+        spans.iter().any(|spans| {
+            spans.array_windows().any(|&[early, late]| {
+                early > 2.5 * radius && late > radius && early - late > 0.4 * radius
+            })
         }),
         "the selected unit was never seen approaching its destination"
     );

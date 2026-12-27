@@ -27,7 +27,7 @@ const CONTROL: Modifiers = Modifiers {
 };
 const LEAP: u16 = 10;
 const DITHER: f32 = 2.0;
-const UNEXPLORED: Color32 = Color32::from_rgb(0x86, 0x92, 0x97);
+const UNEXPLORED: Color32 = Color32::from_rgb(0x91, 0x88, 0x77);
 const FRAME: Color32 = Color32::from_rgb(0x1c, 0x28, 0x33);
 
 fn spot(minimap: Rect, hex: Hex, size: MapSize) -> Pos2 {

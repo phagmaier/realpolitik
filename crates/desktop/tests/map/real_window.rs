@@ -4,14 +4,14 @@ use std::thread::sleep;
 use std::time::Duration;
 
 use desktop::{Projection, Selection};
-use eframe::egui::{Color32, Key, Pos2, Rect, Vec2, pos2, vec2};
+use eframe::egui::{Color32, Key, Pos2, Rect, Vec2};
 use sim::{Hex, Observation, Order};
 
 use crate::measure::{Pair, lettering, near, open_both};
 use crate::table::{Hands, Table};
 use crate::window::{Capture, LAPTOP, Stage};
 use crate::{
-    HUMAN, PLACED, USUAL, ZOOMS, full_size, hexes_in_view, opening_at, worked_away_from_the_banner,
+    HUMAN, PLACED, ZOOMS, full_size, hexes_in_view, opening_at, worked_away_from_the_banner,
     zoom_to,
 };
 
@@ -19,7 +19,7 @@ const PAINT_PAUSE: Duration = Duration::from_millis(100);
 const SCOUTS_NEAR_A_RIVAL: u32 = 12;
 const VISIBLY_DIFFERENT: f32 = 3.0;
 const DARK: f32 = 120.0;
-const UNEXPLORED: f32 = 143.0;
+const UNEXPLORED: f32 = 137.0;
 pub const CLEARLY_LIGHTER: f32 = 15.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -39,13 +39,14 @@ pub fn gray(color: Color32) -> f32 {
     0.299 * f32::from(color.r()) + 0.587 * f32::from(color.g()) + 0.114 * f32::from(color.b())
 }
 
-fn main_color(capture: &Capture, area: Rect) -> Color32 {
-    let mut colors: BTreeMap<[u8; 4], usize> = BTreeMap::new();
-    for (_, color) in capture.within(area) {
-        *colors.entry(color.to_array()).or_default() += 1;
-    }
-    let (&[red, green, blue, _], _) = colors.iter().max_by_key(|&(_, count)| count).unwrap();
-    Color32::from_rgb(red, green, blue)
+fn typical_gray(capture: &Capture, area: Rect) -> f32 {
+    let levels = capture.within(area).map(|(_, color)| gray(color));
+    median(levels.collect())
+}
+
+fn median(mut levels: Vec<f32>) -> f32 {
+    levels.sort_by(f32::total_cmp);
+    levels[levels.len() / 2]
 }
 
 pub fn owner(seen: &Observation, hex: Hex) -> Owner {
@@ -61,10 +62,14 @@ pub fn owner(seen: &Observation, hex: Hex) -> Owner {
 fn show(stage: &Stage, table: &mut Table, hex: Hex, name: &str) -> Capture {
     table.point(Hands::Keyboard, hex);
     table.key(Key::C);
+    photograph(stage, &format!("map-{name}"))
+}
+
+pub fn photograph(stage: &Stage, name: &str) -> Capture {
     sleep(PAINT_PAUSE);
     let kept = Path::new(env!("CARGO_TARGET_TMPDIR")).join("captures");
     std::fs::create_dir_all(&kept).unwrap();
-    stage.keep_capture(&kept.join(format!("map-{name}.png")));
+    stage.keep_capture(&kept.join(format!("{name}.png")));
     stage.capture()
 }
 
@@ -97,7 +102,7 @@ fn ownership_and_knowledge_differ_in_gray() {
             };
             let terrain = format!("{:?}", seen.map.tiles[&hex].tile.terrain);
             let kind = (terrain, sight, owner(&seen, hex));
-            let fill = gray(main_color(&capture, sample(&place, hex)));
+            let fill = typical_gray(&capture, sample(&place, hex));
             fills.entry(kind).or_default().push(fill);
         }
         let everywhere = (0..20).flat_map(|column| (0..8).map(move |row| Hex { column, row }));
@@ -106,29 +111,29 @@ fn ownership_and_knowledge_differ_in_gray() {
         unexplored.extend(
             unknown
                 .filter(whole)
-                .map(|hex| gray(main_color(&capture, sample(&place, hex)))),
+                .map(|hex| typical_gray(&capture, sample(&place, hex))),
         );
     }
-    let level = |fills: &[f32]| {
-        let (low, high) = fills
-            .iter()
-            .fold((f32::MAX, f32::MIN), |(low, high), &fill| {
-                (low.min(fill), high.max(fill))
-            });
-        assert!(high - low < 1.0, "{low} to {high}");
-        low
-    };
-    let blank = level(&unexplored);
-    println!("unexplored: gray {blank:.0} on {} hexes", unexplored.len());
-    assert!((blank - UNEXPLORED).abs() < 1.0);
-    let levels: BTreeMap<_, _> = fills
+    let (low, high) = unexplored
         .iter()
-        .map(|(kind, fills)| (kind.clone(), level(fills)))
+        .fold((f32::MAX, f32::MIN), |(low, high), &fill| {
+            (low.min(fill), high.max(fill))
+        });
+    println!(
+        "unexplored: gray {low:.0} to {high:.0} on {} hexes",
+        unexplored.len()
+    );
+    assert!((low - UNEXPLORED).abs() < 3.0 && (high - UNEXPLORED).abs() < 3.0);
+    let darkest = fills.values().flatten().copied().fold(f32::MAX, f32::min);
+    println!("darkest land: gray {darkest:.0}");
+    assert!(darkest >= UNEXPLORED + CLEARLY_LIGHTER);
+    let levels: BTreeMap<_, _> = fills
+        .into_iter()
+        .map(|(kind, fills)| (kind, median(fills)))
         .collect();
     let mut compared = 0;
     for ((terrain, sight, owner), &fill) in &levels {
         println!("{terrain}, {sight:?}, {owner:?}: gray {fill:.0}");
-        assert!(fill >= blank + CLEARLY_LIGHTER);
         for ((other_terrain, other_sight, other_owner), &other) in &levels {
             if terrain == other_terrain && sight == other_sight && owner < other_owner {
                 let apart = (fill - other).abs();
@@ -205,13 +210,17 @@ fn borders_and_placed_citizens_read_at_every_zoom() {
 fn darkest_land(capture: &Capture, table: &Table) -> f32 {
     let place = table.app().projection();
     let units = &table.app().view().observation.map.units;
+    let texts = table.map_texts();
     let mut shown = hexes_in_view(table);
-    shown.retain(|hex| units.iter().all(|unit| unit.at != *hex));
-    let fills = shown.iter().map(|&hex| {
-        let middle = Rect::from_center_size(place.center_of(hex), Vec2::splat(place.radius * 0.5));
-        gray(main_color(capture, middle))
+    shown.retain(|&hex| {
+        let area = sample(&place, hex).expand(4.0);
+        let is_covered = texts.iter().any(|(_, rect)| rect.intersects(area));
+        !is_covered && units.iter().all(|unit| unit.at != hex)
     });
-    fills.filter(|&fill| fill > DARK).fold(f32::MAX, f32::min)
+    assert!(!shown.is_empty());
+    let fills = shown.into_iter();
+    let fills = fills.map(|hex| typical_gray(capture, sample(&place, hex)));
+    fills.fold(f32::MAX, f32::min)
 }
 
 fn measure_borders(
@@ -265,7 +274,7 @@ fn compare_borders(shares: &BTreeMap<Owner, Vec<f32>>, radius: f32) {
     assert!(own > 0.95 && (0.4..0.85).contains(&foreign) && open < 0.05);
 }
 
-fn measure_contrast(capture: &Capture, table: &Table) {
+pub fn measure_contrast(capture: &Capture, table: &Table) {
     let texts = table.map_texts();
     let contrasts = texts.iter().map(|(text, rect)| {
         let contrast = lettering(capture, *rect).contrast;
@@ -287,30 +296,16 @@ fn measure_placed(capture: &Capture, table: &Table, tile: Hex) {
         }
     }
     assert!(square.is_positive(), "no placed citizen");
-    let edge = 2.5;
-    let above = Rect::from_min_max(
-        pos2(hex.left(), hex.top()),
-        pos2(hex.right(), square.top() - edge),
-    );
-    let fill = main_color(capture, sample(&place, tile));
-    let inked = |rect: Rect| {
-        capture
-            .within(rect)
-            .any(|(_, color)| gray(color) < gray(fill) - 40.0)
-    };
-    let row = |y: f32| Rect::from_min_size(pos2(square.left(), y), vec2(square.width(), pixel));
-    let mut gap = 0.0;
-    while above.bottom() - gap > above.top() && !inked(row(above.bottom() - gap - pixel)) {
-        gap += pixel;
-    }
+    let yields = table.map_texts().into_iter().map(|(_, rect)| rect);
+    let above = yields.filter(|rect| {
+        let is_above = rect.center().y < square.top() && rect.top() > hex.top();
+        is_above && rect.x_range().intersects(square.x_range())
+    });
+    let gap = square.top() - above.map(|rect| rect.bottom()).fold(hex.top(), f32::max);
     println!(
         "radius {:.1}: placed citizen {:.0} points wide, {gap:.1} clear points above it",
         place.radius,
         square.width()
     );
     assert!(gap >= 1.0);
-    assert!(
-        place.radius < USUAL || above.bottom() - gap > above.top(),
-        "no yields above"
-    );
 }

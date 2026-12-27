@@ -1,6 +1,7 @@
 mod finds;
 mod improvements;
 mod land;
+mod landscape;
 #[allow(dead_code)]
 #[path = "../first_cities/measure.rs"]
 mod measure;
@@ -372,7 +373,7 @@ fn a_full_size_world_reads_from_everywhere_at_every_zoom() {
 }
 
 #[test]
-#[ignore = "takes about two minutes on 16 cores"]
+#[ignore = "takes about five minutes on 16 cores"]
 fn a_full_size_world_reads_from_every_hex_at_every_zoom() {
     read_everywhere("full-size-every-hex", &full_size(), 1);
 }

@@ -4,13 +4,14 @@ use desktop::{Command, Selection};
 use eframe::egui::{Key, Vec2};
 use serde_json::{Value, json};
 use session::Session;
-use sim::{CityId, Hex, Improvement, Order, UnitId};
+use sim::{Hex, Improvement, Order, UnitId};
 
 use crate::improvements::{darkness, disc_on, symbol_on};
 use crate::measure::{Pair, measure, open_both_under};
+use crate::real_window::photograph;
 use crate::table::{Hands, Table, fresh_folder};
 use crate::window::LAPTOP as LAPTOP_SCREEN;
-use crate::{HUMAN, LAPTOP, MONITOR};
+use crate::{HUMAN, LAPTOP, MONITOR, zoom_to};
 
 const SHIPPED: &str = include_str!("../../../../content/rules.json");
 const SCOUT: UnitId = UnitId(2);
@@ -74,23 +75,69 @@ fn opened(name: &str, game: &Session, size: Vec2) -> Table {
     table
 }
 
-fn marked() -> impl Iterator<Item = Hex> {
-    let deposits = DEPOSITS.into_iter().map(|(at, ..)| at);
-    deposits.chain([RUINS, ETNA])
+struct Trove {
+    game: Session,
+    marks: Vec<(Hex, String)>,
+}
+
+fn trove() -> Trove {
+    let rules: Value = serde_json::from_str(SHIPPED).unwrap();
+    let entries = rules["entries"].as_object().unwrap();
+    let terrain_for = |resource: &Value| {
+        let improvement = resource["improvement"].as_str().unwrap();
+        entries[improvement]["source"]["improvement"]["terrain"].clone()
+    };
+    let resources = entries.iter().filter_map(|(id, entry)| {
+        let resource = entry["source"].get("resource")?;
+        Some((
+            id.as_str(),
+            json!({"terrain": terrain_for(resource), "resource": id}),
+        ))
+    });
+    let others = [
+        ("ruins", json!({"ruins": true})),
+        (
+            "mount_etna",
+            json!({"terrain": "mountain", "wonder": "mount_etna"}),
+        ),
+    ];
+    let has_scout = |at: &Hex| at.column % 3 == 2;
+    let spots = || (0..).map(|index| hex(1 + index % 9, 1 + index / 9));
+    let mut marks = Vec::new();
+    let mut tiles = Vec::new();
+    let free = spots().filter(|at| !has_scout(at));
+    for (at, (find, mut tile)) in free.zip(resources.chain(others)) {
+        tile["at"] = json!(at);
+        tiles.push(tile);
+        marks.push((at, find.to_string()));
+    }
+    assert_eq!(marks.len(), 42);
+    let settler = hex(5, 4);
+    let scouts = spots()
+        .take(9 * 7)
+        .filter(|at| has_scout(at) && *at != settler);
+    let scouts = (2..).zip(scouts);
+    let scouts = scouts.map(|(id, at)| json!({"owner": 1, "id": id, "kind": "scout", "at": at}));
+    let world = json!({
+        "map": {"columns": 12, "rows": 9, "tiles": tiles},
+        "city_center": {}, "buildings": [],
+        "settler": {"id": 1, "at": settler},
+        "units": scouts.collect::<Vec<_>>()
+    });
+    let game = Session::new(serde_json::from_value(world).unwrap(), SHIPPED).unwrap();
+    Trove { game, marks }
 }
 
 #[test]
-fn every_strategic_resource_and_kind_of_find_has_its_own_mark() {
-    let table = opened("find-marks", &country(1), LAPTOP);
-    let symbols: Vec<_> = marked().map(|at| symbol_on(&table, at)).collect();
+fn every_resource_and_kind_of_find_has_its_own_mark() {
+    let Trove { game, marks } = trove();
+    let table = opened("find-marks", &game, LAPTOP);
+    let symbols: Vec<_> = marks.iter().map(|(at, _)| symbol_on(&table, *at)).collect();
     for (index, symbol) in symbols.iter().enumerate() {
-        assert!(!symbols[..index].contains(symbol), "mark {index}");
+        let find = &marks[index].1;
+        assert!(!symbol.is_empty(), "{find}");
+        assert!(!symbols[..index].contains(symbol), "{find}");
     }
-    assert_eq!(
-        symbol_on(&table, VINES),
-        symbols[6],
-        "luxuries share a mark"
-    );
 }
 
 #[test]
@@ -156,6 +203,7 @@ fn the_guide_explains_every_mark_without_scrolling() {
     for (name, size) in [("laptop", LAPTOP), ("monitor", MONITOR)] {
         let mut table = opened(&format!("guide-finds-{name}"), &country(1), size);
         table.key(Key::F1);
+        table.key(Key::F1);
         let window = table.harness.ctx.content_rect();
         let texts = table.texts();
         for title in [
@@ -165,8 +213,11 @@ fn the_guide_explains_every_mark_without_scrolling() {
             "Saltpeter",
             "Oil",
             "Uranium",
-            "Luxury",
-            "Bonus resource",
+            "Wine",
+            "Silk",
+            "Wheat",
+            "Desert",
+            "Oasis",
             "Natural wonder",
             "Ruins",
             "Farm",
@@ -176,45 +227,80 @@ fn the_guide_explains_every_mark_without_scrolling() {
             let shown: Vec<_> = texts.iter().filter(|(text, _)| text == title).collect();
             assert_eq!(shown.len(), 1, "{name}: {title}");
         }
-        let last = texts.iter().find(|(text, _)| text.starts_with("Hatched"));
+        let last = texts
+            .iter()
+            .find(|(text, _)| text.starts_with("Pale lines"));
         let last = last.unwrap().1;
         println!("{name}: guide ends at {last:?} in {window:?}");
         assert!(window.shrink(GUIDE_MARGIN).contains_rect(last), "{name}");
+        for (text, rect) in &texts {
+            assert!(window.contains_rect(*rect), "{name}: {text} at {rect}");
+        }
     }
+}
+
+#[test]
+fn the_guide_turns_its_page_by_button_and_by_key() {
+    let controls = "Next decision, then end the turn";
+    let land = "Natural wonder";
+    let mut table = opened("guide-pages", &country(1), LAPTOP);
+    for (press, shows, hides) in [("Guide", controls, land), ("Map", land, controls)] {
+        table.push(press);
+        assert!(table.reads(shows) && !table.reads(hides), "{press}");
+    }
+    table.push("Guide");
+    assert!(!table.reads(controls) && !table.reads(land));
+    for (shows, hides) in [(controls, land), (land, controls)] {
+        table.key(Key::F1);
+        assert!(table.reads(shows) && !table.reads(hides));
+    }
+    table.key(Key::F1);
+    assert!(!table.reads(controls) && !table.reads(land));
 }
 
 #[test]
 #[ignore = "needs a graphics device and the window-check shell"]
 fn real_window_shows_finds_apart_in_gray() {
+    let Trove { game, marks } = trove();
+    let Pair {
+        mut stage,
+        mut table,
+        ..
+    } = open_both_under(SHIPPED, "window-trove", &game, LAPTOP_SCREEN);
+    table.key(Key::V);
+    zoom_to(&mut table, 2);
+    let capture = photograph(&stage, "finds-trove");
+    let inked: Vec<_> = marks
+        .iter()
+        .map(|(at, _)| darkness(&capture, disc_on(&table, *at)))
+        .collect();
+    let mut pairs = Vec::new();
+    for (index, mark) in inked.iter().enumerate() {
+        let find = &marks[index].1;
+        let ink = mark.iter().filter(|&&dark| dark).count() as f32 / mark.len() as f32;
+        assert!(ink > 0.1 && ink < 0.7, "{find}: {ink}");
+        for (other, earlier) in inked[..index].iter().enumerate() {
+            let apart = mark.iter().zip(earlier).filter(|(a, b)| a != b).count();
+            pairs.push((apart as f32 / mark.len() as f32, &marks[other].1, find));
+        }
+    }
+    pairs.sort_by(|(one, ..), (other, ..)| one.total_cmp(other));
+    println!("closest marks: {:?}", &pairs[..12]);
+    assert!(pairs[0].0 > DIFFERENT, "{:?}", pairs[0]);
+    assert!(stage.close_game(), "the game closed cleanly");
+}
+
+#[test]
+#[ignore = "needs a graphics device and the window-check shell"]
+fn real_window_reads_the_worker_and_the_guide_under_the_shipped_rules() {
     let Pair {
         mut stage,
         mut table,
         ..
     } = open_both_under(SHIPPED, "window-finds", &country(1), LAPTOP_SCREEN);
-    table.select(Hands::Keyboard, HOME, Selection::City(CityId(1)));
-    table.key(Key::Escape);
-    measure(&stage, &mut table, "finds-map");
-    let capture = stage.capture();
-    let marks: Vec<_> = marked()
-        .map(|at| darkness(&capture, disc_on(&table, at)))
-        .collect();
-    let mut closest = (1.0, 0, 0);
-    for (index, mark) in marks.iter().enumerate() {
-        let ink = mark.iter().filter(|&&dark| dark).count() as f32 / mark.len() as f32;
-        println!("mark {index}: {:.0}% ink", ink * 100.0);
-        assert!(ink > 0.1 && ink < 0.7, "mark {index}");
-        for (other, earlier) in marks[..index].iter().enumerate() {
-            let apart = mark.iter().zip(earlier).filter(|(a, b)| a != b).count();
-            let apart = apart as f32 / mark.len() as f32;
-            if apart < closest.0 {
-                closest = (apart, other, index);
-            }
-        }
-    }
-    println!("closest marks: {closest:?}");
-    assert!(closest.0 > DIFFERENT);
     table.select(Hands::Keyboard, VINES, Selection::Unit(WORKER));
     measure(&stage, &mut table, "finds-worker");
+    table.key(Key::F1);
     table.key(Key::F1);
     measure(&stage, &mut table, "finds-guide");
     assert!(stage.close_game(), "the game closed cleanly");

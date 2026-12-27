@@ -31,7 +31,7 @@ pub struct Projection {
     center: Vec2,
 }
 
-fn plane(hex: Hex) -> Vec2 {
+pub(crate) fn plane(hex: Hex) -> Vec2 {
     let shift = if hex.row % 2 == 1 { 0.5 } else { 0.0 };
     vec2(
         WIDTH * (f32::from(hex.column) + shift),

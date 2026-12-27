@@ -13,10 +13,11 @@ mod table;
 mod window;
 
 use std::fs;
+use std::sync::Arc;
 
 use closed_pass::{A, B, HIDDEN};
 use desktop::Selection;
-use eframe::egui::{Color32, Key, Modifiers, Pos2, Rect, Shape, Vec2, vec2};
+use eframe::egui::{Color32, Key, Mesh, Modifiers, Pos2, Rect, Shape, Vec2, vec2};
 use serde_json::json;
 use session::Session;
 use sim::{Hex, Order, UnitId};
@@ -30,6 +31,8 @@ const HOME: Hex = hex(2, 2);
 const FAR: Hex = hex(8, 2);
 const PASS: Hex = hex(5, 2);
 const SMALLEST_TEXT: f32 = 13.0;
+const STRAY: f32 = 0.45;
+const ROAD: Color32 = Color32::from_rgb(0xf8, 0xf1, 0xdc);
 
 const fn hex(column: u16, row: u16) -> Hex {
     Hex { column, row }
@@ -124,30 +127,82 @@ fn logged(table: &mut Table, hands: Hands, entry: &str) -> usize {
     count
 }
 
-fn strokes_along(table: &Table, [from, to]: [Pos2; 2], at: Pos2) -> usize {
-    let along = (to - from).normalized();
-    let lines = table.shapes().into_iter();
-    let lines = lines.filter(|(shape, clip)| {
-        let Shape::LineSegment { points, .. } = shape else {
-            return false;
-        };
-        let [start, end] = points.map(|point| (point - at).dot(along));
-        let is_on = points.iter().all(|point| {
-            let away = *point - at;
-            (away - along * away.dot(along)).length() < 0.2
+fn way_between(table: &Table, ends: [Hex; 2]) -> Vec<Vec<Pos2>> {
+    let place = table.app().projection();
+    let [from, to] = ends.map(|at| place.center_of(at));
+    let edge = from.lerp(to, 0.5);
+    let reach = STRAY * place.radius;
+    let lines = table
+        .shapes()
+        .into_iter()
+        .filter_map(|(shape, _)| match shape {
+            Shape::Path(path) if !path.closed && path.points.len() > 1 => Some(path.points),
+            _ => None,
         });
-        is_on && start.min(end) <= 0.0 && start.max(end) >= 0.0 && clip.contains(at)
+    let lines: Vec<_> = lines.collect();
+    let between = |start: Pos2, end: Pos2| {
+        let joins = move |[first, last]: [Pos2; 2]| {
+            first.distance(start) < reach && last.distance(end) < reach
+        };
+        let turned = lines.iter().filter_map(move |line| {
+            let mut points = line.clone();
+            let ends = [points[0], points[points.len() - 1]];
+            if joins([ends[1], ends[0]]) {
+                points.reverse();
+            } else if !joins(ends) {
+                return None;
+            }
+            Some(points)
+        });
+        turned.collect::<Vec<_>>()
+    };
+    let halves = between(from, edge).into_iter().zip(between(edge, to));
+    let halves = halves.map(|(near, far)| [near, far].concat());
+    between(from, to).into_iter().chain(halves).collect()
+}
+
+fn along(way: &[Pos2], share: f32) -> Pos2 {
+    let lengths = way.array_windows().map(|[from, to]| from.distance(*to));
+    let mut left = lengths.sum::<f32>() * share;
+    for [from, to] in way.array_windows() {
+        let length = from.distance(*to);
+        if left <= length {
+            return from.lerp(*to, left / length);
+        }
+        left -= length;
+    }
+    way[way.len() - 1]
+}
+
+fn is_paved(landscape: &Mesh, at: Pos2) -> bool {
+    let side = |a: Pos2, b: Pos2| (b - a).rot90().dot(at - a);
+    landscape.triangles().any(|corners| {
+        let [a, b, c] = corners.map(|index| landscape.vertices[index as usize]);
+        let sides = [side(a.pos, b.pos), side(b.pos, c.pos), side(c.pos, a.pos)];
+        let is_inside =
+            sides.iter().all(|&side| side >= 0.0) || sides.iter().all(|&side| side <= 0.0);
+        is_inside && [a, b, c].iter().all(|vertex| vertex.color == ROAD)
+    })
+}
+
+fn landscape(table: &Table) -> Arc<Mesh> {
+    let area = table.app().projection().area;
+    let shapes = table.shapes().into_iter();
+    let mut meshes = shapes.filter_map(|(shape, clip)| match shape {
+        Shape::Mesh(mesh) if clip.contains_rect(area) => Some(mesh),
+        _ => None,
     });
-    lines.count()
+    meshes.next().unwrap()
 }
 
 fn blocks(table: &Table, places: &[Pos2]) -> Vec<Color32> {
+    let reach = STRAY * table.app().projection().radius;
     let shapes = table.shapes().into_iter();
     let marks = shapes.filter_map(|(shape, _)| match shape {
         Shape::Circle(mark) if mark.stroke.width > 0.0 => Some(mark),
         _ => None,
     });
-    let marks = marks.filter(|mark| places.iter().any(|at| at.distance(mark.center) < 1.0));
+    let marks = marks.filter(|mark| places.iter().any(|at| at.distance(mark.center) < reach));
     marks.map(|mark| mark.fill).collect()
 }
 
@@ -395,7 +450,8 @@ fn a_remembered_road_is_dotted_and_promises_only_a_maybe() {
     let dots = |table: &Table| {
         let place = table.app().projection();
         let [from, to] = [HIDDEN, hex(7, 2)].map(|at| place.center_of(at));
-        let gap = Rect::from_two_pos(from.lerp(to, 0.1), from.lerp(to, 0.4)).expand(1.0);
+        let gap = Rect::from_two_pos(from.lerp(to, 0.2), from.lerp(to, 0.45));
+        let gap = gap.expand(STRAY * place.radius);
         let shapes = table.shapes().into_iter();
         let dots = shapes.filter(|(shape, _)| match shape {
             Shape::Circle(dot) => dot.radius < 6.0 && gap.contains(dot.center),
@@ -508,7 +564,7 @@ fn the_overlay_keeps_every_text_apart_at_every_zoom() {
 }
 
 #[test]
-fn every_road_in_view_is_drawn_once_with_and_without_the_overlay() {
+fn every_road_in_view_is_drawn_and_the_overlay_follows_it_once() {
     let game = closed_pass::opened(&closed_pass::with_bypass());
     let mut table = seated("strokes", &game, LAPTOP);
     let map = game.world().map().clone();
@@ -529,30 +585,38 @@ fn every_road_in_view_is_drawn_once_with_and_without_the_overlay() {
         Key::ArrowUp,
     ];
     let mut checked = 0;
-    for strokes in [2, 4] {
-        for _ in 0..4 {
-            for pan in around {
-                table.key_with(Modifiers::SHIFT, pan);
-                let place = table.app().projection();
-                for ends in &steps {
-                    let ends = ends.map(|at| place.center_of(at));
-                    for share in [0.12, 0.3, 0.45, 0.55, 0.7, 0.88] {
-                        let at = ends[0].lerp(ends[1], share);
-                        if place.area.contains(at) {
-                            assert_eq!(strokes_along(&table, ends, at), strokes, "{at}");
-                            checked += 1;
-                        }
+    table.key(Key::N);
+    for _ in 0..4 {
+        for pan in around {
+            table.key_with(Modifiers::SHIFT, pan);
+            let place = table.app().projection();
+            let landscape = landscape(&table);
+            for &ends in &steps {
+                let in_view = ends.map(|at| place.area.contains(place.center_of(at)));
+                if in_view == [false; 2] {
+                    continue;
+                }
+                let ways = way_between(&table, ends);
+                assert_eq!(ways.len(), 2, "a line and its casing over {ends:?}");
+                assert_eq!(ways[0], ways[1]);
+                for share in [0.12, 0.3, 0.45, 0.55, 0.7, 0.88] {
+                    let at = along(&ways[0], share);
+                    if place.area.contains(at) {
+                        assert!(is_paved(&landscape, at), "{ends:?} at {at}");
+                        checked += 1;
                     }
                 }
             }
-            table.key(Key::Plus);
         }
-        for _ in 0..4 {
-            table.key(Key::Minus);
-        }
-        table.key(Key::N);
+        table.key(Key::Plus);
     }
-    assert!(checked > 1000, "{checked}");
+    let overlaid = landscape(&table);
+    table.key(Key::N);
+    assert!(landscape(&table) == overlaid, "the overlay hides no road");
+    for ends in steps {
+        assert!(way_between(&table, ends).is_empty());
+    }
+    assert!(checked > 500, "{checked}");
 }
 
 #[test]

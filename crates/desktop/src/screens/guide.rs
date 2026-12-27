@@ -1,7 +1,9 @@
-use eframe::egui::{Frame, Grid, Margin, ScrollArea, TextStyle, TextWrapMode, Ui, WidgetText};
-use sim::{ResourceKind, Rulebook, Terrain, UnitKind, Yield};
+use eframe::egui::{Button, Frame, Grid, Margin, ScrollArea, Sense, Ui, vec2};
+use sim::{Climate, Feature, Improvement, ResourceKind, Rulebook, Terrain, UnitKind, Yield};
 
 use super::parts;
+use crate::app::{Action, Page, Screen};
+use crate::atlas::{self, Land};
 use crate::symbols::{self, Symbol};
 use crate::{theme, wording};
 
@@ -36,84 +38,109 @@ const CONTROLS: [(&str, &str, &str); 16] = [
     ("Settings, full screen", "Settings", "F2, F11"),
 ];
 
-const SYMBOL_ROOM: f32 = 40.0;
+const MARKS: [&str; 6] = [
+    "Your cities show citizens, turns to growth, then their work and its turns. – means no growth, ! that food is running out.",
+    "A solid blue line is your border. A dashed red line is a foreign border, and small red diamonds dot the land inside it.",
+    "Round marks are your units, filled while they can act. Red diamonds are foreign. A flag ends a long walk.",
+    "With a city open, a yellow square marks a citizen you placed. + and − show where one would come and leave.",
+    "A dotted route or outline crosses land out of sight, where a unit may have to stop early.",
+    "Pale lines are roads. Connections shows roads in use thick, open ones thin, closed or damaged ones dashed.",
+];
+const SYMBOL: f32 = 10.0;
+const GAP: f32 = 10.0;
+const BESIDE: f32 = 10.0;
+const SWATCH: f32 = 16.0;
 
-pub(crate) fn show(book: &Rulebook, ui: &mut Ui) {
+enum Picture {
+    Symbol(Symbol),
+    Land(Land, Option<Improvement>),
+}
+
+pub(crate) fn show(book: &Rulebook, page: Page, ui: &mut Ui, actions: &mut Vec<Action>) {
     let frame = Frame::new()
         .fill(theme::SHADED_PAPER)
         .inner_margin(Margin::same(14));
     frame.show(ui, |ui| {
         ui.set_min_size(ui.available_size());
-        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            ui.label(theme::heading("Controls"));
-            ui.label(theme::quiet("Tab moves through buttons. Escape goes back."));
-            Grid::new("controls")
-                .num_columns(3)
-                .spacing([28.0, 2.0])
-                .min_row_height(18.0)
-                .show(ui, |ui| {
-                    for (what, pointer, keys) in CONTROLS {
-                        ui.label(what);
-                        ui.label(pointer);
-                        ui.label(theme::strong(keys));
-                        ui.end_row();
-                    }
-                });
-            ui.add_space(6.0);
-            ui.label(theme::heading("Map symbols"));
-            legend(book, ui);
-            ui.add_space(4.0);
-            ui.label("Your cities show citizens, turns to growth, then their work and its turns. – means no growth, ! that food is running out.");
-            ui.label("A solid blue line is your border. A dashed red line is a foreign border, and small red diamonds dot the land inside it.");
-            ui.label("Round marks are your units, filled while they can act. Red diamonds are foreign. A flag ends a long walk.");
-            ui.label("With a city open, a yellow square marks a citizen you placed. + and − show where one would come and leave.");
-            ui.label("A dotted route or outline crosses land out of sight, where a unit may have to stop early.");
-            ui.label("Pale lines are roads. Connections shows roads in use thick, open ones thin, closed or damaged ones dashed.");
-            ui.label("Hatched land is out of sight, as last seen. Dotted gray land is unexplored. Ringed marks are finds, dark once improved.");
+        ui.horizontal(|ui| {
+            for (other, name) in [(Page::Controls, "Controls"), (Page::Map, "Map")] {
+                let button = Button::selectable(page == other, name);
+                if ui.add(button).clicked() && page != other {
+                    actions.push(Action::Show(Screen::Guide(other)));
+                }
+            }
+            ui.label(theme::quiet("F1 turns the page. Escape goes back."));
         });
+        ui.add_space(8.0);
+        ScrollArea::vertical()
+            .id_salt(page)
+            .auto_shrink(false)
+            .show(ui, |ui| match page {
+                Page::Controls => controls(ui),
+                Page::Map => map(book, ui),
+            });
     });
 }
 
-fn legend(book: &Rulebook, ui: &mut Ui) {
-    let terrain = [
-        Terrain::Plain,
-        Terrain::Hill,
-        Terrain::Woodland,
-        Terrain::Mountain,
-        Terrain::Coast,
-    ];
-    let units = [
-        UnitKind::Scout,
-        UnitKind::Warrior,
-        UnitKind::Swordsman,
-        UnitKind::Settler,
-        UnitKind::Worker,
-    ];
-    let yields = [
-        Yield::Food,
-        Yield::Production,
-        Yield::Gold,
-        Yield::Science,
-        Yield::Culture,
-    ];
-    let improvements = book
-        .improvements()
-        .filter(|&kind| !book.is_road(kind) && !book.only_on_deposit(kind))
-        .map(|kind| (symbols::of_improvement(kind), wording::title(kind.id())));
-    let strategic = book
-        .resources()
-        .filter(|&kind| book.resource_kind(kind) == Some(ResourceKind::Strategic))
-        .map(|kind| {
-            let symbol = symbols::of_resource(book, kind);
-            (symbol, wording::title(kind.id()))
+fn controls(ui: &mut Ui) {
+    Grid::new("controls")
+        .num_columns(3)
+        .spacing([28.0, 8.0])
+        .min_row_height(18.0)
+        .show(ui, |ui| {
+            for (what, pointer, keys) in CONTROLS {
+                ui.label(what);
+                ui.label(pointer);
+                ui.label(theme::strong(keys));
+                ui.end_row();
+            }
         });
-    let has = |sought| {
-        let mut resources = book.resources();
-        resources.any(|kind| book.resource_kind(kind) == Some(sought))
-    };
-    let finds = [
-        (has(ResourceKind::Luxury), symbols::LUXURY, "Luxury"),
-        (has(ResourceKind::Bonus), symbols::BONUS, "Bonus resource"),
+    ui.add_space(8.0);
+    ui.label("Tab moves through buttons.");
+}
+
+fn map(book: &Rulebook, ui: &mut Ui) {
+    ui.label(theme::heading("Land"));
+    entries(ui, lands().chain(improvements(book)));
+    ui.label("Pale land is out of sight, as last seen. Brown paper is unexplored. Towns grow with their citizens.");
+    ui.add_space(6.0);
+    ui.label(theme::heading("Resources and finds"));
+    entries(ui, finds(book));
+    ui.label(
+        "Each sits in a ring at the foot of its hex. The ring turns dark once it is improved.",
+    );
+    ui.add_space(6.0);
+    ui.label(theme::heading("Cities, units and roads"));
+    entries(ui, marks());
+    for text in MARKS {
+        ui.label(text);
+    }
+}
+
+fn improvements(book: &Rulebook) -> impl Iterator<Item = (Picture, String)> {
+    let kinds = book.improvements().filter(|&kind| !book.is_road(kind));
+    kinds.map(|kind| {
+        let ground = plain(Climate::Temperate);
+        let picture = Picture::Land(ground, Some(kind));
+        (picture, wording::title(kind.id()))
+    })
+}
+
+fn finds(book: &Rulebook) -> impl Iterator<Item = (Picture, String)> {
+    let kinds = [
+        ResourceKind::Strategic,
+        ResourceKind::Luxury,
+        ResourceKind::Bonus,
+    ];
+    let resources = kinds.into_iter().flat_map(move |sought| {
+        let resources = book.resources();
+        resources.filter(move |&kind| book.resource_kind(kind) == Some(sought))
+    });
+    let resources = resources.map(|kind| {
+        let symbol = symbols::of_resource(book, kind);
+        (symbol, wording::title(kind.id()))
+    });
+    let others = [
         (
             book.has_natural_wonders(),
             symbols::NATURAL_WONDER,
@@ -121,40 +148,105 @@ fn legend(book: &Rulebook, ui: &mut Ui) {
         ),
         (book.has_ruins(), symbols::RUINS, "Ruins"),
     ];
-    let finds = finds.into_iter().filter(|&(exists, ..)| exists);
-    let finds = finds.map(|(_, symbol, name)| (symbol, name.into()));
-    let terrain = terrain.map(|kind| (symbols::of_terrain(kind), wording::terrain(kind).into()));
+    let others = others.into_iter().filter(|&(exists, ..)| exists);
+    let others = others.map(|(_, symbol, name)| (symbol, name.into()));
+    let finds = resources.chain(others);
+    finds.map(|(symbol, name)| (Picture::Symbol(symbol), name))
+}
+
+fn marks() -> impl Iterator<Item = (Picture, String)> {
+    let units = [
+        UnitKind::Scout,
+        UnitKind::Warrior,
+        UnitKind::Swordsman,
+        UnitKind::Settler,
+        UnitKind::Worker,
+    ];
     let units = units.map(|kind| (symbols::of_unit(kind), wording::unit(kind).into()));
-    let citizen = (symbols::CITIZEN, "Citizen".into());
+    let yields = [
+        Yield::Food,
+        Yield::Production,
+        Yield::Gold,
+        Yield::Science,
+        Yield::Culture,
+    ];
     let yields = yields.map(|kind| {
         let name = wording::capitalized(wording::yield_name(kind));
         (symbols::of_yield(kind), name)
     });
-    let connections = [
+    let others = [
+        (symbols::CITIZEN, "Citizen"),
+        (symbols::CITY, "Good city site"),
         (symbols::LINKED, "Connected"),
         (symbols::BROKEN, "Cut off, damaged"),
         (symbols::CLOSED, "Closed road"),
     ];
-    let connections = connections.map(|(symbol, name)| (symbol, name.into()));
-    let land = terrain.into_iter().chain(improvements);
-    let site = (symbols::CITY, "Good city site".into());
-    let people = units.into_iter().chain([citizen, site]);
-    let goods = yields.into_iter().chain(strategic).chain(finds);
-    entries(ui, land.chain(people).chain(goods).chain(connections));
+    let others = others.map(|(symbol, name)| (symbol, name.into()));
+    let marks = units.into_iter().chain(yields).chain(others);
+    marks.map(|(symbol, name)| (Picture::Symbol(symbol), name))
 }
 
-fn entries(ui: &mut Ui, entries: impl IntoIterator<Item = (Symbol, String)>) {
+fn plain(climate: Climate) -> Land {
+    Land {
+        terrain: Terrain::Plain,
+        climate,
+        feature: None,
+    }
+}
+
+fn lands() -> impl Iterator<Item = (Picture, String)> {
+    let climates = [
+        (Climate::Temperate, "Plain"),
+        (Climate::Tropical, "Tropics"),
+        (Climate::Steppe, "Steppe"),
+        (Climate::Desert, "Desert"),
+        (Climate::Cold, "Cold land"),
+    ];
+    let climates = climates.map(|(climate, name)| (plain(climate), name));
+    let features = [
+        (Climate::Tropical, Feature::Marsh, "Marsh"),
+        (Climate::Desert, Feature::Floodplain, "Floodplain"),
+        (Climate::Desert, Feature::Oasis, "Oasis"),
+    ];
+    let features = features.map(|(climate, feature, name)| {
+        let feature = Some(feature);
+        let ground = plain(climate);
+        (Land { feature, ..ground }, name)
+    });
+    let terrain = [
+        Terrain::Hill,
+        Terrain::Woodland,
+        Terrain::Mountain,
+        Terrain::Coast,
+    ];
+    let terrain = terrain.map(|terrain| {
+        let ground = plain(Climate::Temperate);
+        (Land { terrain, ..ground }, wording::terrain(terrain))
+    });
+    let lands = climates.into_iter().chain(terrain).chain(features);
+    lands.map(|(land, name)| (Picture::Land(land, None), name.into()))
+}
+
+fn entries(ui: &mut Ui, entries: impl IntoIterator<Item = (Picture, String)>) {
     ui.horizontal_wrapped(|ui| {
-        for (symbol, name) in entries {
-            let whole = Some(TextWrapMode::Extend);
-            let name = WidgetText::from(name);
-            let name = name.into_galley(ui, whole, f32::INFINITY, TextStyle::Body);
-            if ui.available_size_before_wrap().x < SYMBOL_ROOM + name.size().x {
-                ui.end_row();
+        for (picture, name) in entries {
+            let name = parts::whole(ui, name);
+            let radius = match picture {
+                Picture::Symbol(_) => SYMBOL,
+                Picture::Land(..) => SWATCH,
+            };
+            parts::next_in_row(ui, GAP, 2.0 * radius + BESIDE + name.size().x);
+            match picture {
+                Picture::Symbol(symbol) => parts::icon(ui, symbol, SYMBOL, theme::INK),
+                Picture::Land(land, improvement) => swatch(ui, land, improvement),
             }
-            parts::icon(ui, symbol, 10.0, theme::INK);
             ui.label(name);
-            ui.add_space(10.0);
         }
     });
+}
+
+fn swatch(ui: &mut Ui, land: Land, improvement: Option<Improvement>) {
+    let size = vec2(2.0 * SWATCH, 2.0 * SWATCH);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    atlas::swatch(ui.painter(), rect.center(), SWATCH, land, improvement);
 }

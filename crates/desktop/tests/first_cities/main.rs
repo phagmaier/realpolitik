@@ -207,6 +207,7 @@ fn every_screen_fits(table: &mut Table) {
         ("games", Key::F10),
         ("settings", Key::F2),
         ("guide", Key::F1),
+        ("guide to the map", Key::F1),
     ] {
         table.key(key);
         fits(table, screen);

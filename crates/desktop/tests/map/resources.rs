@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use session::Session;
 use sim::{CityId, Hex, Order, UnitId};
 
-use crate::improvements::{darkness, disc_on, symbol_on};
+use crate::improvements::{darkness, disc_on, discs_on, symbol_on};
 use crate::measure::{Pair, measure, open_both_under};
 use crate::table::{Hands, RULES, Table, fresh_folder};
 use crate::window::LAPTOP as LAPTOP_SCREEN;
@@ -70,8 +70,8 @@ fn a_deposit_is_ringed_and_turns_dark_when_its_improvement_is_done() {
     for at in [IRON, SILVER, WHEAT] {
         assert_eq!(mark(&table, at), (PAPER, INK), "{at}");
     }
-    assert_ne!(mark(&table, MINE).1, INK);
-    let symbols = [IRON, SILVER, WHEAT, MINE].map(|at| symbol_on(&table, at));
+    assert_eq!(discs_on(&table, MINE), []);
+    let symbols = [IRON, SILVER, WHEAT].map(|at| symbol_on(&table, at));
     for (index, symbol) in symbols.iter().enumerate() {
         assert!(!symbol.is_empty());
         assert!(!symbols[..index].contains(symbol));
@@ -265,7 +265,7 @@ fn real_window_shows_deposits_apart_in_gray() {
     table.key(Key::Escape);
     measure(&stage, &mut table, "resources-map");
     let capture = stage.capture();
-    let marks = [IRON, SILVER, WHEAT, MINE].map(|at| darkness(&capture, disc_on(&table, at)));
+    let marks = [IRON, SILVER, WHEAT].map(|at| darkness(&capture, disc_on(&table, at)));
     for (index, mark) in marks.iter().enumerate() {
         let ink = mark.iter().filter(|&&dark| dark).count() as f32 / mark.len() as f32;
         println!("mark {index}: {:.0}% ink", ink * 100.0);
@@ -290,7 +290,5 @@ fn real_window_shows_deposits_apart_in_gray() {
     let ink = dark.iter().filter(|&&dark| dark).count() as f32 / dark.len() as f32;
     println!("connected iron: {:.0}% ink", ink * 100.0);
     assert!(ink > 0.5);
-    table.key(Key::F1);
-    measure(&stage, &mut table, "resources-guide");
     assert!(stage.close_game(), "the game closed cleanly");
 }

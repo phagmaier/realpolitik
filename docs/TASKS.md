@@ -4,10 +4,10 @@
 
 ## Pickup
 
-- **Next: RP-049.** RP-027 and RP-031 are also unblocked. IDs name tasks; the order on this page is the order of work.
-- **Last done: RP-048** on 2026-12-26. A selected settler marks good city sites, and the panel [weighs the hex pointed at](SPEC.md#weighing-a-city-site). The [evidence](evidence/rp-048.md) has the figures. Before it, RP-047 added the [minimap](evidence/rp-047.md).
-- **What would invalidate it:** a change to the generator, to who sits where, or to how rivals plan. Rerun `campaign` after one, and `generate` and `discovery` after a change to the generator or to what finds yield. Rerun `sites` after a change to what founding, a deposit or a connection gives. Rivals now go around units they remember, so all 20 opening fingerprints differ from those before RP-026.
-- **Last measured:** panning [in RP-048](evidence/rp-048.md#speed), p95 24 ms with the minimap open, and the [turn wait at round 100](evidence/rp-026.md#speed) of five generated worlds in RP-026, p95 261 ms, both on AC power. The late-game wait was last measured [in RP-025](evidence/rp-025.md#speed), on a synthetic world.
+- **Next: RP-027.** RP-031 is also unblocked. IDs name tasks; the order on this page is the order of work.
+- **Last done: RP-049** on 2026-12-26. The map [draws land that joins up](SPEC.md#drawing-the-land), in the style the owner chose from three samples. The [evidence](evidence/rp-049.md) has the figures. Before it, RP-048 marked [good city sites](evidence/rp-048.md).
+- **What would invalidate it:** a change to the generator, to who sits where, or to how rivals plan. Rerun `campaign` after one, and `generate` and `discovery` after a change to the generator or to what finds yield. Rerun `sites` after a change to what founding, a deposit or a connection gives, and the real windows of `map`, then `full_size`, after a change to how the land is drawn. Rivals now go around units they remember, so all 20 opening fingerprints differ from those before RP-026.
+- **Last measured:** panning [in RP-049](evidence/rp-049.md#speed), p95 27 ms zoomed out, and the [turn wait at round 100](evidence/rp-026.md#speed) of five generated worlds in RP-026, p95 261 ms, both on AC power. The late-game wait was last measured [in RP-025](evidence/rp-025.md#speed), on a synthetic world.
 - **Owner build 1 is answered.** The [record](evidence/owner-build-1.md) traces every point to a task. Turn rhythm, city management and the map are the owner's high priorities; the atlas stays, but the world in it should come alive. The owner noticed nothing wrong.
 - **Known limit from RP-014:** a wider probe of seeds 200 to 299 passed the same checks except seed 206. There the other seat held 20 cities, and the rival stopped at two: its settler spent rounds 77 to 99 walking to better sites that proved taken, and never tried the one poor hill still open. Judge this with the rival's later strategy work, not by tuning to one seed.
 - **Known limits from RP-026:** some rivals [stay at one or two cities](evidence/rp-026.md#what-the-campaigns-look-like) because others take each site before their settler arrives. A foreign unit that stands in the only pass closes it for good, for the player too, until there is war. Judge both with the rival's later strategy work, not by tuning to one seed.
@@ -51,12 +51,6 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
 ### What build 1 asked for
 
 **A second look at build 1.** The owner played [the opening after RP-046](evidence/rp-046.md#the-opening). Everything seemed to work as intended, but it was too early to judge repeated decisions or how the map felt. No new tasks came out of this playtest. The [original feedback](evidence/owner-build-1.md) also names the work that needs a generated world first.
-
-### The world
-
-- [ ] **RP-049 — Bring the land to life.** Depends on RP-025. [Atlas style](SPEC.md#interface).
-  - Draw land that joins up: [climates and features](rules/world.md#climate), varied woods and hills, coasts, roads, improvements in the landscape, cities that grow with their population, and better unexplored land. Until then only the hex panel tells a desert from a meadow or wine from silk. Begin with two or three rendered samples and let the owner choose. Final art stays in M8.
-  - Check `map` again: every kind of land, improvement and city size can be told apart in grayscale, labels keep their contrast on all of them, and drawing takes nothing from the game's random numbers. Then rerun `full_size`.
 
 ### The economy
 
