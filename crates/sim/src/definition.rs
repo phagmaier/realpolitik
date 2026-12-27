@@ -82,6 +82,10 @@ pub struct TileDefinition {
     pub at: Hex,
     #[serde(default)]
     pub terrain: Terrain,
+    #[serde(default, skip_serializing_if = "Climate::is_temperate")]
+    pub climate: Climate,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feature: Option<Feature>,
     #[serde(default)]
     pub yields: Yields,
     pub improvement: Option<Improvement>,
@@ -91,7 +95,7 @@ pub struct TileDefinition {
     pub road: Option<RoadCondition>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Terrain {
     #[default]
@@ -114,6 +118,31 @@ impl Terrain {
             Self::Mountain | Self::Coast => None,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Climate {
+    #[default]
+    Temperate,
+    Tropical,
+    Steppe,
+    Desert,
+    Cold,
+}
+
+impl Climate {
+    fn is_temperate(&self) -> bool {
+        *self == Self::Temperate
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Feature {
+    Marsh,
+    Floodplain,
+    Oasis,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -171,6 +200,8 @@ impl Rules {
         self.tiles.get(&at).copied().unwrap_or(TileDefinition {
             at,
             terrain: Terrain::Plain,
+            climate: Climate::default(),
+            feature: None,
             yields: Yields::default(),
             improvement: None,
             resource: None,
@@ -240,6 +271,10 @@ impl WorldDefinition {
                 .book
                 .check_resource(&tile)
                 .map_err(|problem| invalid(format!("map.tiles[{index}].resource"), problem))?;
+            if tile.feature.is_some() && tile.terrain != Terrain::Plain {
+                let field = format!("map.tiles[{index}].feature");
+                return Err(invalid(field, "only a plain can have one".into()));
+            }
             if tile.road.is_some() && tile.terrain.land_cost().is_none() {
                 let field = format!("map.tiles[{index}].road");
                 return Err(invalid(field, "no road can cross it".into()));

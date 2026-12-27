@@ -30,6 +30,10 @@ A city is **connected** if a usable route reaches its own capital, and **isolate
 
 A **yield** is what a city makes each settlement: food, production, gold, science or culture. A **resource** is a thing found on the map, such as iron. A **deposit** is one hex that holds one. The **shared pool** is what connected cities supply together, and an isolated city draws on its own land instead.
 
+## Terrain, climate and feature
+
+The **terrain** of a hex decides who can enter it and what can be built there: plain, hill, woodland, mountain or coast. Its **climate** and an optional **feature**, such as an oasis, only decide what the land yields. A **homeland** is a start together with the three further city sites the [generator](rules/world.md#starts) keeps clear for it.
+
 ## Effect, ledger and named rule
 
 An **effect** is one data-driven change to the rules from a technology, building, policy or other source. A **ledger** lists the effects behind a number. A **named rule** is an ability written in code because effects cannot express it.

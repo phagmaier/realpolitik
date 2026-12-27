@@ -39,9 +39,9 @@ Vox Populi counts taken from names in its data include internal entries, so read
 
 ## How a campaign runs
 
-Choose a civilization, difficulty and optional seed. Setup shows the civilization's strengths and limits, every difficulty bonus and the victory conditions. Generate an 80 × 52 world with varied land, coast, rivers, mountains, features and resources. Place eight empires, 16 city-states and the first barbarian camps. Each empire starts with a settler, a warrior and a scout.
+Choose a civilization, difficulty and optional seed. Setup shows the civilization's strengths and limits, every difficulty bonus and the victory conditions. Generate an 80 × 52 [world](rules/world.md) with varied land, coast, rivers, mountains, climates, features and resources. Place eight empires, 16 city-states and the first barbarian camps. Each empire starts with a settler, a warrior and a scout.
 
-Validate every start: at least three legal city sites nearby, local food and production, two different luxuries within reach, a land or coastal way out, and no overlap with another start. Reject unsolvable layouts within a bounded generation budget; report the seed and failure without losing the previous campaign. Settlers cannot be attacked until their owner's first city exists or round 10 begins, so nobody is eliminated before playing.
+Validate every start by the [start rules](rules/world.md#starts): three more legal city sites nearby, local food and production, two different luxuries within reach, a way out by land or sea, no overlap with another start, and another empire within a walk. Reject [unsolvable layouts](rules/world.md#when-no-world-fits) within a bounded generation budget; report the seed and failure without losing the previous campaign. Settlers cannot be attacked until their owner's first city exists or round 10 begins, so nobody is eliminated before playing.
 
 ### Round order
 

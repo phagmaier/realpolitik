@@ -26,8 +26,8 @@ pub use city::{
 pub use civilian::{Delivery, Project};
 pub use content::{Amount, Condition, Content, Count, Effect, Era, Granted, Kind, Yield};
 pub use definition::{
-    BuildingDefinition, CityDefinition, InvalidDefinition, MapDefinition, RivalDefinition, Settler,
-    Terrain, TileDefinition, UnitId, WorldDefinition, Yields,
+    BuildingDefinition, CityDefinition, Climate, Feature, InvalidDefinition, MapDefinition,
+    RivalDefinition, Settler, Terrain, TileDefinition, UnitId, WorldDefinition, Yields,
 };
 pub use effects::{Effects, Ledger, LedgerLine, Output, Situation};
 pub use exploration::{ActorId, MapView, Observation, SeenTile, Unit, UnitDefinition, UnitKind};

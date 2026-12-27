@@ -2,7 +2,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
 use sim::{
-    ActorId, Hex, MapSize, MapView, MovePreview, Moves, RoadCondition, SeenTile, Terrain,
+    ActorId, Climate, Hex, MapSize, MapView, MovePreview, Moves, RoadCondition, SeenTile, Terrain,
     TileDefinition, Unit, UnitDefinition, UnitId, UnitKind, Yields, fingerprint,
 };
 
@@ -142,6 +142,8 @@ fn random_map(seed: u64) -> (MapView, BTreeSet<Hex>) {
                 tile: TileDefinition {
                     at,
                     terrain,
+                    climate: Climate::default(),
+                    feature: None,
                     yields: Yields::default(),
                     improvement: None,
                     resource: None,

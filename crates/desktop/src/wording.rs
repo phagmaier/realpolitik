@@ -1,5 +1,6 @@
 use sim::{
-    Amount, Condition, Count, Effect, Granted, Kind, Quantity, Refusal, Terrain, UnitKind, Yield,
+    Amount, Climate, Condition, Count, Effect, Feature, Granted, Kind, Quantity, Refusal, Terrain,
+    TileDefinition, UnitKind, Yield,
 };
 
 use crate::app::Walk;
@@ -113,6 +114,23 @@ pub(crate) fn terrain(terrain: Terrain) -> &'static str {
         Terrain::Mountain => "Mountain",
         Terrain::Coast => "Coast",
     }
+}
+
+pub(crate) fn land(tile: &TileDefinition) -> String {
+    let climate = match tile.climate {
+        Climate::Temperate => "",
+        Climate::Tropical => "tropical ",
+        Climate::Steppe => "steppe ",
+        Climate::Desert => "desert ",
+        Climate::Cold => "cold ",
+    };
+    let ground = match tile.feature {
+        None => terrain(tile.terrain),
+        Some(Feature::Marsh) => "Marsh",
+        Some(Feature::Floodplain) => "Floodplain",
+        Some(Feature::Oasis) => "Oasis",
+    };
+    capitalized(&format!("{climate}{}", ground.to_lowercase()))
 }
 
 pub(crate) fn yield_name(kind: Yield) -> &'static str {

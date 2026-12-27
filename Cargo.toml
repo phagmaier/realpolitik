@@ -14,6 +14,7 @@ publish = false
 rivals = { path = "crates/rivals" }
 session = { path = "crates/session" }
 sim = { path = "crates/sim" }
+worldgen = { path = "crates/worldgen" }
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "wayland", "x11"] }
 egui_kittest = { version = "0.38.1", features = ["eframe"] }
 serde = { version = "1.0.230", features = ["derive", "rc"] }

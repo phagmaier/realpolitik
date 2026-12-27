@@ -71,7 +71,7 @@ Links point to the 5.5.1 release tag. Unlinked descriptions come from the base g
 
 | System | Vox Populi | Ours | Milestone |
 | --- | --- | --- | --- |
-| Map, ruins, natural wonders | Generated maps with start biases | Match, on one map size. [Rules](SPEC.md#how-a-campaign-runs) | M2 |
+| Map, ruins, natural wonders | Generated maps with start biases | Match, on one map size. [Rules](rules/world.md) | M2 |
 | Civilizations | 43, each with [four unique components](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/%282%29%20Vox%20Populi/Database%20Changes/DefineChanges.sql#L11) | **Adapt.** Eight at release, more later as data. [Rules](SPEC.md#content-targets) | M2, M4 |
 | Rival planning | [Grand strategy](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/CvGameCoreDLL_Expansion2/CvGrandStrategyAI.cpp#L240-L424) down to [tactics](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/CvGameCoreDLL_Expansion2/CvTacticalAI.cpp#L709-L785) | Match the layers, with our own planner. [Rules](SPEC.md#computer-rivals) | Every |
 | Difficulty | [Declared bonuses tied to events](https://github.com/VoxPopuliTeam/Vox-Populi/blob/Release-5.5.1/%282%29%20Vox%20Populi/Database%20Changes/Difficulty/DifficultyChanges.sql#L48-L156) | Match, and disclose every bonus. [Rules](SPEC.md#computer-rivals) | M7 |

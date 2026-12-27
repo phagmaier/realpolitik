@@ -1,4 +1,4 @@
-use eframe::egui::Ui;
+use eframe::egui::{Label, Ui};
 use sim::{Hex, ResourceKind, RoadCondition, TileDefinition};
 
 use super::{network, parts};
@@ -58,15 +58,15 @@ pub(super) fn hex(app: &App, ui: &mut Ui) {
         ui.label(theme::quiet(position(at)));
         return;
     };
-    let mut name = wording::terrain(seen.tile.terrain).to_owned();
+    let mut name = wording::land(&seen.tile);
     if let Some(improvement) = seen.tile.improvement {
         name = format!("{name} with {}", wording::one(improvement.id()));
     }
     ui.scope(|ui| {
         ui.spacing_mut().interact_size.y = TIGHT_ROW;
-        ui.horizontal(|ui| {
-            ui.label(theme::strong(name));
-            ui.label(theme::quiet(position(at)));
+        ui.horizontal_wrapped(|ui| {
+            ui.add(Label::new(theme::strong(name)).extend());
+            ui.add(Label::new(theme::quiet(position(at))).extend());
         });
         ui.horizontal(|ui| {
             for (kind, count) in yield_groups(seen.tile.yields) {

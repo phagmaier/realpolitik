@@ -1,3 +1,4 @@
+mod chart;
 mod scenario;
 
 use std::env;
@@ -11,13 +12,15 @@ use scenario::Scenario;
 use serde::Serialize;
 use session::Session;
 use sim::{CityId, Content};
+use worldgen::Plan;
 
 const USAGE: &str = "usage: lab run <scenario> [--save <file> [--at-round <n>] | --autosave <file>]
        lab explain <scenario> --city <id>
        lab trace <scenario> [--round <n>]
        lab resume <save> [scenario]
        lab replay <save> [scenario]
-Every command reads content/rules.json unless it is given --rules <file>.";
+       lab generate --seed <n> [--empires <n>]
+Every command but generate reads content/rules.json unless it is given --rules <file>.";
 const SHIPPED_RULES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../content/rules.json");
 
 enum Command<'a> {
@@ -73,6 +76,31 @@ fn parse(args: &[OsString]) -> Option<(&Path, Command<'_>)> {
     Some((Path::new(path), command))
 }
 
+fn parse_generation(args: &[OsString]) -> Option<(Plan, u64)> {
+    let [name, seed_flag, seed, rest @ ..] = args else {
+        return None;
+    };
+    if name != "generate" || seed_flag != "--seed" {
+        return None;
+    }
+    let empires = match rest {
+        [] => Plan::STANDARD.empires,
+        [flag, n] if flag == "--empires" => n.to_str()?.parse().ok()?,
+        _ => return None,
+    };
+    let plan = Plan {
+        empires,
+        ..Plan::STANDARD
+    };
+    Some((plan, seed.to_str()?.parse().ok()?))
+}
+
+fn generate(plan: Plan, seed: u64) -> Result<(), String> {
+    let world = worldgen::generate(plan, seed).map_err(|e| e.to_string())?;
+    let mut output = io::stdout().lock();
+    write!(output, "{}", chart::describe(&world)).map_err(|e| e.to_string())
+}
+
 fn take_rules(args: &mut Vec<OsString>) -> Option<PathBuf> {
     let Some(flag) = args.iter().position(|arg| arg == "--rules") else {
         return Some(SHIPPED_RULES.into());
@@ -83,12 +111,17 @@ fn take_rules(args: &mut Vec<OsString>) -> Option<PathBuf> {
 
 fn main() -> ExitCode {
     let mut args: Vec<_> = env::args_os().skip(1).collect();
-    let rules = take_rules(&mut args);
-    let Some((rules, (path, command))) = rules.zip(parse(&args)) else {
-        eprintln!("{USAGE}");
-        return ExitCode::from(2);
+    let done = if let Some((plan, seed)) = parse_generation(&args) {
+        generate(plan, seed)
+    } else {
+        let rules = take_rules(&mut args);
+        let Some((rules, (path, command))) = rules.zip(parse(&args)) else {
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
+        };
+        run(path, command, &rules)
     };
-    match run(path, command, &rules) {
+    match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(problem) => {
             eprintln!("{problem}");
