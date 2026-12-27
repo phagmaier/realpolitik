@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use desktop::{App, Command, Desk, Saves, Selection, Settings};
+use desktop::{App, Command, Desk, Saves, Selection, Settings, Window};
 use eframe::egui::Order as Layer;
 use eframe::egui::accesskit::Role;
 use eframe::egui::epaint::TextShape;
@@ -10,11 +10,14 @@ use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Shape, Vec2
 use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable, by};
 use egui_kittest::{Harness, Node};
 use rivals::{Memory, Turn};
-use sim::{Hex, Order, UnitId};
+use serde::Deserialize;
+use session::Session;
+use sim::{Hex, Order, UnitId, WorldDefinition};
 
-use crate::window::Gesture;
+use crate::window::{Gesture, POINTER_STEPS_PER_POINT};
 
 pub const RULES: &str = include_str!("../../../../scenarios/rules/first-cities.json");
+const OPENING: &str = include_str!("../../../../scenarios/rival.json");
 const LONGEST_TAB_WALK: usize = 60;
 const USUAL_STEP: f32 = 0.25;
 
@@ -27,7 +30,7 @@ pub enum Hands {
 type Mirror = Box<dyn FnMut(Gesture)>;
 
 pub struct Table {
-    pub harness: Harness<'static, App>,
+    pub harness: Harness<'static, Window>,
     pub desk: Desk,
     pub mirror: Option<Mirror>,
     pub folder: PathBuf,
@@ -46,6 +49,15 @@ pub fn settings_beside(folder: &Path) -> PathBuf {
     folder.with_extension("settings")
 }
 
+pub fn opening(rules: &str) -> Session {
+    #[derive(Deserialize)]
+    struct Scenario {
+        world: WorldDefinition,
+    }
+    let scenario: Scenario = serde_json::from_str(OPENING).unwrap();
+    Session::new(scenario.world, rules).unwrap()
+}
+
 impl Table {
     pub fn open(folder: PathBuf, size: Vec2) -> Self {
         Self::open_at_pace(folder, size, USUAL_STEP)
@@ -60,6 +72,16 @@ impl Table {
     }
 
     fn open_with(rules: &str, folder: PathBuf, size: Vec2, seconds_per_frame: f32) -> Self {
+        let mut table = Self::at_setup(rules, folder, size, seconds_per_frame);
+        table.start(opening(rules));
+        table
+    }
+
+    pub fn setting_up(rules: &str, folder: PathBuf, size: Vec2) -> Self {
+        Self::at_setup(rules, folder, size, USUAL_STEP)
+    }
+
+    fn at_setup(rules: &str, folder: PathBuf, size: Vec2, seconds_per_frame: f32) -> Self {
         let desk = Rc::new(RefCell::new(None));
         let seat = desk.clone();
         let saves = Saves::in_folder(&folder);
@@ -70,9 +92,9 @@ impl Table {
             .with_step_dt(seconds_per_frame)
             .build_eframe(|creation| {
                 let rules = rules.to_owned();
-                let (app, desk) = App::open(&creation.egui_ctx, rules, saves, settings).unwrap();
+                let (window, desk) = Window::open(&creation.egui_ctx, rules, saves, settings);
                 seat.replace(Some(desk));
-                app
+                window
             });
         let desk = desk.take().unwrap();
         let mut table = Self {
@@ -87,8 +109,21 @@ impl Table {
         table
     }
 
+    pub fn start(&mut self, session: Session) {
+        self.desk.start(session);
+        self.settle();
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.harness.state().game().is_some()
+    }
+
     pub fn app(&self) -> &App {
-        self.harness.state()
+        self.harness.state().game().expect("no game is open")
+    }
+
+    pub fn session(&self) -> &Session {
+        self.desk.session().expect("no game is open")
     }
 
     pub fn disabled(&self, name: &str) -> bool {
@@ -122,6 +157,8 @@ impl Table {
         ));
         match gesture {
             Gesture::Point(at) => {
+                let steps = POINTER_STEPS_PER_POINT as f32;
+                let at = (at * steps).floor() / steps;
                 self.pointer = at;
                 self.harness.event(Event::PointerMoved(at));
             }
@@ -305,6 +342,25 @@ impl Table {
             self.key(Key::Tab);
         }
         panic!("Tab never reached {name}");
+    }
+
+    pub fn field(&self, name: &str) -> Rect {
+        self.harness.get_by_label(name).rect()
+    }
+
+    pub fn type_text(&mut self, name: &str, text: &str) {
+        self.harness.get_by_label(name).type_text(text);
+        self.draw();
+    }
+
+    pub fn tab_to_field(&mut self, name: &str) {
+        for _ in 0..LONGEST_TAB_WALK {
+            if self.harness.get_by_label(name).is_focused() {
+                return;
+            }
+            self.key(Key::Tab);
+        }
+        panic!("Tab never reached the field {name}");
     }
 
     pub fn point(&mut self, hands: Hands, hex: Hex) {

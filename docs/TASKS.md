@@ -4,13 +4,13 @@
 
 ## Pickup
 
-- **Next: RP-026.** RP-027, RP-031 and RP-049 are also unblocked. IDs name tasks; the order on this page is the order of work.
-- **Last done: RP-025** on 2026-12-26. Every generated world holds 40 resources, eight of twelve natural wonders, and [ruins](rules/finds.md) that pay the first visitor. The [evidence](evidence/rp-025.md) has the figures. The game still opens on the fixed map until RP-026.
-- **What would invalidate it:** a change to the generator, to what finds yield, or to how rivals value a site. Rerun `generate` and `discovery` after one. Rivals now value a new luxury, so `scenarios/rival.json`, which has deposits, plays differently than before RP-025.
-- **Last measured in RP-025:** the [turn wait and the panning](evidence/rp-025.md#speed), both on AC power, but on a late-game world without finds. RP-026 measures the wait on a real one.
+- **Next: RP-047.** RP-027, RP-031, RP-048 and RP-049 are also unblocked. IDs name tasks; the order on this page is the order of work.
+- **Last done: RP-026** on 2026-12-26. The game opens on [setup](SPEC.md#how-a-campaign-runs) and starts eight empires and 16 city-states on a generated world. The [evidence](evidence/rp-026.md) has the figures.
+- **What would invalidate it:** a change to the generator, to who sits where, or to how rivals plan. Rerun `campaign` after one, and `generate` and `discovery` after a change to the generator or to what finds yield. Rivals now go around units they remember, so all 20 opening fingerprints differ from those before RP-026.
+- **Last measured in RP-026:** the [turn wait at round 100](evidence/rp-026.md#speed) of five generated worlds, p95 261 ms, and the panning, both on AC power. The late-game wait was last measured [in RP-025](evidence/rp-025.md#speed), on a synthetic world.
 - **Owner build 1 is answered.** The [record](evidence/owner-build-1.md) traces every point to a task. Turn rhythm, city management and the map are the owner's high priorities; the atlas stays, but the world in it should come alive. The owner noticed nothing wrong.
 - **Known limit from RP-014:** a wider probe of seeds 200 to 299 passed the same checks except seed 206. There the other seat held 20 cities, and the rival stopped at two: its settler spent rounds 77 to 99 walking to better sites that proved taken, and never tried the one poor hill still open. Judge this with the rival's later strategy work, not by tuning to one seed.
-- **Known limit from RP-041:** a computer rival's scout does not [remember units that blocked it](evidence/rp-041.md#why-a-scout-remembers-rivals), so one unit parked in a pass can keep it walking to and fro. The player's scouts do remember. Give rivals the same memory with their later strategy work.
+- **Known limits from RP-026:** some rivals [stay at one or two cities](evidence/rp-026.md#what-the-campaigns-look-like) because others take each site before their settler arrives. A foreign unit that stands in the only pass closes it for good, for the player too, until there is war. Judge both with the rival's later strategy work, not by tuning to one seed.
 - **Saves are format 12.** Older saves are refused.
 - **Tests use frozen rules.** Tune [the shipped rules](../content/rules.json) freely; [the copy](../scenarios/rules/first-cities.json) keeps M1's examples as they were. A task that adds a rule extends the copy only if its tests need it there.
 - **Retired unstarted:** RP-001 to RP-008 on 2026-12-25, when the owner redirected the game toward Vox Populi. Their route fixture became RP-020. Do not reuse those IDs.
@@ -52,10 +52,6 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
 **A second look at build 1.** The owner played [the opening after RP-046](evidence/rp-046.md#the-opening). Everything seemed to work as intended, but it was too early to judge repeated decisions or how the map felt. No new tasks came out of this playtest. The [original feedback](evidence/owner-build-1.md) also names the work that needs a generated world first.
 
 ### The world
-
-- [ ] **RP-026 — Start a new game.** Depends on RP-025. [Setup](SPEC.md#how-a-campaign-runs), [city-states](SPEC.md#city-states).
-  - Open on a setup screen with an optional seed, in place of the fixed opening. `campaign` in `crates/lab/tests/common/generated.rs` already seats eight empires on a generated world; move that into the session and add the city-states. City-states are seats that hold one city and develop it; they do not deal until M4. Name all eight empires and all 16 city-states, so that no two seats [share a civilization](SPEC.md#round-order).
-  - Check `cargo test -p lab --test campaign`: on five seeds, eight computer empires and 16 city-states play 100 rounds without a refused order, a stall or an empty queue, and a resumed game matches. In the window, start by pointer and by keyboard; a failed setup leaves the current game alone. Record the turn wait at round 100, the first on a real world.
 
 - [ ] **RP-047 — Find your way around a large world.** Depends on RP-026. [Minimap](SPEC.md#interface).
   - Show known land, borders and the part in view, and jump there by pointer or keyboard.
@@ -112,7 +108,7 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
 ### Identity and evidence
 
 - [ ] **RP-035 — Play a civilization.** Depends on RP-033 and RP-034. [Content targets](SPEC.md#content-targets).
-  - Add four civilizations, two of them [Egypt and Phoenicia](research/civilizations.md), each with one ability and three unique units, buildings or improvements. Cite a source for each historical claim and give one example of when the ability is not the best move. Setup shows strengths and limits.
+  - Give four of the eight [named civilizations](research/civilizations.md), two of them Egypt and Phoenicia, one ability and three unique units, buildings or improvements each. Let the player choose one at setup, which the seed does until then. Cite a source for each historical claim and give one example of when the ability is not the best move. Setup shows strengths and limits.
   - The first ability that effects cannot express becomes a [named rule](adr/0002-content-effects.md#decision). Make the lab report their share, which must stay under one in ten.
   - Check `cargo test -p lab --test civilizations`: each unique replaces or adds what it says, and no crate names a civilization outside a named rule. Rivals play all four in `campaign`, and each example runs as a scenario.
 
@@ -125,7 +121,7 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
   - Check `cargo test -p desktop --test sound`: each event asks for its cue once, a busy turn does not pile them up, and a missing sound device leaves the game playable and silent. Whether they sound right is for the owner to judge.
 
 - [ ] **RP-037 — Measure the early empire.** Depends on every other M2 task except RP-038. [Performance](SPEC.md#hardware-and-performance).
-  - Replace the remaining stand-ins in the [scale world](evidence/rp-018.md#turn-wait) with the real systems and time 20 waits again, along with waits from round 100 of generated worlds. Then make fingerprints cost only what changed, and cache city ledgers if the measurement still points there. Compare any cache with the naive evaluator.
+  - Replace the remaining stand-ins in the [scale world](evidence/rp-018.md#turn-wait) with the real systems and time 20 waits again, along with the [waits from round 100](evidence/rp-026.md#speed) of generated worlds, which `campaign` already times. Then make fingerprints cost only what changed, and cache city ledgers if the measurement still points there. Compare any cache with the naive evaluator.
   - Check the timed scale run and `full_size` on the [reference laptop](SPEC.md#hardware-and-performance). A late p95 above 4 s leaves too little for war and trade, so cut it before M3.
   - **Owner build 2.** Question: did you face a real choice about settling, policies and happiness by round 100? Bring the figures for the [questions every build answers](SPEC.md#owner-builds).
 
@@ -138,6 +134,7 @@ Goal: a rival that moves armies competently on one-unit-per-hex terrain. This is
 
 - Combat with the [damage table](SPEC.md#damage), healing, zones of control, experience, promotions, upgrades, supply and war weariness.
 - City strength, bombardment, blockade, capture, annexing, puppets, razing, liberation and capital loss.
+- City-states start with a defender and train more; until then they [have no units](SPEC.md#city-states) at the start.
 - Barbarian camps, raids and captured civilians. Rebels and defecting cities at very low [happiness](SPEC.md#happiness), left over from M2.
 - Foreign units carry their owner's running number, which hints at how many it has trained. Hide that once armies matter.
 - A hostile unit coming into sight stops a civilian's [standing order](SPEC.md#standing-orders).
@@ -154,7 +151,7 @@ Goal: peaceful play is as rich as war. Spec: [foreign affairs](SPEC.md#foreign-a
 
 - Opinions with named reasons, the full deal table, friendships, denunciations, defensive pacts, research agreements, joint wars and peace terms.
 - Passage rights per link as a tradeable item. A rival prices a pass by what closing it would cost the user, and by what its own dependence is worth.
-- City-states: five types, temperaments, influence, 14 request kinds, protection, tribute, alliance and liberation.
+- City-states: a type for each of the [16 named ones](research/civilizations.md#city-states), temperaments, influence, 14 request kinds, protection, tribute, alliance and liberation.
 - Trade routes, internal and foreign, with plunder. An internal route can reconnect an isolated city.
 - Religions from founding to reformation, with pressure, missionaries and inquisitors.
 - Content: renaissance technologies and units; medieval and renaissance buildings; the three middle policy trees; the remaining 36 beliefs; the other four civilizations.

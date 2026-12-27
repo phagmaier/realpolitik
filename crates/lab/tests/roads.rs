@@ -15,7 +15,7 @@ use sim::{
 };
 
 const LAST_ROUND: u32 = 100;
-const ROUNDS_TO_JOIN_A_NEW_CITY: u32 = 20;
+const ROUNDS_TO_JOIN_A_CITY: u32 = 20;
 
 fn hex(column: u16, row: u16) -> Hex {
     Hex { column, row }
@@ -331,7 +331,7 @@ fn unjoined_cities(seed: u64) -> Vec<String> {
     let definition = frontier(seed);
     let mut game = Session::new(definition.clone(), RULES).unwrap();
     let mut memory = Memory::default();
-    let mut founded = BTreeMap::<Hex, u32>::new();
+    let mut cut_off_since = BTreeMap::<Hex, u32>::new();
     let seen = |game: &Session| {
         [0, 1].map(|seat| {
             let mut world = game.world().clone();
@@ -342,7 +342,12 @@ fn unjoined_cities(seed: u64) -> Vec<String> {
     while game.world().round() < LAST_ROUND {
         play_human(&mut game, &mut memory);
         for city in seen(&game).iter().flat_map(|seen| &seen.cities) {
-            founded.entry(city.at).or_insert(game.world().round());
+            if city.connection.is_isolated() {
+                let round = game.world().round();
+                cut_off_since.entry(city.at).or_insert(round);
+            } else {
+                cut_off_since.remove(&city.at);
+            }
         }
     }
     let [human, rival] = seen(&game);
@@ -352,14 +357,14 @@ fn unjoined_cities(seed: u64) -> Vec<String> {
         let foreign: BTreeSet<_> = foreign.copied().collect();
         let capital = own.cities[0].at;
         for city in own.cities.iter().filter(|it| it.connection.is_isolated()) {
-            let since = founded[&city.at];
-            if since + ROUNDS_TO_JOIN_A_NEW_CITY <= LAST_ROUND
+            let since = cut_off_since[&city.at];
+            if since + ROUNDS_TO_JOIN_A_CITY <= LAST_ROUND
                 && land_joins(&definition, &foreign, capital, city.at)
             {
                 let actor = own.map.actor.0;
                 let (name, at) = (&city.name, city.at);
                 cut_off.push(format!(
-                    "seed {seed}: {name} of empire {actor} at {at}, founded in round {since}"
+                    "seed {seed}: {name} of empire {actor} at {at}, cut off since round {since}"
                 ));
             }
         }
@@ -368,9 +373,9 @@ fn unjoined_cities(seed: u64) -> Vec<String> {
 }
 
 #[test]
-fn rivals_connect_every_city_that_land_allows_across_twenty_seeds() {
+fn rivals_connect_every_city_that_land_allows_across_forty_seeds() {
     let cut_off: Vec<_> = std::thread::scope(|scope| {
-        let runs = (0..20).map(|seed| scope.spawn(move || unjoined_cities(seed)));
+        let runs = (0..40).map(|seed| scope.spawn(move || unjoined_cities(seed)));
         let runs: Vec<_> = runs.collect();
         runs.into_iter()
             .flat_map(|run| run.join().unwrap())

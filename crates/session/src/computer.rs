@@ -1,6 +1,6 @@
 use rivals::{Decision, Turn};
 use serde::Serialize;
-use sim::{ActorId, Event, Observation, Order, Rulebook, Unresolved, WorldDefinition, fingerprint};
+use sim::{ActorId, Event, Observation, Order, Rulebook, Unresolved, fingerprint};
 
 use crate::{Session, Travel};
 
@@ -14,17 +14,6 @@ pub struct RivalTurn {
     pub decisions: Vec<Decision>,
     pub cut_short: Option<String>,
     pub unresolved: Vec<Unresolved>,
-}
-
-pub(crate) fn seats(initial: &WorldDefinition) -> impl Iterator<Item = ActorId> {
-    let mut seats: Vec<_> = initial
-        .rivals
-        .iter()
-        .filter(|rival| rival.computer)
-        .map(|rival| rival.actor)
-        .collect();
-    seats.sort();
-    seats.into_iter()
 }
 
 impl Session {

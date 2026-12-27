@@ -236,9 +236,9 @@ fn consequences(view: &View, city: &CityView, change: &Change) -> Vec<String> {
     } else {
         ("Takes the citizen from", moves.from)
     };
-    let mut lines = vec![format!("{verb} {other}."), yields];
+    let mut effects = vec![yields];
     let mut compare = |name: &str, before: String, after: String| {
-        lines.push(if before == after {
+        effects.push(if before == after {
             format!("{name}: still {after}.")
         } else {
             format!("{name}: {after}, was {before}.")
@@ -254,7 +254,7 @@ fn consequences(view: &View, city: &CityView, change: &Change) -> Vec<String> {
         let [now, then] = [city, after].map(|city| work_time(view, city, id, ""));
         compare(&wording::title(id), now, then);
     }
-    lines
+    vec![format!("{verb} {other}."), effects.join(" ")]
 }
 
 fn yield_changes(before: &CityView, after: &CityView) -> String {

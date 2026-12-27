@@ -231,7 +231,7 @@ impl Turn<'_> {
         let jobs = outlook.jobs(outlook.effects());
         let roads = outlook.road_plans(outlook.effects());
         for unit in workers {
-            let journeys = outlook.observation.map.journeys(unit);
+            let journeys = self.memory.journeys(&outlook.observation.map, unit);
             let mut taken =
                 self.memory
                     .errands(outlook.observation, UnitKind::Worker, Some(unit.id));

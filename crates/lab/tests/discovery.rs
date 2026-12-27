@@ -5,9 +5,9 @@ use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 
-use common::generated::{SHIPPED, campaign};
+use common::SHIPPED;
 use rivals::{Memory, Turn, best_known_site};
-use session::Session;
+use session::{Session, campaign};
 use sim::{ActorId, Content, Hex, Observation, Order, Terrain, Yields};
 use worldgen::{Plan, generate};
 
@@ -55,7 +55,11 @@ fn without(seen: &Observation, hidden: &BTreeSet<Hex>) -> Observation {
 fn play(seed: u64, content: &Content) -> Tally {
     let world = generate(Plan::STANDARD, content, seed).unwrap();
     let ruins = world.map.tiles.iter().filter(|tile| tile.ruins).count();
-    let mut game = Session::new(campaign(&world, false), SHIPPED).unwrap();
+    let mut definition = campaign(&world, content).unwrap();
+    for rival in &mut definition.rivals {
+        rival.computer = false;
+    }
+    let mut game = Session::new(definition, SHIPPED).unwrap();
     let empires = world.empires.len();
     let mut memories = vec![Memory::default(); empires];
     let mut known = vec![BTreeSet::new(); empires];

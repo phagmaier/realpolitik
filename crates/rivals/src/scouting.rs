@@ -58,7 +58,7 @@ fn places_to_look(seen: &Observation, unit: Unit, journeys: &Journeys) -> Vec<Ca
 impl Turn<'_> {
     pub(crate) fn scout(&mut self, outlook: &Outlook) -> Option<Decision> {
         for unit in self.waiting(outlook.observation, &UnitKind::EXPLORERS) {
-            let journeys = outlook.observation.map.journeys(unit);
+            let journeys = self.memory.journeys(&outlook.observation.map, unit);
             let decision = self.explore(outlook, unit, &journeys);
             if decision.is_some() {
                 return decision;

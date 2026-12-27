@@ -78,6 +78,13 @@ struct Permit {
 #[serde(try_from = "Vec<Permit>", into = "Vec<Permit>")]
 pub(crate) struct Rights(BTreeMap<(Hex, Hex, ActorId), Option<u32>>);
 
+pub(crate) struct Access<'a> {
+    pub(crate) rights: &'a Rights,
+    pub(crate) actor: ActorId,
+    pub(crate) round: u32,
+    pub(crate) city_states: &'a BTreeSet<ActorId>,
+}
+
 #[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
 struct Path {
     unusable: usize,
@@ -171,11 +178,6 @@ impl Rights {
         })
     }
 
-    pub(crate) fn permits(&self, link: &Link, actor: ActorId, round: u32) -> bool {
-        link.controller.is_none_or(|owner| owner == actor)
-            || (self.over(link, actor, round)).is_some_and(|cover| !cover.partly)
-    }
-
     pub(crate) fn hexes_open_to(&self, empire: ActorId, round: u32) -> BTreeSet<Hex> {
         let own = self.of(empire).0.into_iter();
         own.filter(|(_, until)| until.is_none_or(|end| round < end))
@@ -235,17 +237,37 @@ impl Rights {
     }
 }
 
+impl Access<'_> {
+    pub(crate) fn permits(&self, link: &Link) -> bool {
+        let is_open = |owner| owner == self.actor || self.city_states.contains(&owner);
+        link.controller.is_none_or(is_open)
+            || (self.rights.over(link, self.actor, self.round)).is_some_and(|cover| !cover.partly)
+    }
+
+    pub(crate) fn known_links(
+        &self,
+        network: &Network,
+        informed: &BTreeSet<Hex>,
+    ) -> Vec<KnownLink> {
+        let links = network.links().map(|link| KnownLink {
+            permitted: self.permits(link),
+            informed: !informed.is_empty() && link.hexes.iter().all(|at| informed.contains(at)),
+            link: link.clone(),
+        });
+        links.collect()
+    }
+}
+
 impl KnownLink {
     fn is_usable(&self) -> bool {
         self.permitted && self.link.condition == RoadCondition::Complete
     }
 
-    fn after(&self, change: LinkChange, actor: ActorId) -> Self {
+    fn after(&self, change: LinkChange, may_close: impl Fn(ActorId) -> bool) -> Self {
         let mut known = self.clone();
         match change {
             LinkChange::Passage(open) => {
-                let is_foreign = known.link.controller.is_some_and(|owner| owner != actor);
-                known.permitted = open || !is_foreign;
+                known.permitted = open || !known.link.controller.is_some_and(may_close);
             }
             LinkChange::Condition(condition) => {
                 known.link.condition = condition;
@@ -293,21 +315,6 @@ impl Connection {
             Self::Isolated { .. } => &[],
         }
     }
-}
-
-pub(crate) fn known_links(
-    network: &Network,
-    rights: &Rights,
-    actor: ActorId,
-    round: u32,
-    informed: &BTreeSet<Hex>,
-) -> Vec<KnownLink> {
-    let links = network.links().map(|link| KnownLink {
-        permitted: rights.permits(link, actor, round),
-        informed: !informed.is_empty() && link.hexes.iter().all(|at| informed.contains(at)),
-        link: link.clone(),
-    });
-    links.collect()
 }
 
 pub(crate) fn connections(
@@ -403,6 +410,10 @@ impl MapView {
 }
 
 impl Observation {
+    pub fn may_close(&self, owner: ActorId) -> bool {
+        owner != self.map.actor && !self.city_states.contains_key(&owner)
+    }
+
     pub fn preview_link(
         &self,
         book: &Rulebook,
@@ -414,13 +425,14 @@ impl Observation {
             .iter_mut()
             .find(|known| known.link.id == id)
             .ok_or(Refusal::NoSuchLink(id))?;
-        *known = known.after(change, self.map.actor);
+        *known = known.after(change, |owner| self.may_close(owner));
         Ok(self.with_links(book, &links))
     }
 
     pub fn may_change_a_route(&self, known: &KnownLink, change: LinkChange) -> bool {
         let cities = self.cities.iter().map(|city| (city.at, &city.connection));
-        may_change_a_route(&self.links, cities, &known.after(change, self.map.actor))
+        let after = known.after(change, |owner| self.may_close(owner));
+        may_change_a_route(&self.links, cities, &after)
     }
 
     pub fn preview_roads(&self, book: &Rulebook, hexes: &[Hex]) -> Vec<CityView> {
@@ -444,14 +456,13 @@ impl Observation {
             network.set(at, Some(road));
         }
         informed.extend(self.rights.hexes_open_to(self.map.actor, self.round));
-        let links = known_links(
-            &network,
-            &self.rights,
-            self.map.actor,
-            self.round,
-            &informed,
-        );
-        self.with_links(book, &links)
+        let access = Access {
+            rights: &self.rights,
+            actor: self.map.actor,
+            round: self.round,
+            city_states: &self.city_states.keys().copied().collect(),
+        };
+        self.with_links(book, &access.known_links(&network, &informed))
     }
 
     fn with_links(&self, book: &Rulebook, links: &[KnownLink]) -> Vec<CityView> {
@@ -581,7 +592,7 @@ mod tests {
                     LinkChange::Condition(RoadCondition::Damaged),
                 ] {
                     let mut after = links.clone();
-                    after[index] = links[index].after(change, ActorId(1));
+                    after[index] = links[index].after(change, |owner| owner != ActorId(1));
                     let differs = routes(&after) != before;
                     if may_change_a_route(&links, places.clone(), &after[index]) {
                         changed += usize::from(differs);

@@ -43,7 +43,13 @@ pub(crate) fn all(view: &View, show_connections: bool) -> impl Iterator<Item = B
     });
     let seen = view.observation.map.tiles.iter();
     let foreign = seen.filter_map(|(&at, seen)| {
-        let owner = view.empire(seen.foreign_owner?).to_owned();
+        let owner = seen.foreign_owner?;
+        let owner = if view.is_city_state(owner) {
+            "City-state"
+        } else {
+            view.name_of(owner)
+        };
+        let owner = owner.to_owned();
         Some(Banner {
             at,
             name: seen.foreign_city.clone()?,

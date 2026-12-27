@@ -211,8 +211,7 @@ fn real_window_shows_deposits_apart_in_gray() {
         mut stage,
         mut table,
         ..
-    } = open_both_under(RULES, "window-resources", Some(&game), LAPTOP_SCREEN);
-    table.key(Key::F9);
+    } = open_both_under(RULES, "window-resources", &game, LAPTOP_SCREEN);
     table.select(Hands::Keyboard, HOME, Selection::City(CAPITAL));
     table.key(Key::Escape);
     measure(&stage, &mut table, "resources-map");

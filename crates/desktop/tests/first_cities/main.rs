@@ -13,16 +13,14 @@ use desktop::{Command, Selection};
 use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use rivals::{Memory, Turn};
-use serde::Deserialize;
 use session::{Instruction, Session, Standing};
 use sim::{
     ActorId, CityId, Event as Outcome, Hex, Moves, Observation, Order, Unit, UnitDefinition,
     UnitId, UnitKind, WorldDefinition,
 };
-use table::{Hands, RULES, Table, fresh_folder, plan_turn, title};
+use table::{Hands, RULES, Table, fresh_folder, opening, plan_turn, title};
 use window::Gesture;
 
-const OPENING: &str = include_str!("../../../../scenarios/rival.json");
 const HUMAN: ActorId = ActorId(1);
 const SETTLER: Selection = Selection::Unit(UnitId(1));
 const WARRIOR: Selection = Selection::Unit(UnitId(2));
@@ -35,12 +33,7 @@ const LAST_ROUND: u32 = 60;
 const PANEL_MARGIN: f32 = 12.0;
 
 fn headless() -> Session {
-    #[derive(Deserialize)]
-    struct Scenario {
-        world: WorldDefinition,
-    }
-    let scenario: Scenario = serde_json::from_str(OPENING).unwrap();
-    Session::new(scenario.world, RULES).unwrap()
+    opening(RULES)
 }
 
 fn played_to(round: u32) -> Session {
@@ -111,7 +104,7 @@ fn previews_match_outcomes(table: &Table) {
     let view = table.app().view();
     let seen = &view.observation;
     let play = |order: Order| {
-        let mut world = table.desk.session().world().clone();
+        let mut world = table.session().world().clone();
         world.apply(&order).map(|_| world.observe())
     };
     let everywhere: Vec<_> = seen.map.size.hexes_within(START, u16::MAX).collect();
@@ -759,7 +752,7 @@ fn a_stopped_session_says_so_and_takes_no_more_orders() {
     } = with_capital("stopped");
     drop(desk);
     harness.run_steps(2);
-    let notice = harness.state().notice().unwrap();
+    let notice = harness.state().game().unwrap().notice().unwrap();
     assert!(notice.starts_with("The game stopped"), "{notice}");
     assert!(
         harness
@@ -1343,8 +1336,9 @@ fn a_route_out_of_sight_says_it_may_change() {
 fn a_new_game_keeps_the_last_autosave() {
     let folder = fresh_folder("restart");
     for game in 1..=2 {
-        let mut table = Table::open(folder.clone(), LAPTOP);
-        assert_eq!(table.has_button("Continue an earlier game"), game == 2);
+        let mut table = Table::setting_up(RULES, folder.clone(), LAPTOP);
+        assert_eq!(table.has_button("Load Autosave 1"), game == 2);
+        table.start(headless());
         assert!(!folder.join(format!("autosave {game}.json")).exists());
         table.key_with(Modifiers::SHIFT, Key::Enter);
         assert!(folder.join(format!("autosave {game}.json")).exists());

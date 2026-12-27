@@ -137,6 +137,7 @@ pub fn world(tiles: BTreeMap<Hex, TileDefinition>, rivers: Vec<[Hex; 2]>) -> Wor
             computer: true,
             sources: Vec::new(),
         }],
+        city_states: Vec::new(),
         settler: Settler {
             id: settler.id,
             at: settler.at,

@@ -1,19 +1,18 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 
-use serde::Deserialize;
 use session::{Committed, Instruction, Notice, Session, Standing};
 use sim::{
-    ActorId, CityId, CityView, Hex, Observation, Order, Refusal, Rulebook, Unit, UnitId,
-    Unresolved, WorldDefinition,
+    ActorId, CityId, CityView, Hex, Observation, Order, Refusal, Rulebook, Unit, UnitId, Unresolved,
 };
 
 use crate::saves::{self, AutosaveSlot};
+use crate::wording;
 
 pub const SHIPPED_RULES: &str = include_str!("../../../content/rules.json");
-const OPENING: &str = include_str!("../../../scenarios/rival.json");
+const NO_GAME: &str = "No game is open.";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
@@ -21,6 +20,7 @@ pub enum Command {
     Instruct(Instruction),
     Save(PathBuf),
     Load(PathBuf),
+    Start { seed: u64 },
 }
 
 pub(crate) enum Outcome {
@@ -28,11 +28,12 @@ pub(crate) enum Outcome {
     Refused(Refusal),
     Saved(PathBuf),
     Loaded(PathBuf),
+    Started,
     Failed(String),
 }
 
 pub(crate) struct Reply {
-    pub(crate) view: Arc<View>,
+    pub(crate) view: Option<Arc<View>>,
     pub(crate) outcome: Outcome,
     pub(crate) notices: Vec<Notice>,
 }
@@ -43,16 +44,18 @@ pub struct View {
     pub standing: BTreeMap<UnitId, Standing>,
     pub detours: BTreeMap<UnitId, BTreeSet<Hex>>,
     pub book: Arc<Rulebook>,
+    pub seed: u64,
 }
 
 impl View {
-    fn of(session: &Session, book: Arc<Rulebook>) -> Arc<Self> {
+    fn of(Game { session, book }: &Game) -> Arc<Self> {
         Arc::new(Self {
             observation: session.world().observe(),
             unresolved: session.unresolved_decisions(),
             standing: session.standing().clone(),
             detours: session.detours().clone(),
-            book,
+            book: book.clone(),
+            seed: session.seed(),
         })
     }
 
@@ -60,11 +63,19 @@ impl View {
         self.observation.cities.iter().find(|city| city.city == id)
     }
 
-    pub fn empire(&self, id: ActorId) -> &str {
-        let civilization = self.observation.civilizations.get(&id);
-        civilization
-            .and_then(|id| self.book.civilization_name(id))
-            .unwrap_or("Unknown empire")
+    pub fn is_city_state(&self, id: ActorId) -> bool {
+        self.observation.city_states.contains_key(&id)
+    }
+
+    pub fn name_of(&self, id: ActorId) -> &str {
+        let seen = &self.observation;
+        let empire = seen.civilizations.get(&id);
+        let empire = empire.and_then(|id| self.book.civilization_name(id));
+        let city_state = || {
+            let identity = seen.city_states.get(&id)?;
+            self.book.city_state_name(identity)
+        };
+        empire.or_else(city_state).unwrap_or("Unknown empire")
     }
 
     pub fn unit(&self, id: UnitId) -> Option<&Unit> {
@@ -93,10 +104,21 @@ impl Link {
     }
 }
 
-pub struct Desk {
+struct Game {
     session: Session,
-    rules: String,
     book: Arc<Rulebook>,
+}
+
+impl Game {
+    fn of(session: Session) -> Self {
+        let book = Arc::new(session.world().rulebook().clone());
+        Self { session, book }
+    }
+}
+
+pub struct Desk {
+    game: Option<Game>,
+    rules: String,
     folder: Option<PathBuf>,
     loaded: Option<PathBuf>,
     slot: Option<AutosaveSlot>,
@@ -111,23 +133,12 @@ impl Desk {
         rules: String,
         folder: Option<PathBuf>,
         wake: Box<dyn Fn() + Send>,
-    ) -> Result<(Self, Link, Arc<View>), String> {
-        #[derive(Deserialize)]
-        struct Scenario {
-            world: WorldDefinition,
-        }
-
-        let scenario: Scenario =
-            serde_json::from_str(OPENING).map_err(|e| format!("opening scenario: {e}"))?;
-        let session = Session::new(scenario.world, &rules)?;
-        let book = Arc::new(session.world().rulebook().clone());
-        let view = View::of(&session, book.clone());
+    ) -> (Self, Link) {
         let (command_sender, commands) = mpsc::channel();
         let (replies, reply_receiver) = mpsc::channel();
         let desk = Self {
-            session,
+            game: None,
             rules,
-            book,
             folder,
             loaded: None,
             slot: None,
@@ -140,11 +151,11 @@ impl Desk {
             commands: command_sender,
             replies: reply_receiver,
         };
-        Ok((desk, link, view))
+        (desk, link)
     }
 
-    pub fn session(&self) -> &Session {
-        &self.session
+    pub fn session(&self) -> Option<&Session> {
+        self.game.as_ref().map(|game| &game.session)
     }
 
     pub fn serve(mut self) {
@@ -161,61 +172,109 @@ impl Desk {
         waiting
     }
 
+    pub fn start(&mut self, session: Session) {
+        self.game = Some(Game::of(session));
+        self.autosaving = false;
+        self.reply(Outcome::Started, 0);
+    }
+
+    fn load(&mut self, path: &Path) -> Result<(), String> {
+        match &mut self.game {
+            Some(game) => {
+                game.session.restore(path, &self.rules)?;
+                game.book = Arc::new(game.session.world().rulebook().clone());
+            }
+            None => self.game = Some(Game::of(Session::load(path, &self.rules)?)),
+        }
+        self.loaded = Some(path.to_owned());
+        self.autosaving = false;
+        Ok(())
+    }
+
     fn answer(&mut self, command: Command) {
-        let mut first = self.session.notices().len();
-        let outcome = match command {
-            Command::Play(order) => self.play(&order),
-            Command::Instruct(instruction) => outcome_of(self.session.instruct(instruction)),
-            Command::Save(path) => match self.session.save(&path) {
-                Ok(()) => Outcome::Saved(path),
-                Err(problem) => Outcome::Failed(format!("Not saved. {problem}")),
-            },
-            Command::Load(path) => match self.session.restore(&path, &self.rules) {
-                Ok(()) => {
-                    self.book = Arc::new(self.session.world().rulebook().clone());
-                    self.loaded = Some(path.clone());
-                    first = 0;
-                    self.autosaving = false;
-                    Outcome::Loaded(path)
+        match command {
+            Command::Start { seed } => match Session::campaign(&self.rules, seed) {
+                Ok(session) => self.start(session),
+                Err(problem) => {
+                    let (lead, problem) = (self.not("started"), wording::capitalized(&problem));
+                    self.fail(format!("{lead} {problem}"));
                 }
-                Err(problem) => Outcome::Failed(format!(
-                    "Not loaded, so your game is unchanged. {}: {problem}",
-                    path.display()
-                )),
             },
-        };
-        let view = View::of(&self.session, self.book.clone());
-        let notices = self.session.notices()[first..].to_vec();
+            Command::Load(path) => match self.load(&path) {
+                Ok(()) => self.reply(Outcome::Loaded(path), 0),
+                Err(problem) => {
+                    let lead = self.not("loaded");
+                    self.fail(format!("{lead} {}: {problem}", path.display()));
+                }
+            },
+            Command::Save(path) => {
+                let saved = self.game.as_ref().map(|game| game.session.save(&path));
+                match saved {
+                    Some(Ok(())) => self.reply(Outcome::Saved(path), usize::MAX),
+                    Some(Err(problem)) => self.fail(format!("Not saved. {problem}")),
+                    None => self.fail(NO_GAME.into()),
+                }
+            }
+            Command::Play(order) => self.change(|desk| desk.play(&order)),
+            Command::Instruct(instruction) => self.change(|desk| {
+                let game = desk.game.as_mut()?;
+                Some(outcome_of(game.session.instruct(instruction)))
+            }),
+        }
+    }
+
+    fn not(&self, done: &str) -> String {
+        match self.game {
+            Some(_) => format!("Not {done}, so your game is unchanged."),
+            None => format!("Not {done}."),
+        }
+    }
+
+    fn fail(&mut self, problem: String) {
+        self.reply(Outcome::Failed(problem), usize::MAX);
+    }
+
+    fn change(&mut self, change: impl FnOnce(&mut Self) -> Option<Outcome>) {
+        let already_told = self.session().map_or(0, |it| it.notices().len());
+        match change(self) {
+            Some(outcome) => self.reply(outcome, already_told),
+            None => self.fail(NO_GAME.into()),
+        }
+    }
+
+    fn reply(&mut self, outcome: Outcome, already_told: usize) {
+        let notices = self.session().map_or(&[][..], Session::notices);
         let _ = self.replies.send(Reply {
-            view,
+            view: self.game.as_ref().map(View::of),
             outcome,
-            notices,
+            notices: notices.iter().skip(already_told).cloned().collect(),
         });
         (self.wake)();
     }
 
     fn start_autosaving(&mut self) -> Result<(), String> {
-        let Some(folder) = &self.folder else {
+        let (Some(folder), Some(game)) = (&self.folder, &mut self.game) else {
             return Ok(());
         };
         let slot = saves::claim_autosave(folder, self.loaded.as_deref())?;
-        self.session.enable_autosave(&slot.path)?;
+        game.session.enable_autosave(&slot.path)?;
         self.slot = Some(slot);
         self.autosaving = true;
         Ok(())
     }
 
-    fn play(&mut self, order: &Order) -> Outcome {
+    fn play(&mut self, order: &Order) -> Option<Outcome> {
         let autosave_problem = match order {
             Order::EndTurn if !self.autosaving => self.start_autosaving().err(),
             _ => None,
         };
-        let actor = self.session.world().map().actor;
-        let result = self.session.play(actor, order);
-        outcome_of(result.map(|committed| Committed {
+        let session = &mut self.game.as_mut()?.session;
+        let actor = session.world().map().actor;
+        let result = session.play(actor, order);
+        Some(outcome_of(result.map(|committed| Committed {
             autosave_error: committed.autosave_error.or(autosave_problem),
             ..committed
-        }))
+        })))
     }
 }
 

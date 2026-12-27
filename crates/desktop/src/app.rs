@@ -7,10 +7,10 @@ use eframe::egui::{
     self, CentralPanel, Context, Event as Input, Key, Modifiers, MouseWheelUnit, PointerButton,
     Pos2, Rect, Response, Sense, Ui, Vec2, ViewportCommand, WidgetInfo, accesskit::Role, vec2,
 };
-use session::{Committed, Instruction, Standing};
+use session::{Committed, Instruction, Notice, Standing};
 use sim::{
-    CityId, CityView, Event, Hex, Improvement, Journeys, Moves, Order, Refusal, TileDefinition,
-    Unit, UnitId, Yield,
+    CityId, CityView, Event, Hex, Improvement, Journeys, MapSize, Moves, Order, Refusal,
+    TileDefinition, Unit, UnitId, Yield,
 };
 
 use crate::alerts::{Alert, Log};
@@ -18,12 +18,11 @@ use crate::atlas::{self, Motion, Scene};
 use crate::camera::{Camera, Projection, Sheet};
 use crate::citizens::Change;
 use crate::decisions::{self, Place};
-use crate::desk::{Command, Desk, Link, Outcome, Reply, View};
+use crate::desk::{Command, Link, Outcome, Reply, View};
 use crate::network::{self, Stretch, WayToJoin};
-use crate::pacing::OnePressPerFrame;
 use crate::saves::{self, Saves};
 use crate::settings::{Choices, Settings};
-use crate::{screens, theme, wording};
+use crate::{screens, wording};
 
 const PAN_STEP: f32 = 60.0;
 const ZOOM_STEP: f32 = 1.2;
@@ -53,6 +52,7 @@ enum Pending {
     Turn,
     Save,
     Load,
+    Start,
 }
 
 #[derive(Clone, Debug)]
@@ -81,6 +81,7 @@ pub(crate) enum Action {
     Close,
     Save(PathBuf),
     Load(PathBuf),
+    Start(Option<u64>),
     QuickSave,
     QuickLoad,
     Explain(Yield),
@@ -139,6 +140,7 @@ pub struct App {
     pub(crate) saves: Saves,
     pub(crate) settings: Settings,
     pub(crate) save_name: String,
+    pub(crate) seed: String,
     pub(crate) explained: Option<Yield>,
     pub(crate) show_yields: bool,
     pub(crate) show_connections: bool,
@@ -170,17 +172,14 @@ fn home(view: &View) -> Hex {
 }
 
 impl App {
-    pub fn open(
+    pub(crate) fn begin(
         ctx: &Context,
-        rules: String,
+        link: Link,
         saves: Saves,
         settings: Settings,
-    ) -> Result<(Self, Desk), String> {
-        theme::install(ctx);
-        ctx.add_plugin(OnePressPerFrame::default());
-        let waker = ctx.clone();
-        let wake = Box::new(move || waker.request_repaint());
-        let (desk, link, view) = Desk::open(rules, saves.folder(), wake)?;
+        view: Arc<View>,
+        reply: Reply,
+    ) -> Self {
         let start = home(&view);
         let mut app = Self {
             view,
@@ -197,6 +196,7 @@ impl App {
             saves,
             settings,
             save_name: String::new(),
+            seed: String::new(),
             explained: None,
             show_yields: false,
             show_connections: false,
@@ -212,31 +212,38 @@ impl App {
             pending: None,
             deferred: VecDeque::new(),
             handled: None,
-            now: 0.0,
+            now: ctx.time(),
             stopped: false,
             link,
             had_focus: false,
             ordered_at: start,
             dragged_from: None,
         };
-        let opening = desk.session().notices();
-        app.log.add(&app.view, opening);
-        app.motion.start(
-            ctx.time(),
-            app.settings.choices().motion,
-            Vec::new(),
-            opening,
-        );
-        app.warn_if_saving_is_off();
-        if let Some(problem) = app.settings.problem() {
+        app.accept(reply);
+        app
+    }
+
+    fn sit_down(&mut self, last_map: MapSize, notices: &[Notice]) {
+        self.saves.refresh();
+        self.save_name.clear();
+        self.skipped.clear();
+        self.alerts.clear();
+        self.warn_if_saving_is_off();
+        if let Some(problem) = self.settings.problem() {
             let alert = Alert::urgent(problem.to_owned(), Place::Settings);
-            app.alerts.push(alert);
+            self.alerts.push(alert);
         }
-        if !app.saves.games().is_empty() {
-            app.alerts
-                .push(Alert::note("Continue an earlier game".into(), Place::Saves));
+        self.motion = Motion::default();
+        self.log = Log::default();
+        self.log.add(&self.view, notices);
+        self.screen = Screen::Map;
+        self.selection = Selection::Nothing;
+        self.cursor = home(&self.view);
+        if last_map == self.view.observation.map.size && self.map_area.is_positive() {
+            self.camera.look_at(self.cursor, &self.sheet());
+        } else {
+            self.camera = Camera::at(self.cursor);
         }
-        Ok((app, desk))
     }
 
     fn warn_if_saving_is_off(&mut self) {
@@ -287,6 +294,7 @@ impl App {
             Pending::Turn => Some("Rivals are moving. Try again on your turn."),
             Pending::Save => Some("The game is being saved. Try again in a moment."),
             Pending::Load => Some("A game is being loaded. Try again in a moment."),
+            Pending::Start => Some("A new world is being made. Try again in a moment."),
         }
     }
 
@@ -344,6 +352,7 @@ impl App {
             Command::Play(_) | Command::Instruct(_) => Pending::Order,
             Command::Save(_) => Pending::Save,
             Command::Load(_) => Pending::Load,
+            Command::Start { .. } => Pending::Start,
         };
         if self.notice_drawn {
             self.notice = None;
@@ -372,7 +381,10 @@ impl App {
 
     fn accept(&mut self, reply: Reply) {
         let ended_turn = self.pending.take() == Some(Pending::Turn);
-        let before = std::mem::replace(&mut self.view, reply.view);
+        let last_map = self.view.observation.map.size;
+        if let Some(view) = reply.view {
+            self.view = view;
+        }
         let went_wrong = match &reply.outcome {
             Outcome::Refused(_) | Outcome::Failed(_) => true,
             Outcome::Played(Committed { events, halted, .. }) => {
@@ -418,22 +430,20 @@ impl App {
                 self.say(format!("Saved as {}.", saves::label(&path)));
             }
             Outcome::Loaded(path) => {
-                self.saves.refresh();
-                self.skipped.clear();
-                self.alerts.clear();
-                self.motion = Motion::default();
-                self.log = Log::default();
-                self.log.add(&self.view, &reply.notices);
+                self.sit_down(last_map, &reply.notices);
                 self.log.quiet();
-                self.screen = Screen::Map;
-                self.selection = Selection::Nothing;
-                self.cursor = home(&self.view);
-                if before.observation.map.size == self.view.observation.map.size {
-                    self.camera.look_at(self.cursor, &self.sheet());
-                } else {
-                    self.camera = Camera::at(self.cursor);
-                }
                 self.say(format!("Loaded {}.", saves::label(&path)));
+            }
+            Outcome::Started => {
+                self.sit_down(last_map, &reply.notices);
+                self.seed.clear();
+                self.notice = None;
+                self.motion.start(
+                    self.now,
+                    self.settings.choices().motion,
+                    Vec::new(),
+                    &reply.notices,
+                );
             }
             Outcome::Failed(problem) => self.say(problem),
         }
@@ -806,7 +816,10 @@ impl App {
             && let Some(action) = self.deferred.pop_front()
         {
             self.carry_out(action, ctx);
-            let hands_over = matches!(self.pending, Some(Pending::Turn | Pending::Load));
+            let hands_over = matches!(
+                self.pending,
+                Some(Pending::Turn | Pending::Load | Pending::Start)
+            );
             if hands_over && !self.deferred.is_empty() {
                 self.deferred.clear();
                 if let Some(busy) = self.busy_with() {
@@ -925,6 +938,10 @@ impl App {
             }
             Action::Save(path) => self.file(Some(path), Command::Save),
             Action::Load(path) => self.file(Some(path), Command::Load),
+            Action::Start(seed) => {
+                let seed = seed.unwrap_or_else(screens::setup::any_seed);
+                self.send(Command::Start { seed });
+            }
             Action::QuickSave => self.file(self.saves.quick(), Command::Save),
             Action::QuickLoad => self.file(self.saves.quick(), Command::Load),
             Action::Explain(kind) => {
@@ -1153,8 +1170,8 @@ impl App {
     }
 }
 
-impl eframe::App for App {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+impl App {
+    pub(crate) fn show(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         self.now = ctx.time();
         self.receive();

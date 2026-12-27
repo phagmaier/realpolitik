@@ -54,6 +54,22 @@ pub struct LedgerLine {
 }
 
 impl Effects {
+    pub(crate) fn of_city_state(id: &str) -> Self {
+        let acquired = [(id.to_owned(), 1)].into();
+        Self {
+            state: State {
+                acquired,
+                ..State::default()
+            },
+        }
+    }
+
+    pub(crate) fn city_state<'a>(&'a self, content: &Content) -> Option<&'a str> {
+        let mut held = self.state.acquired.keys();
+        held.find(|id| content.city_state(id).is_some())
+            .map(String::as_str)
+    }
+
     pub fn load(content: &Content, text: &str) -> Result<Self, String> {
         let effects: Self = serde_json::from_str(text).map_err(|e| e.to_string())?;
         effects.validate(content)?;
@@ -142,7 +158,8 @@ impl Effects {
                 | Source::Ruins
                 | Source::Process
                 | Source::Connection
-                | Source::Civilization(_),
+                | Source::Civilization(_)
+                | Source::CityState(_),
                 _,
             ) => {
                 return Err(format!("{id:?} cannot be acquired"));
@@ -216,7 +233,8 @@ impl Effects {
             | Source::NaturalWonder { .. }
             | Source::Ruins
             | Source::Process
-            | Source::Civilization(_) => false,
+            | Source::Civilization(_)
+            | Source::CityState(_) => false,
             Source::Building { .. } => self.buildings(city).contains(id),
             Source::Technology(_) | Source::Policy => self
                 .state

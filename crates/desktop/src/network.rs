@@ -100,12 +100,12 @@ pub(crate) fn stretches(view: &View, at: Hex, mut nearby: Vec<Stretch>) -> Vec<S
     here.into_iter()
         .map(|known| {
             let id = known.link.id;
-            let is_foreign = known.link.controller.is_some_and(|it| it != seen.map.actor);
+            let may_be_closed = known.link.controller.is_some_and(|it| seen.may_close(it));
             let change = if !known.permitted {
                 LinkChange::Passage(true)
             } else if known.link.condition == RoadCondition::Damaged {
                 LinkChange::Condition(RoadCondition::Complete)
-            } else if is_foreign {
+            } else if may_be_closed {
                 LinkChange::Passage(false)
             } else {
                 LinkChange::Condition(RoadCondition::Damaged)

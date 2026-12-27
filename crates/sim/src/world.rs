@@ -17,7 +17,7 @@ use crate::exploration::{Exploration, MapView, Observation, UnitKind};
 use crate::hex::Hex;
 use crate::naming::Naming;
 use crate::network::{Network, Paved};
-use crate::passage::{Rights, connections, known_links};
+use crate::passage::{Access, Rights, connections};
 use crate::research::{Discoveries, Research};
 use crate::resource::Holder;
 use crate::{
@@ -169,6 +169,7 @@ pub enum Refusal {
     NotLocked(Hex),
     TooClose,
     TooSmall,
+    OneCity,
     NoResource(Resource),
     NotWorkable(Hex),
     NotOnBorder(Hex),
@@ -183,6 +184,7 @@ pub enum Refusal {
     YieldLimit(Hex),
     NoSuchLink(LinkId),
     NotController(LinkId),
+    AlwaysOpen(LinkId),
     NotMet(ActorId),
     NoPassage { link: LinkId, empire: ActorId },
     RoundBegan(u32),
@@ -228,6 +230,7 @@ impl fmt::Display for Refusal {
             Refusal::NotLocked(tile) => write!(formatter, "{tile} is not locked"),
             Refusal::TooClose => write!(formatter, "cities must be at least four hexes apart"),
             Refusal::TooSmall => write!(formatter, "training a settler requires four citizens"),
+            Refusal::OneCity => write!(formatter, "a city-state keeps to one city"),
             Refusal::NoResource(resource) => {
                 write!(formatter, "this city has no {:?} to spare", resource.id())
             }
@@ -254,6 +257,10 @@ impl fmt::Display for Refusal {
             Refusal::YieldLimit(at) => write!(formatter, "improvement exceeds yield limit at {at}"),
             Refusal::NoSuchLink(link) => write!(formatter, "you know of no link {link}"),
             Refusal::NotController(link) => write!(formatter, "you do not control link {link}"),
+            Refusal::AlwaysOpen(link) => write!(
+                formatter,
+                "link {link} belongs to a city-state, so it is open to everyone"
+            ),
             Refusal::NotMet(ActorId(id)) => write!(formatter, "you have not met empire {id}"),
             Refusal::NoPassage {
                 link,
@@ -271,6 +278,7 @@ impl std::error::Error for Refusal {}
 pub struct World {
     rules: Rules,
     naming: Vec<Naming>,
+    city_states: BTreeSet<ActorId>,
     round: u32,
     seat: usize,
     actors: Vec<Actor>,
@@ -384,6 +392,7 @@ impl World {
             rights: Rights::default(),
             rules,
             naming,
+            city_states: definition.city_state_seats(),
             round: 1,
             seat: 0,
             actors,
@@ -427,6 +436,9 @@ impl World {
             let Some(controller) = link.controller else {
                 return refuse("link", "nobody controls it, so anyone may use it");
             };
+            if self.city_states.contains(&controller) {
+                return refuse("link", "a city-state controls it, so anyone may use it");
+            }
             if controller == right.empire {
                 return refuse("empire", "it controls the link itself");
             }
@@ -561,10 +573,18 @@ impl World {
         let mut stacks = BTreeMap::<Hex, Vec<(ActorId, UnitKind)>>::new();
         let mut owned = BTreeSet::new();
         let mut names = BTreeSet::new();
-        for actor in &mut actors {
+        for (seat, actor) in actors.iter_mut().enumerate() {
             let empire = &actor.empire;
             let map = &actor.exploration.view;
             empire.effects.validate(&rules.book.content)?;
+            let identity = seat.checked_sub(1 + definition.rivals.len());
+            let identity = identity.map(|index| definition.city_states[index].identity.as_str());
+            if empire.effects.city_state(&rules.book.content) != identity {
+                return Err(format!("wrong saved city-state for seat {}", map.actor.0));
+            }
+            if identity.is_some() && empire.cities.len() != 1 {
+                return Err(format!("saved seat {}: {}", map.actor.0, Refusal::OneCity));
+            }
             empire
                 .research
                 .validate(&rules.book.content, &empire.effects)?;
@@ -669,6 +689,7 @@ impl World {
         let mut world = Self {
             rules,
             naming,
+            city_states: definition.city_state_seats(),
             round: position.round,
             seat: position.seat,
             actors,
@@ -825,8 +846,17 @@ impl World {
     fn links_with(&self, informed: &BTreeSet<Hex>) -> Vec<KnownLink> {
         let exploration = &self.actors[self.seat].exploration;
         let actor = exploration.view.actor;
-        let network = &exploration.network;
-        known_links(network, &self.rights, actor, self.round, informed)
+        let access = self.access(actor, self.round);
+        access.known_links(&exploration.network, informed)
+    }
+
+    fn access(&self, actor: ActorId, round: u32) -> Access<'_> {
+        Access {
+            rights: &self.rights,
+            actor,
+            round,
+            city_states: &self.city_states,
+        }
     }
 
     fn places(&self) -> impl Iterator<Item = (Hex, u32)> {
@@ -846,8 +876,9 @@ impl World {
         let actor = &self.actors[self.seat];
         let map = &actor.exploration.view;
         let mut links = actor.routes.links.to_vec();
+        let access = self.access(map.actor, self.round + 1);
         for known in &mut links {
-            known.permitted = self.rights.permits(&known.link, map.actor, self.round + 1);
+            known.permitted = access.permits(&known.link);
         }
         connections(&links, |known| map.is_certain(known), self.places())
     }
@@ -858,7 +889,7 @@ impl World {
             .iter()
             .filter_map(|actor| {
                 let id = actor.exploration.view.actor;
-                if !met.contains(&id) {
+                if !met.contains(&id) || self.city_states.contains(&id) {
                     return None;
                 }
                 let known = self
@@ -873,15 +904,16 @@ impl World {
             .collect()
     }
 
-    fn civilizations(&self) -> BTreeMap<ActorId, String> {
+    fn known_identities(&self) -> [BTreeMap<ActorId, String>; 2] {
         let own = &self.actors[self.seat].exploration;
-        self.actors
+        let (city_states, civilizations) = self
+            .actors
             .iter()
             .zip(&self.naming)
-            .map(|(actor, naming)| (actor.exploration.view.actor, naming))
+            .map(|(actor, naming)| (actor.exploration.view.actor, naming.identity.clone()))
             .filter(|(id, _)| *id == own.view.actor || own.met.contains(id))
-            .map(|(id, naming)| (id, naming.civilization.clone()))
-            .collect()
+            .partition(|(id, _)| self.city_states.contains(id));
+        [civilizations, city_states]
     }
 
     pub fn apply(&mut self, order: &Order) -> Result<Vec<Event>, Refusal> {
@@ -944,6 +976,9 @@ impl World {
             }
             Order::GrantPassage(right) => {
                 let link = self.controlled(right.link)?;
+                if self.city_states.contains(&self.map().actor) {
+                    return Err(Refusal::AlwaysOpen(right.link));
+                }
                 if !self.met().contains(&right.empire) {
                     return Err(Refusal::NotMet(right.empire));
                 }
@@ -1042,6 +1077,7 @@ impl World {
         let science = cities
             .iter()
             .fold(Quantity::ZERO, |sum, city| sum + city.output.science);
+        let [civilizations, city_states] = self.known_identities();
         Observation {
             round: self.round,
             gold: empire.gold,
@@ -1055,7 +1091,8 @@ impl World {
                 &discoveries,
             ),
             discoveries,
-            civilizations: self.civilizations(),
+            civilizations,
+            city_states,
             projects: empire.civilians.projects.values().copied().collect(),
             pending: empire.civilians.pending.clone(),
             cities,

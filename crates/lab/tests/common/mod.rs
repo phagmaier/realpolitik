@@ -1,6 +1,5 @@
 pub mod closed_pass;
 pub mod frontier;
-pub mod generated;
 
 use std::fs;
 use std::path::Path;
@@ -8,6 +7,7 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 
+pub const SHIPPED: &str = include_str!("../../../../content/rules.json");
 pub const RULES: &str = include_str!("../../../../scenarios/rules/first-cities.json");
 pub const RULES_FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),

@@ -134,7 +134,7 @@ impl Alert {
             News::CutOff { city, closed_by } => {
                 let mut text = format!("{} is cut off from the capital", name(*city));
                 if let Some(owner) = closed_by {
-                    let owner = view.empire(*owner);
+                    let owner = view.name_of(*owner);
                     text.push_str(&format!(": no passage through {owner}"));
                 }
                 Self::urgent(text, Place::City(*city))
@@ -159,15 +159,20 @@ impl Alert {
                 Place::Unit(*unit),
             ),
             News::Met { owner, unit } => {
-                let empire = view.empire(*owner);
-                let text = match unit {
-                    Some(kind) => format!("Met {empire}: {}", wording::unit(*kind).to_lowercase()),
-                    None => format!("Met {empire}"),
-                };
+                let mut text = format!("Met {}", view.name_of(*owner));
+                if view.is_city_state(*owner) {
+                    text.push_str(", a city-state");
+                }
+                if let Some(kind) = unit {
+                    text.push_str(&format!(": {}", wording::unit(*kind).to_lowercase()));
+                }
                 Self::note(text, here)
             }
+            News::FoundCity { owner, name } if view.is_city_state(*owner) => {
+                Self::note(format!("Found the city of {name}"), here)
+            }
             News::FoundCity { owner, name } => Self::note(
-                format!("Found {name}, a city of {}", view.empire(*owner)),
+                format!("Found {name}, a city of {}", view.name_of(*owner)),
                 here,
             ),
             News::SearchedRuins(id) => {
@@ -184,7 +189,7 @@ impl Alert {
                 format!(
                     "Sighted a {} of {}",
                     wording::unit(*kind).to_lowercase(),
-                    view.empire(*owner)
+                    view.name_of(*owner)
                 ),
                 here,
             ),

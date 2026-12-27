@@ -76,24 +76,44 @@ impl<'a> Turn<'a> {
         let map = &observation.map;
         let route = journeys.route(to);
         let next = route.first()?;
-        let blocker = *map.units.iter().find(|other| {
+        let gives_way = |other: &&Unit| {
             other.id != unit.id
-                && other.at == *next
                 && other.kind.same_slot(unit.kind)
                 && other.movement > Moves::ZERO
-        })?;
-        let exits = map.reachable(blocker.id).ok()?;
-        let exit = exits.iter().map(|exit| exit.at).min_by_key(|at| {
-            if route.contains(at) {
-                (true, Reverse(at.distance(unit.at)), *at)
-            } else {
-                (false, Reverse(u32::MAX - at.distance(blocker.at)), *at)
+                && (other.kind != UnitKind::Settler
+                    || unit.kind == UnitKind::Settler
+                    || self.finished_units.contains(&other.id))
+        };
+        let may_move: Vec<_> = map.units.iter().filter(gives_way).copied().collect();
+        let mut queue: Vec<_> = may_move
+            .iter()
+            .filter(|it| it.at == *next)
+            .copied()
+            .collect();
+        let mut asked = 0;
+        while let Some(&blocker) = queue.get(asked) {
+            asked += 1;
+            let exits = map.reachable(blocker.id).ok()?;
+            let exit = exits.iter().map(|exit| exit.at).min_by_key(|at| {
+                if route.contains(at) {
+                    (true, Reverse(at.distance(unit.at)), *at)
+                } else {
+                    (false, Reverse(u32::MAX - at.distance(blocker.at)), *at)
+                }
+            });
+            if let Some(exit) = exit {
+                self.finished_units.insert(blocker.id);
+                return Some(Order::Move {
+                    unit: blocker.id,
+                    path: map.journeys(blocker).steps_this_turn(exit),
+                });
             }
-        })?;
-        self.finished_units.insert(blocker.id);
-        Some(Order::Move {
-            unit: blocker.id,
-            path: map.journeys(blocker).steps_this_turn(exit),
-        })
+            for behind in &may_move {
+                if behind.at.distance(blocker.at) == 1 && !queue.contains(behind) {
+                    queue.push(*behind);
+                }
+            }
+        }
+        None
     }
 }

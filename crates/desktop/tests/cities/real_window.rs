@@ -43,8 +43,7 @@ fn banners_and_choices(name: &str, screen: Display) {
             mut stage,
             mut table,
             ..
-        } = open_both(&format!("window-{name}"), Some(&game), screen);
-        table.key(Key::F9);
+        } = open_both(&format!("window-{name}"), &game, screen);
         sleep(REPLY_PAUSE);
         let cities = game.world().observe().cities;
         for _ in 0..FARTHEST {

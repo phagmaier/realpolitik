@@ -35,7 +35,7 @@ use sim::{
     ActorId, CityView, Hex, MapSize, Moves, Order, Unit, UnitDefinition, UnitId, UnitKind,
     WorldDefinition, Yields,
 };
-use table::{Hands, RULES, Table, fresh_folder, overlapping};
+use table::{Hands, RULES, Table, fresh_folder, overlapping, settings_beside};
 use window::Gesture;
 use world::{Holdings, write_save};
 
@@ -638,8 +638,11 @@ fn alerts_step_aside_for_the_cursor() {
     let folder = fresh_folder("alerts-aside");
     fs::create_dir_all(&folder).unwrap();
     opening_at(2).save(&folder.join("quicksave.json")).unwrap();
+    fs::write(settings_beside(&folder), "{").unwrap();
     let mut table = Table::open(folder, LAPTOP);
-    let alert = "Continue an earlier game";
+    let buttons = table.buttons().into_iter();
+    let mut alerts = buttons.filter(|(name, _)| name.starts_with("Your settings could not"));
+    let (alert, _) = alerts.next().unwrap();
     let size = size_of(&table);
     for column in 0..size.columns.get() {
         for row in [0, 1] {
@@ -648,7 +651,7 @@ fn alerts_step_aside_for_the_cursor() {
             table.key(Key::C);
             let place = table.app().projection();
             let bounds = Rect::from_points(&place.corners(hex));
-            let button = table.button(alert);
+            let button = table.button(&alert);
             assert!(place.area.contains_rect(button), "{hex}: {button}");
             assert!(!button.intersects(bounds), "{hex} is under the alert");
         }
@@ -699,7 +702,7 @@ fn units_beside_a_city_leave_the_yields_readable() {
         let (raised, hidden) = hidden_by_units(&mut table, &units);
         let radius = table.app().projection().radius;
         println!("radius {radius:.1}: {raised} units stand clear of a banner");
-        assert_eq!(raised > 0, level < 3);
+        assert_eq!(raised > 0, level < 4);
         assert_eq!(hidden, [], "yields under a unit at radius {radius}");
     }
 }

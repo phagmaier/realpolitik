@@ -80,8 +80,7 @@ fn ownership_and_knowledge_differ_in_gray() {
         mut stage,
         mut table,
         ..
-    } = open_both("window-map-gray", Some(&game), LAPTOP);
-    table.key(Key::F9);
+    } = open_both("window-map-gray", &game, LAPTOP);
     zoom_to(&mut table, 0);
     let seen = game.world().observe();
     let mut fills: BTreeMap<(String, Sight, Owner), Vec<f32>> = BTreeMap::new();
@@ -177,8 +176,7 @@ fn borders_and_placed_citizens_read_at_every_zoom() {
         mut stage,
         mut table,
         ..
-    } = open_both("window-map-marks", Some(&game), LAPTOP);
-    table.key(Key::F9);
+    } = open_both("window-map-marks", &game, LAPTOP);
     let mut darkest = f32::MAX;
     for level in 0..ZOOMS {
         zoom_to(&mut table, level);

@@ -9,8 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 
 use common::frontier::play_human;
-use common::generated::{SHIPPED, campaign};
-use common::{assert_rejected, results, run_text};
+use common::{SHIPPED, assert_rejected, results, run_text};
 use rivals::Memory;
 use serde_json::{Value, json};
 use session::Session;
@@ -564,7 +563,7 @@ fn a_layout_without_a_solution_stops_and_names_the_seed_and_the_rule() {
 #[test]
 fn empires_settle_a_generated_world_and_a_save_keeps_its_land() {
     let world = generate(Plan::STANDARD, &Content::load(SHIPPED).unwrap(), 11).unwrap();
-    let mut game = Session::new(campaign(&world, true), SHIPPED).unwrap();
+    let mut game = Session::campaign(SHIPPED, 11).unwrap();
     let mut memory = Memory::default();
     while game.world().round() <= SETTLING_ROUNDS {
         play_human(&mut game, &mut memory);

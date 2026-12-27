@@ -8,6 +8,7 @@ mod parts;
 pub(crate) mod research;
 pub(crate) mod saves;
 pub(crate) mod settings;
+pub(crate) mod setup;
 mod unit;
 
 use eframe::egui::{
@@ -47,7 +48,7 @@ pub(crate) fn top_bar(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
                     for (label, hint, screen) in [
                         ("Guide", "Controls and map symbols (F1)", Screen::Guide),
                         ("Settings", "Settings (F2)", Screen::Settings),
-                        ("Games", "Save and load (F10)", Screen::Saves),
+                        ("Games", "New game, save and load (F10)", Screen::Saves),
                         ("Log", "Event log by round (L)", Screen::Log),
                     ] {
                         let button = Button::selectable(app.screen == screen, label);

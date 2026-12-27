@@ -88,7 +88,7 @@ fn route(view: &View, city: &CityView) -> String {
     let crossed = links.filter(|known| route.links.contains(&known.link.id));
     let mut needed: Vec<(ActorId, Option<u32>)> = Vec::new();
     for known in crossed {
-        let Some(owner) = known.link.controller.filter(|&it| it != seen.map.actor) else {
+        let Some(owner) = known.link.controller.filter(|&it| seen.may_close(it)) else {
             continue;
         };
         let end = passage_ends(view, known);
@@ -101,7 +101,7 @@ fn route(view: &View, city: &CityView) -> String {
         let until = end.map(|end| format!(" until round {end}"));
         text.push_str(&format!(
             " It needs passage through {}{}.",
-            view.empire(owner),
+            view.name_of(owner),
             until.unwrap_or_default()
         ));
     }
@@ -204,7 +204,7 @@ fn who_can_open(view: &View, city: &CityView) -> Vec<String> {
             let damaged = link.hexes.iter().find(is_damaged);
             let at = damaged.unwrap_or(&link.hexes[link.hexes.len() / 2]);
             let owner = link.controller.filter(|&it| it != seen.map.actor);
-            let who = owner.map_or("A worker", |owner| view.empire(owner));
+            let who = owner.map_or("A worker", |owner| view.name_of(owner));
             let what = match (known.permitted, damaged) {
                 (true, _) => "repair",
                 (false, None) => "open",
@@ -281,7 +281,7 @@ fn title(view: &View, stretch: &Stretch, at: sim::Hex) -> String {
     let owner = match stretch.known.link.controller {
         None => "Road on open land".into(),
         Some(owner) if owner == view.observation.map.actor => "Your road".into(),
-        Some(owner) => format!("Road of {}", view.empire(owner)),
+        Some(owner) => format!("Road of {}", view.name_of(owner)),
     };
     let side = (0..SIDES).find(|&side| {
         let next = neighbor(at, side, size);
@@ -309,7 +309,9 @@ fn standing(view: &View, stretch: &Stretch) -> String {
     } else if !known.permitted {
         parts.push("Closed to you.".into());
     } else if is_foreign {
+        let is_open_to_all = known.link.controller.is_some_and(|it| !seen.may_close(it));
         parts.push(match passage_ends(view, known) {
+            _ if is_open_to_all => "Open to everyone.".into(),
             Some(end) => format!("Open to you until round {end}."),
             None => "Open to you.".into(),
         });
@@ -327,7 +329,7 @@ fn standing(view: &View, stretch: &Stretch) -> String {
 
 fn forecast(view: &View, stretch: &Stretch) -> Vec<String> {
     let owner = stretch.known.link.controller;
-    let owner = owner.map_or("its owner", |owner| view.empire(owner));
+    let owner = owner.map_or("its owner", |owner| view.name_of(owner));
     let condition = match stretch.change {
         LinkChange::Passage(true) => format!("If {owner} opens it"),
         LinkChange::Passage(false) => format!("If {owner} closes it"),

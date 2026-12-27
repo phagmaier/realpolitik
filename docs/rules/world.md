@@ -69,7 +69,7 @@ A **homeland** is a start and three more city sites that its empire can reach. E
 All of these deposits lie where a worker can walk to from the start, never across water.
 
 - **Neighbors** is our own addition. An empire alone on an island would meet nobody until ships arrive, and closing a pass needs someone on the other side.
-- **Fair starts.** Starts are chosen for being alike, not for being the best: each is as close as possible to good land, better than 70% of the possible starts. The richest places are left to find. Empires are placed as far apart as the land allows and then dealt to the seats at random, so the player's seat is no better or worse than another.
+- **Fair starts.** Starts are chosen for being alike, not for being the best: each is as close as possible to good land, better than 70% of the possible starts. The richest places are left to find. Empires are placed as far apart as the land allows and then dealt to the seats at random, so the player's seat is no better or worse than another. The seed also deals out [which city-state](../SPEC.md#city-states) stands where.
 - **City-states** go where they have most room, on ground that can feed a city.
 
 ## When no world fits

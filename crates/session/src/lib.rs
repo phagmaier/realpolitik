@@ -1,3 +1,4 @@
+mod campaign;
 mod computer;
 mod notices;
 mod replay;
@@ -7,6 +8,7 @@ mod standing;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+pub use campaign::campaign;
 pub use computer::RivalTurn;
 use notices::Journal;
 pub use notices::{News, Notice, Travel};
@@ -43,7 +45,8 @@ impl Session {
     pub fn new(initial: WorldDefinition, rules: &str) -> Result<Self, String> {
         let world = World::new(&initial, content(rules)?).map_err(|e| format!("world.{e}"))?;
         Ok(Self {
-            memories: computer::seats(&initial)
+            memories: initial
+                .computer_seats()
                 .map(|actor| (actor, Memory::default()))
                 .collect(),
             initial,
@@ -142,7 +145,7 @@ impl Session {
         if matches!(order, Order::EndTurn) {
             let mut next = self.world.seat() + 1;
             let mut round = self.world.round();
-            if next > self.initial.rivals.len() {
+            if next == self.initial.seats().count() {
                 next = 0;
                 round += 1;
             }

@@ -11,7 +11,7 @@ const TIGHT_ROW: f32 = 18.0;
 
 pub(super) fn show(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
     let observation = &app.view.observation;
-    ui.label(theme::heading(app.view.empire(observation.map.actor)));
+    ui.label(theme::heading(app.view.name_of(observation.map.actor)));
     if app.show_connections && !observation.cities.is_empty() {
         network::cities(app, ui, actions);
         parts::empire_stocks(&app.view, ui);
@@ -133,10 +133,11 @@ pub(super) fn hex(app: &App, ui: &mut Ui) {
         .filter(|city| app.selection != Selection::City(city.city))
         .map(|city| format!("Belongs to {}", city.name))
         .or(seen.foreign_owner.map(|owner| {
-            let owner = app.view.empire(owner);
+            let name = app.view.name_of(owner);
             match &seen.foreign_city {
-                Some(name) => format!("{name}, a city of {owner}"),
-                None => format!("Belongs to {owner}"),
+                Some(_) if app.view.is_city_state(owner) => format!("{name}, a city-state"),
+                Some(city) => format!("{city}, a city of {name}"),
+                None => format!("Belongs to {name}"),
             }
         }));
     if let Some(owner) = owner {
@@ -146,7 +147,7 @@ pub(super) fn hex(app: &App, ui: &mut Ui) {
         ui.label(format!(
             "{} of {}",
             wording::unit(unit.kind),
-            app.view.empire(unit.owner)
+            app.view.name_of(unit.owner)
         ));
     }
     if !map.visible.contains(&at) {

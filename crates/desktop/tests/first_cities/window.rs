@@ -34,6 +34,7 @@ pub const MONITOR: Display = Display {
     points: (1920, 1080),
     scale: 1,
 };
+pub const POINTER_STEPS_PER_POINT: u32 = 64;
 const PATIENCE: Duration = Duration::from_secs(5);
 const POINTER_PAUSE: Duration = Duration::from_millis(18);
 const FOCUS_PAUSE: Duration = Duration::from_millis(35);
@@ -360,10 +361,11 @@ impl VirtualHands {
         let time = self.start.elapsed().as_millis() as u32;
         match gesture {
             Gesture::Point(at) => {
-                let fine = 64.0;
+                let steps = POINTER_STEPS_PER_POINT;
                 let (width, height) = self.screen.points;
-                let (width, height) = (width * 64, height * 64);
-                let (x, y) = ((at.x * fine) as u32, (at.y * fine) as u32);
+                let (width, height) = (width * steps, height * steps);
+                let at = at * steps as f32;
+                let (x, y) = (at.x as u32, at.y as u32);
                 self.pointer.motion_absolute(time, x, y, width, height);
                 self.pointer.frame();
             }
@@ -420,6 +422,7 @@ fn key_code(key: Key) -> u32 {
         Key::Num7 => 8,
         Key::Num8 => 9,
         Key::Num9 => 10,
+        Key::Num0 => 11,
         Key::Minus => 12,
         Key::Equals => 13,
         Key::Tab => 15,

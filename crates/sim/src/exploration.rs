@@ -145,6 +145,8 @@ pub struct Observation {
     pub research: ResearchView,
     pub discoveries: Discoveries,
     pub civilizations: BTreeMap<ActorId, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub city_states: BTreeMap<ActorId, String>,
     pub projects: Vec<Project>,
     pub pending: VecDeque<Delivery>,
     pub cities: Vec<CityView>,

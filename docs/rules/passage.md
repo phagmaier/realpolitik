@@ -34,7 +34,7 @@ War between two empires ends open borders and passage rights between them.
 
 ### Rights by order
 
-Only a link's controller can grant or withdraw passage, and only to an empire it has met. A new grant replaces the old one for that link and empire. A grant may name the round it ends: `"until": 3` is valid through round 2. Until deals arrive in M4, these are scripted orders.
+Only a link's controller can grant or withdraw passage, and only to an empire it has met. A new grant replaces the old one for that link and empire. A grant may name the round it ends: `"until": 3` is valid through round 2. Until deals arrive in M4, these are scripted orders. A city-state's links need no right, so it cannot grant one and a setup cannot list one.
 
 A right covers the ground of the link as it was when granted, step by step, because roads around it will change:
 

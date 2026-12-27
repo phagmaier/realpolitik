@@ -1,11 +1,11 @@
-use crate::content::Civilization;
+use crate::content::{CityState, Civilization};
 use crate::{CityId, fingerprint};
 
 pub(crate) const SECOND_CHOICE: &str = "New ";
 
 #[derive(Clone, Debug)]
 pub(crate) struct Naming {
-    pub(crate) civilization: String,
+    pub(crate) identity: String,
     cities: Vec<String>,
     share: usize,
     shares: usize,
@@ -22,10 +22,19 @@ impl Naming {
         let mut cities = civilization.cities.clone();
         cities[1..].sort_by_cached_key(|name| (fingerprint(&(seed, id, name)), name.clone()));
         Self {
-            civilization: id.to_owned(),
+            identity: id.to_owned(),
             cities,
             share,
             shares,
+        }
+    }
+
+    pub(crate) fn of_city_state(id: &str, city_state: &CityState) -> Self {
+        Self {
+            identity: id.to_owned(),
+            cities: vec![city_state.name.clone()],
+            share: 0,
+            shares: 1,
         }
     }
 

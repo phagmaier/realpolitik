@@ -2,7 +2,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::{env, fs, thread};
 
-use desktop::{App, SHIPPED_RULES, Saves, Settings};
+use desktop::{SHIPPED_RULES, Saves, Settings, Window};
 use eframe::egui::ViewportBuilder;
 use eframe::{NativeOptions, Renderer};
 use sim::Content;
@@ -49,10 +49,10 @@ fn main() -> ExitCode {
         options,
         Box::new(|creation| {
             let (saves, settings) = (Saves::in_home(), Settings::in_home());
-            let (app, desk) = App::open(&creation.egui_ctx, rules, saves, settings)?;
+            let (window, desk) = Window::open(&creation.egui_ctx, rules, saves, settings);
             let worker = thread::Builder::new().name("session".into());
             session = Some(worker.spawn(move || desk.serve())?);
-            Ok(Box::new(app))
+            Ok(Box::new(window))
         }),
     );
     let finished = session.is_none_or(|worker| worker.join().is_ok());

@@ -225,8 +225,7 @@ fn real_window_shows_a_default_symbol_unlike_the_others_in_gray() {
         mut stage,
         mut table,
         ..
-    } = open_both_under(&rules, "window-improvements", Some(&game), LAPTOP_SCREEN);
-    table.key(Key::F9);
+    } = open_both_under(&rules, "window-improvements", &game, LAPTOP_SCREEN);
     table.select(Hands::Keyboard, WORKED, Selection::Unit(WORKER));
     measure(&stage, &mut table, "improvements-map");
     let capture = stage.capture();

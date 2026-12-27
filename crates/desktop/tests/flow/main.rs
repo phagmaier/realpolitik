@@ -338,7 +338,7 @@ fn a_unit_with_moves_left_or_a_canceled_order_keeps_the_selection() {
 #[test]
 fn a_unit_whose_move_was_cut_short_stays_with_the_reason() {
     let mut table = at_sixty_frames("cut-short");
-    let world = table.desk.session().world().clone();
+    let world = table.session().world().clone();
     let map = world.map();
     let surprises = map.units.iter().flat_map(|unit| {
         let journeys = map.journeys(*unit);

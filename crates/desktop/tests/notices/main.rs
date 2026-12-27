@@ -152,7 +152,7 @@ fn the_same_rounds_survive_a_save_with_or_without_motion() {
         assert!(table.smallest_text() >= 13.0);
         table.key(Key::F5);
         let saved = Session::load(&table.folder.join("quicksave.json"), RULES).unwrap();
-        assert_eq!(saved.notices(), table.desk.session().notices());
+        assert_eq!(saved.notices(), table.session().notices());
         saved.replay(RULES).unwrap();
         table.end_turn(Hands::Keyboard);
         table.key(Key::F9);
@@ -440,8 +440,7 @@ fn real_window() {
         let name = format!("notices-{}", screen.scale);
         let measure::Pair {
             stage, mut table, ..
-        } = measure::open_both(&name, Some(&developed()), screen);
-        table.key(Key::F9);
+        } = measure::open_both(&name, &developed(), screen);
         std::thread::sleep(std::time::Duration::from_millis(100));
         table.end_turn(Hands::Keyboard);
         let expected = fs::read(table.folder.join("autosave 1.json")).unwrap();

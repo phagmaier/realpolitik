@@ -5,7 +5,8 @@ use sim::{CityView, Connection, Effects, Hex, Improvement};
 use crate::outlook::{Outlook, worth};
 use crate::trace::Points;
 
-const CONTENT_CITIZEN: Points = 3_000;
+const CONTENT_CITIZEN: Points = 4_500;
+const UNHAPPY_SOON_AFTER_FOUNDING: u32 = 1;
 
 pub(crate) struct RoadPlan {
     pub(crate) road: Improvement,
@@ -16,7 +17,7 @@ pub(crate) struct RoadPlan {
 
 fn standing(city: &CityView) -> Points {
     let unhappy = match city.connection {
-        Connection::Isolated { unhappy, .. } => unhappy,
+        Connection::Isolated { unhappy, .. } => unhappy.max(UNHAPPY_SOON_AFTER_FOUNDING),
         Connection::Connected(_) => 0,
     };
     worth(city.output) - Points::from(unhappy) * CONTENT_CITIZEN

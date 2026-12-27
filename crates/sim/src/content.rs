@@ -61,6 +61,7 @@ pub(crate) enum Source {
         rounds: NonZeroU16,
     },
     Civilization(Civilization),
+    CityState(CityState),
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -68,6 +69,13 @@ pub(crate) enum Source {
 pub(crate) struct Civilization {
     pub name: String,
     pub cities: Vec<String>,
+    pub sources: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CityState {
+    pub name: String,
     pub sources: Vec<String>,
 }
 
@@ -83,6 +91,22 @@ pub(crate) struct Technology {
 #[serde(rename_all = "snake_case")]
 pub enum Era {
     Ancient,
+}
+
+fn check_city_name<'a>(name: &'a str, taken: &mut BTreeSet<&'a str>) -> Result<(), String> {
+    if name.trim().is_empty() {
+        return Err("missing".into());
+    }
+    if name.starts_with(SECOND_CHOICE) {
+        return Err(format!("{name:?} is kept for a list that runs out"));
+    }
+    if name.contains(|letter: char| letter.is_ascii_digit()) {
+        return Err(format!("{name:?} contains a number"));
+    }
+    if !taken.insert(name) {
+        return Err(format!("{name:?} is listed twice"));
+    }
+    Ok(())
 }
 
 impl Source {
@@ -319,7 +343,7 @@ impl Content {
         }
         content.validate_graph()?;
         content.check_ruins()?;
-        content.validate_civilizations()?;
+        content.validate_names()?;
         Ok(content)
     }
 
@@ -365,7 +389,27 @@ impl Content {
             })
     }
 
-    fn validate_civilizations(&self) -> Result<(), String> {
+    pub(crate) fn city_state(&self, id: &str) -> Option<&CityState> {
+        match &self.entries.get(id)?.source {
+            Source::CityState(city_state) => Some(city_state),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn city_states(&self) -> impl Iterator<Item = (&str, &CityState)> {
+        let ids = self.entries.keys();
+        ids.filter_map(|id| Some((id.as_str(), self.city_state(id)?)))
+    }
+
+    pub fn civilization_ids(&self) -> impl Iterator<Item = &str> {
+        self.civilizations().map(|(id, _)| id)
+    }
+
+    pub fn city_state_ids(&self) -> impl Iterator<Item = &str> {
+        self.city_states().map(|(id, _)| id)
+    }
+
+    fn validate_names(&self) -> Result<(), String> {
         if self.civilizations().next().is_none() {
             return Err("entries: no civilization".into());
         }
@@ -392,21 +436,25 @@ impl Content {
             }
             for (index, city) in civilization.cities.iter().enumerate() {
                 let field = format!("cities[{index}]");
-                if city.trim().is_empty() {
-                    return at(&field, "missing");
+                if let Err(problem) = check_city_name(city, &mut names) {
+                    return at(&field, &problem);
                 }
-                if city.starts_with(SECOND_CHOICE) {
-                    return at(
-                        &field,
-                        &format!("{city:?} is kept for a list that runs out"),
-                    );
-                }
-                if city.contains(|letter: char| letter.is_ascii_digit()) {
-                    return at(&field, &format!("{city:?} contains a number"));
-                }
-                if !names.insert(city) {
-                    return at(&field, &format!("{city:?} is listed twice"));
-                }
+            }
+        }
+        for (id, city_state) in self.city_states() {
+            let at = |field: &str, problem: &str| {
+                Err(format!("entries.{id}.source.city_state.{field}: {problem}"))
+            };
+            if !self.entries[id].effects.is_empty() {
+                return Err(format!(
+                    "entries.{id}.effects: a city-state has no effects yet"
+                ));
+            }
+            if city_state.sources.is_empty() {
+                return at("sources", "a city name needs a source");
+            }
+            if let Err(problem) = check_city_name(&city_state.name, &mut names) {
+                return at("name", &problem);
             }
         }
         Ok(())

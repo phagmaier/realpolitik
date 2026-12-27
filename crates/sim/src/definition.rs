@@ -24,6 +24,8 @@ pub struct WorldDefinition {
     pub sources: Vec<String>,
     #[serde(default)]
     pub rivals: Vec<RivalDefinition>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub city_states: Vec<CityStateDefinition>,
     pub settler: Settler,
     #[serde(default)]
     pub actor: ActorId,
@@ -50,6 +52,18 @@ pub struct CityDefinition {
     pub land: Vec<Hex>,
 }
 
+impl CityDefinition {
+    pub fn new(owner: ActorId, at: Hex) -> Self {
+        Self {
+            owner,
+            at,
+            population: one_citizen(),
+            buildings: Vec::new(),
+            land: Vec::new(),
+        }
+    }
+}
+
 fn one_citizen() -> NonZeroU16 {
     NonZeroU16::MIN
 }
@@ -64,6 +78,15 @@ pub struct RivalDefinition {
     pub computer: bool,
     #[serde(default)]
     pub sources: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CityStateDefinition {
+    pub actor: ActorId,
+    pub identity: String,
+    #[serde(default)]
+    pub computer: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -355,8 +378,52 @@ impl WorldDefinition {
         Ok(rules)
     }
 
-    pub(crate) fn seats(&self) -> impl Iterator<Item = ActorId> {
-        std::iter::once(self.actor).chain(self.rivals.iter().map(|rival| rival.actor))
+    pub fn seats(&self) -> impl Iterator<Item = ActorId> {
+        let rivals = self.rivals.iter().map(|rival| rival.actor);
+        let city_states = self.city_states.iter().map(|state| state.actor);
+        std::iter::once(self.actor).chain(rivals).chain(city_states)
+    }
+
+    pub(crate) fn city_state_seats(&self) -> BTreeSet<ActorId> {
+        self.city_states.iter().map(|state| state.actor).collect()
+    }
+
+    pub fn computer_seats(&self) -> impl Iterator<Item = ActorId> {
+        let rivals = self.rivals.iter();
+        let rivals = rivals.filter(|rival| rival.computer);
+        let city_states = self.city_states.iter();
+        let city_states = city_states.filter(|state| state.computer);
+        rivals
+            .map(|rival| rival.actor)
+            .chain(city_states.map(|state| state.actor))
+    }
+
+    fn check_city_states(&self, content: &Content) -> Result<(), InvalidDefinition> {
+        for (index, state) in self.city_states.iter().enumerate() {
+            let field = |name: &str| format!("city_states[{index}].{name}");
+            let id = &state.identity;
+            if content.city_state(id).is_none() {
+                return Err(invalid(
+                    field("identity"),
+                    format!("unknown city-state {id:?}"),
+                ));
+            }
+            let mut earlier = self.city_states[..index].iter();
+            if earlier.any(|other| other.identity == *id) {
+                return Err(invalid(
+                    field("identity"),
+                    format!("{id:?} is listed twice"),
+                ));
+            }
+            let cities = self.cities.iter().filter(|city| city.owner == state.actor);
+            if cities.count() != 1 {
+                return Err(invalid(
+                    field("actor"),
+                    "a city-state needs exactly one city".into(),
+                ));
+            }
+        }
+        Ok(())
     }
 
     fn add_cities(
@@ -415,6 +482,7 @@ impl WorldDefinition {
     }
 
     pub(crate) fn naming(&self, content: &Content) -> Result<Vec<Naming>, InvalidDefinition> {
+        self.check_city_states(content)?;
         let seats: Vec<_> = std::iter::once(&self.civilization)
             .chain(self.rivals.iter().map(|rival| &rival.civilization))
             .map(Option::as_deref)
@@ -446,6 +514,10 @@ impl WorldDefinition {
                 let share = sharing(&seats[..seat], *id);
                 Naming::new(self.seed, id, civilization, share, sharing(&seats, *id))
             })
+            .chain(self.city_states.iter().map(|state| {
+                let id = &state.identity;
+                Naming::of_city_state(id, content.city_state(id).expect("checked above"))
+            }))
             .collect())
     }
 
@@ -479,6 +551,16 @@ impl WorldDefinition {
             }
             starts.push((Exploration::new(actor, rules.size), effects));
         }
+        for (index, state) in self.city_states.iter().enumerate() {
+            if owners.insert(state.actor, starts.len()).is_some() {
+                let field = format!("city_states[{index}].actor");
+                return Err(invalid(field, "duplicate actor".into()));
+            }
+            starts.push((
+                Exploration::new(state.actor, rules.size),
+                Effects::of_city_state(&state.identity),
+            ));
+        }
         self.add_cities(rules, &owners, &mut starts)?;
 
         let first = UnitDefinition {
@@ -497,6 +579,10 @@ impl WorldDefinition {
             let Some(&seat) = owners.get(&unit.owner) else {
                 return Err(invalid(field("owner"), "unknown actor".into()));
             };
+            let is_settler = unit.kind == crate::UnitKind::Settler;
+            if is_settler && rules.book.is_city_state(&starts[seat].1) {
+                return Err(invalid(field("kind"), Refusal::OneCity.to_string()));
+            }
             if !ids.insert((unit.owner, unit.id)) {
                 return Err(invalid(
                     field("id"),

@@ -10,7 +10,7 @@ use serde_json::value::{RawValue, to_raw_value};
 use sim::{ActorId, Hex, Position, UnitId, World, WorldDefinition, fingerprint};
 
 use crate::replay::Instructed;
-use crate::{Journal, Notice, Record, Session, Standing, computer, content, standing};
+use crate::{Journal, Notice, Record, Session, Standing, content, standing};
 
 const FORMAT_VERSION: u32 = 12;
 const RULES_VERSION: u32 = 1;
@@ -89,7 +89,8 @@ impl Session {
         if world.seat() != 0 {
             return Err("save is not at a human decision".into());
         }
-        if !computer::seats(&save.initial).eq(save.memories.keys().copied()) {
+        let computers: BTreeSet<_> = save.initial.computer_seats().collect();
+        if !computers.iter().eq(save.memories.keys()) {
             return Err("saved rival memories do not match the computer seats".into());
         }
         standing::validate(&save.standing, world.map())?;

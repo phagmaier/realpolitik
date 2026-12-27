@@ -77,11 +77,20 @@ fn distinct(names: &[Vec<String>]) -> usize {
 #[test]
 fn every_list_is_long_enough_and_says_where_it_comes_from() {
     let rules: Value = serde_json::from_str(SHIPPED_RULES).unwrap();
-    let entries = rules["entries"].as_object().unwrap().values();
-    let civilizations: Vec<_> = entries
-        .filter_map(|entry| entry["source"].get("civilization"))
-        .collect();
-    assert_eq!(civilizations.len(), 2);
+    let entries = rules["entries"].as_object().unwrap();
+    let of_kind = |kind| {
+        let sources = entries.values().map(|entry| &entry["source"]);
+        sources
+            .filter_map(|source| source.get(kind))
+            .collect::<Vec<_>>()
+    };
+    let city_states = of_kind("city_state");
+    assert_eq!(city_states.len(), 16);
+    for city_state in city_states {
+        assert!(!city_state["sources"].as_array().unwrap().is_empty());
+    }
+    let civilizations = of_kind("civilization");
+    assert_eq!(civilizations.len(), 8);
     for civilization in civilizations {
         assert!(civilization["cities"].as_array().unwrap().len() >= 20);
         assert!(!civilization["sources"].as_array().unwrap().is_empty());

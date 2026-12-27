@@ -10,8 +10,8 @@ use rivals::{Choice, Decision, Goal, Memory, Turn};
 use serde_json::{Value, json};
 use session::Session;
 use sim::{
-    Event, Hex, Order, Terrain, TileDefinition, UnitDefinition, UnitId, UnitKind, World,
-    WorldDefinition, Yields,
+    CityDefinition, Event, Hex, Order, Terrain, TileDefinition, UnitDefinition, UnitId, UnitKind,
+    World, WorldDefinition, Yields,
 };
 
 const LAST_ROUND: u32 = 100;
@@ -300,6 +300,115 @@ fn an_idle_worker_gives_way_to_a_settler_in_a_one_hex_corridor() {
     let founded = centers(&end, 1);
     assert_eq!(founded.len(), 2);
     assert!(founded[1].column > 5, "{founded:?}");
+}
+
+#[test]
+fn a_settler_clears_a_whole_queue_of_workers_out_of_a_corridor() {
+    let mut tiles = uniform(Terrain::Mountain, Yields::default());
+    for tile in tiles.values_mut() {
+        if tile.at.row == 7 && tile.at.column < 14 || tile.at.column > 20 {
+            tile.terrain = Terrain::Plain;
+            tile.yields.food = 2;
+        }
+    }
+    let mut definition = world(tiles, Vec::new());
+    definition.settler.at = Hex { column: 22, row: 7 };
+    let unit = |id, kind, column| UnitDefinition {
+        id: UnitId(id),
+        owner: RIVAL,
+        kind,
+        at: Hex { column, row: 7 },
+    };
+    definition.units = vec![
+        unit(1, UnitKind::Settler, 1),
+        unit(2, UnitKind::Settler, 2),
+        unit(3, UnitKind::Worker, 3),
+        unit(4, UnitKind::Worker, 4),
+        unit(5, UnitKind::Worker, 5),
+    ];
+    let mut campaign = Campaign::new(definition);
+    let end = campaign
+        .run(14)
+        .unwrap_or_else(|problem| campaign.fail("queue", &problem));
+    let founded = centers(&end, 1);
+    assert_eq!(founded.len(), 2, "{founded:?}");
+}
+
+#[test]
+fn a_settler_steps_aside_for_a_worker_trapped_where_it_wants_to_settle() {
+    let at = |column, row| Hex { column, row };
+    let mut tiles = uniform(Terrain::Mountain, Yields::default());
+    for column in 3..=12 {
+        let tile = tiles.get_mut(&at(column, 7)).unwrap();
+        tile.terrain = Terrain::Plain;
+        tile.yields.food = 2;
+    }
+    tiles.get_mut(&at(5, 8)).unwrap().terrain = Terrain::Plain;
+    for shore in SIZE.hexes_within(at(3, 7), 2) {
+        let tile = tiles.get_mut(&shore).unwrap();
+        if tile.terrain == Terrain::Mountain {
+            tile.terrain = Terrain::Coast;
+            tile.yields.food = 4;
+        }
+    }
+    for tile in tiles.values_mut().filter(|tile| tile.at.column > 18) {
+        tile.terrain = Terrain::Plain;
+    }
+    let mut definition = world(tiles, Vec::new());
+    definition.settler.at = at(22, 7);
+    definition.cities = vec![CityDefinition::new(RIVAL, at(7, 7))];
+    let unit = |id, kind, column| UnitDefinition {
+        id: UnitId(id),
+        owner: RIVAL,
+        kind,
+        at: at(column, 7),
+    };
+    definition.units = vec![unit(1, UnitKind::Settler, 4), unit(2, UnitKind::Worker, 3)];
+    let mut campaign = Campaign::new(definition);
+    let end = campaign
+        .run(12)
+        .unwrap_or_else(|problem| campaign.fail("pocket", &problem));
+    assert_eq!(centers(&end, 1), [at(7, 7), at(3, 7)]);
+}
+
+#[test]
+fn a_settler_goes_around_a_foreign_unit_it_can_no_longer_see() {
+    let at = |column, row| Hex { column, row };
+    let mut tiles = uniform(Terrain::Mountain, Yields::default());
+    let short = (3..=12).map(|column| at(column, 7));
+    let sides = (8..=11).flat_map(|row| [at(3, row), at(12, row)]);
+    let long = (4..=11).map(|column| at(column, 11));
+    for way in short.chain(sides).chain(long) {
+        tiles.get_mut(&way).unwrap().terrain = Terrain::Plain;
+    }
+    for tile in tiles.values_mut().filter(|tile| tile.at.column > 12) {
+        tile.terrain = Terrain::Plain;
+        tile.yields.food = 4;
+    }
+    let mut definition = world(tiles, Vec::new());
+    definition.city_center = Yields {
+        food: 2,
+        ..Yields::default()
+    };
+    definition.settler.at = at(23, 13);
+    definition.cities = vec![CityDefinition::new(RIVAL, at(3, 7))];
+    let unit = |owner, id, kind, at| UnitDefinition {
+        id: UnitId(id),
+        owner,
+        kind,
+        at,
+    };
+    definition.units = vec![
+        unit(RIVAL, 1, UnitKind::Settler, at(4, 7)),
+        unit(RIVAL, 2, UnitKind::Scout, at(14, 7)),
+        unit(HUMAN, 2, UnitKind::Warrior, at(8, 7)),
+    ];
+    let mut game = Session::new(definition, RULES).unwrap();
+    for _ in 0..30 {
+        game.play(HUMAN, &Order::EndTurn).unwrap();
+    }
+    let founded = centers(&position(&game), 1);
+    assert!(founded.len() == 2 && founded[1].column >= 12, "{founded:?}");
 }
 
 fn conceal_a_different_war_effort(definition: &mut WorldDefinition, distance: u32) {

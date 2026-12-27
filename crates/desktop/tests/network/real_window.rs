@@ -118,8 +118,7 @@ fn real_window_tells_every_kind_of_link_apart_in_gray() {
             mut stage,
             mut table,
             ..
-        } = open_both(&format!("window-network-{size}"), Some(&open), screen);
-        table.key(Key::F9);
+        } = open_both(&format!("window-network-{size}"), &open, screen);
         let capture = photograph(&stage, &mut table, &format!("network-{size}-roads"));
         let road = widths(&capture, &table, PASS_ROAD);
         let [lighter, upper, lower] = bed_and_edges(&capture, &table, PASS_ROAD);

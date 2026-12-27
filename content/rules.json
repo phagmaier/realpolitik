@@ -784,6 +784,260 @@
         }
       },
       "effects": []
+    },
+    "babylonia": {
+      "source": {
+        "civilization": {
+          "name": "Babylonia",
+          "cities": [
+            "Babylon", "Sippar", "Cutha", "Borsippa", "Nippur", "Ur",
+            "Erech", "Larsa", "Eridu", "Lagash", "Umma", "Adab",
+            "Kish", "Agade", "Opis", "Isin", "Shuruppak", "Kisurra",
+            "Dilbat", "Kazallu", "Der", "Marad"
+          ],
+          "sources": [
+            "L. W. King, A History of Sumer and Akkad (1910), https://www.gutenberg.org/ebooks/49345"
+          ]
+        }
+      },
+      "effects": []
+    },
+    "inca": {
+      "source": {
+        "civilization": {
+          "name": "Inca",
+          "cities": [
+            "Cuzco", "Quito", "Caxamarca", "Tumbez", "Xauxa", "Vilcas",
+            "Huamachuco", "Tumebamba", "Pachacamac", "Chincha", "Yca", "Nasca",
+            "Huanuco", "Chachapoyas", "Latacunga", "Riobamba", "Yucay", "Bombon",
+            "Hatuncolla", "Chucuito", "Ayaviri", "Tiahuanaco", "Limatambo", "Abancay",
+            "Andahuaylas", "Paria", "Pocona", "Huancabamba", "Caxas", "Tarma"
+          ],
+          "sources": [
+            "Pedro de Cieza de Leon, Travels, part 2, translated by C. R. Markham (1883), https://www.gutenberg.org/ebooks/48785",
+            "Pedro Sarmiento de Gamboa, History of the Incas, translated by C. R. Markham (1907), https://www.gutenberg.org/ebooks/20218"
+          ]
+        }
+      },
+      "effects": []
+    },
+    "india": {
+      "source": {
+        "civilization": {
+          "name": "India",
+          "cities": [
+            "Pataliputtra", "Takshasila", "Purushapura", "Kanyakubja", "Sankasya", "Sravasti",
+            "Kapilavastu", "Kusanagara", "Vaisali", "Rajagriha", "Gaya", "Varanasi",
+            "Kausambi", "Champa", "Tamalipti", "Ramagrama", "Mathura", "Ozene",
+            "Tagara", "Kalliena", "Muziris", "Nelkynda", "Mithila", "Devadaha"
+          ],
+          "sources": [
+            "Fa-Hien, A Record of Buddhistic Kingdoms, translated by James Legge (1886), https://www.gutenberg.org/ebooks/2124",
+            "The Commerce and Navigation of the Erythraean Sea, translated by J. W. McCrindle (1879), https://www.gutenberg.org/ebooks/55054",
+            "Buddhist Birth Stories, volume 1, translated by T. W. Rhys Davids (1880), https://www.gutenberg.org/ebooks/51880"
+          ]
+        }
+      },
+      "effects": []
+    },
+    "japan": {
+      "source": {
+        "civilization": {
+          "name": "Japan",
+          "cities": [
+            "Kyoto", "Nara", "Kamakura", "Osaka", "Sakai", "Yedo",
+            "Hakata", "Nagasaki", "Sendai", "Kagoshima", "Otsu", "Nagoya",
+            "Hyogo", "Kanazawa", "Yamaguchi", "Odawara", "Dazaifu", "Himeji",
+            "Kumamoto", "Shimonoseki", "Fushimi", "Hirado", "Okayama", "Gifu",
+            "Mito", "Nikko", "Uji", "Akita", "Azuchi", "Matsuyama"
+          ],
+          "sources": [
+            "F. Brinkley, A History of the Japanese People (1915), https://www.gutenberg.org/ebooks/27604"
+          ]
+        }
+      },
+      "effects": []
+    },
+    "maya": {
+      "source": {
+        "civilization": {
+          "name": "Maya",
+          "cities": [
+            "Tikal", "Copan", "Quirigua", "Palenque", "Yaxchilan", "Naranjo",
+            "Seibal", "Uxmal", "Mayapan", "Labna", "Kabah", "Holactun",
+            "Chakanputun", "Bakhalal", "Chichen", "Zayi", "Tuloom", "Izamal",
+            "Coba", "Nohpat", "Labphak", "Kewick", "Chunhuhu", "Ytsimpte",
+            "Zibilnocac", "Xcoch", "Ake", "Tihoo", "Mani"
+          ],
+          "sources": [
+            "S. G. Morley, An Introduction to the Study of the Maya Hieroglyphs (1915), https://www.gutenberg.org/ebooks/43491",
+            "J. L. Stephens, Incidents of Travel in Yucatan, volume 2 (1843, printed 1848), https://www.gutenberg.org/ebooks/33130"
+          ]
+        }
+      },
+      "effects": []
+    },
+    "rome": {
+      "source": {
+        "civilization": {
+          "name": "Rome",
+          "cities": [
+            "Rome", "Ostia", "Capua", "Praeneste", "Tusculum", "Ariminum",
+            "Ravenna", "Cremona", "Placentia", "Mutina", "Bononia", "Parma",
+            "Brundusium", "Beneventum", "Venusia", "Antium", "Tarracina", "Puteoli",
+            "Luna", "Arretium", "Perusia", "Spoletium", "Ancona", "Aquileia",
+            "Patavium", "Verona", "Mediolanum", "Nola", "Nuceria", "Veii"
+          ],
+          "sources": [
+            "Strabo, Geography, books 5 and 6, translated by H. C. Hamilton (1854), https://www.gutenberg.org/ebooks/44884"
+          ]
+        }
+      },
+      "effects": []
+    },
+    "aden": {
+      "source": {
+        "city_state": {
+          "name": "Aden",
+          "sources": ["The Book of Ser Marco Polo, volume 2, translated by Henry Yule, third edition (1903), https://www.gutenberg.org/ebooks/12410"]
+        }
+      },
+      "effects": []
+    },
+    "athens": {
+      "source": {
+        "city_state": {
+          "name": "Athens",
+          "sources": ["Strabo, Geography, books 8 and 9, translated by W. Falconer and H. C. Hamilton (1856), https://www.gutenberg.org/ebooks/44885"]
+        }
+      },
+      "effects": []
+    },
+    "calicut": {
+      "source": {
+        "city_state": {
+          "name": "Calicut",
+          "sources": ["The Book of Ser Marco Polo, volume 2, translated by Henry Yule, third edition (1903), https://www.gutenberg.org/ebooks/12410"]
+        }
+      },
+      "effects": []
+    },
+    "cholula": {
+      "source": {
+        "city_state": {
+          "name": "Cholula",
+          "sources": ["W. H. Prescott, History of the Conquest of Mexico, volume 2 (1843, printed 1904), https://www.gutenberg.org/ebooks/59820"]
+        }
+      },
+      "effects": []
+    },
+    "delphi": {
+      "source": {
+        "city_state": {
+          "name": "Delphi",
+          "sources": ["Strabo, Geography, books 8 and 9, translated by W. Falconer and H. C. Hamilton (1856), https://www.gutenberg.org/ebooks/44885"]
+        }
+      },
+      "effects": []
+    },
+    "genoa": {
+      "source": {
+        "city_state": {
+          "name": "Genoa",
+          "sources": ["The Book of Ser Marco Polo, volume 1, translated by Henry Yule, third edition (1903), https://www.gutenberg.org/ebooks/10636"]
+        }
+      },
+      "effects": []
+    },
+    "hormuz": {
+      "source": {
+        "city_state": {
+          "name": "Hormuz",
+          "sources": ["The Book of Ser Marco Polo, volume 1, translated by Henry Yule, third edition (1903), https://www.gutenberg.org/ebooks/10636"]
+        }
+      },
+      "effects": []
+    },
+    "kano": {
+      "source": {
+        "city_state": {
+          "name": "Kano",
+          "sources": ["Heinrich Barth, Travels and Discoveries in North and Central Africa, volume 2 (1857), https://www.gutenberg.org/ebooks/76317"]
+        }
+      },
+      "effects": []
+    },
+    "khotan": {
+      "source": {
+        "city_state": {
+          "name": "Khotan",
+          "sources": ["The Book of Ser Marco Polo, volume 1, translated by Henry Yule, third edition (1903), https://www.gutenberg.org/ebooks/10636"]
+        }
+      },
+      "effects": []
+    },
+    "malacca": {
+      "source": {
+        "city_state": {
+          "name": "Malacca",
+          "sources": ["The Book of Ser Marco Polo, volume 2, translated by Henry Yule, third edition (1903), https://www.gutenberg.org/ebooks/12410"]
+        }
+      },
+      "effects": []
+    },
+    "novgorod": {
+      "source": {
+        "city_state": {
+          "name": "Novgorod",
+          "sources": ["Helen Zimmern, The Hansa Towns (1889), https://www.gutenberg.org/ebooks/39664"]
+        }
+      },
+      "effects": []
+    },
+    "samarkand": {
+      "source": {
+        "city_state": {
+          "name": "Samarkand",
+          "sources": ["The Book of Ser Marco Polo, volume 1, translated by Henry Yule, third edition (1903), https://www.gutenberg.org/ebooks/10636"]
+        }
+      },
+      "effects": []
+    },
+    "sparta": {
+      "source": {
+        "city_state": {
+          "name": "Sparta",
+          "sources": ["Strabo, Geography, books 8 and 9, translated by W. Falconer and H. C. Hamilton (1856), https://www.gutenberg.org/ebooks/44885"]
+        }
+      },
+      "effects": []
+    },
+    "timbuktu": {
+      "source": {
+        "city_state": {
+          "name": "Timbuktu",
+          "sources": ["Heinrich Barth, Travels and Discoveries in North and Central Africa, volume 4 (1858), https://www.gutenberg.org/ebooks/76319"]
+        }
+      },
+      "effects": []
+    },
+    "tlascala": {
+      "source": {
+        "city_state": {
+          "name": "Tlascala",
+          "sources": ["W. H. Prescott, History of the Conquest of Mexico, volume 2 (1843, printed 1904), https://www.gutenberg.org/ebooks/59820"]
+        }
+      },
+      "effects": []
+    },
+    "venice": {
+      "source": {
+        "city_state": {
+          "name": "Venice",
+          "sources": ["The Book of Ser Marco Polo, volume 1, translated by Henry Yule, third edition (1903), https://www.gutenberg.org/ebooks/10636"]
+        }
+      },
+      "effects": []
     }
   }
 }

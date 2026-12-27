@@ -6,13 +6,14 @@ use std::rc::Rc;
 use std::thread::sleep;
 use std::time::Duration;
 
-use eframe::egui::{Color32, Rect, vec2};
+use eframe::egui::{Color32, Key, Rect, vec2};
 use session::Session;
 use sim::Hex;
 
 use crate::table::{RULES, Table, fresh_folder};
 use crate::window::{Capture, Display, Gesture, Stage, VirtualHands, wait_for};
 
+const OWN: Color32 = Color32::from_rgb(0x1d, 0x4f, 0x91);
 const INK: Color32 = Color32::from_rgb(0x1c, 0x28, 0x33);
 const PAINT_PAUSE: Duration = Duration::from_millis(60);
 
@@ -111,32 +112,41 @@ pub struct Pair {
     pub folder: PathBuf,
 }
 
-pub fn open_both(name: &str, prepared: Option<&Session>, screen: Display) -> Pair {
+pub fn quicksave(session: &Session, folders: [&Path; 2]) {
+    for folder in folders {
+        fs::create_dir_all(folder).unwrap();
+        session.save(&folder.join("quicksave.json")).unwrap();
+    }
+}
+
+pub fn open_both(name: &str, prepared: &Session, screen: Display) -> Pair {
     open_both_under(RULES, name, prepared, screen)
 }
 
-pub fn open_both_under(
-    rules: &str,
-    name: &str,
-    prepared: Option<&Session>,
-    screen: Display,
-) -> Pair {
+pub fn open_both_under(rules: &str, name: &str, prepared: &Session, screen: Display) -> Pair {
+    let mut pair = set_up_both(rules, name, prepared, screen);
+    let Pair { stage, table, .. } = &mut pair;
+    table.key(Key::F9);
+    wait_for("the prepared game", || {
+        let top_bar = lettering(&stage.capture(), table.button("Guide"));
+        (top_bar.contrast >= 4.5).then_some(())
+    });
+    pair
+}
+
+pub fn set_up_both(rules: &str, name: &str, prepared: &Session, screen: Display) -> Pair {
     let folder = fresh_folder(name);
     let mut stage = Stage::open(&folder, screen);
     let shadow = folder.join("shadow");
-    if let Some(session) = prepared {
-        for saves in [&shadow, &stage.saves()] {
-            fs::create_dir_all(saves).unwrap();
-            session.save(&saves.join("quicksave.json")).unwrap();
-        }
-    }
+    quicksave(prepared, [&shadow, &stage.saves()]);
     let size = vec2(screen.points.0 as f32, screen.points.1 as f32);
-    let mut table = Table::open_under(rules, shadow, size);
+    let mut table = Table::setting_up(rules, shadow, size);
     let hands = Rc::new(RefCell::new(stage.hands()));
     stage.launch(rules);
-    let drawn = wait_for("the first frame", || {
+    let button = table.button("Start a new game");
+    let drawn = wait_for("the setup screen", || {
         let capture = stage.capture();
-        (cursor_marks(&capture, &table, table.app().cursor()) == 6).then_some(capture)
+        near(capture.at(button.right_center() - vec2(12.0, 0.0)), OWN, 8).then_some(capture)
     });
     let (width, height) = screen.pixels();
     assert_eq!(
@@ -160,7 +170,7 @@ pub fn measure(stage: &Stage, table: &mut Table, name: &str) {
     let kept = Path::new(env!("CARGO_TARGET_TMPDIR")).join("captures");
     fs::create_dir_all(&kept).unwrap();
     let corner = table.harness.ctx.content_rect().max;
-    table.gesture(Gesture::Point(corner - vec2(318.0, 7.0)));
+    table.gesture(Gesture::Point(corner - vec2(314.0, 7.0)));
     table.settle();
     sleep(PAINT_PAUSE);
     stage.keep_capture(&kept.join(format!("{name}.png")));

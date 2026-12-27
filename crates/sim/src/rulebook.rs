@@ -94,6 +94,15 @@ impl Rulebook {
         Some(&civilization.name)
     }
 
+    pub fn city_state_name(&self, id: &str) -> Option<&str> {
+        let city_state = self.content.city_state(id)?;
+        Some(&city_state.name)
+    }
+
+    pub fn is_city_state(&self, effects: &Effects) -> bool {
+        effects.city_state(&self.content).is_some()
+    }
+
     pub fn product(&self, id: &str) -> Option<Product<'_>> {
         let (id, entry) = self.content.entries.get_key_value(id)?;
         let (kind, cost, needs) = match &entry.source {
@@ -160,6 +169,9 @@ impl Rulebook {
             let product = self
                 .product(item)
                 .ok_or_else(|| Refusal::NoSuchBuilding(item.clone()))?;
+            if product.kind == ProductKind::Unit(UnitKind::Settler) && self.is_city_state(effects) {
+                return Err(Refusal::OneCity);
+            }
             let added = copies(&queue[..=index], item) > copies(already_queued, item);
             if added && Self::is_too_small(population, product.kind) {
                 return Err(Refusal::TooSmall);

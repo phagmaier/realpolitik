@@ -81,7 +81,7 @@ fn waiting(table: &Table) -> Vec<Subject> {
 }
 
 fn orders_for_this_turn(table: &Table, memory: &mut Memory) -> Vec<Order> {
-    let mut world = table.desk.session().world().clone();
+    let mut world = table.session().world().clone();
     let book = world.rulebook().clone();
     let mut turn = Turn::new(memory);
     let mut orders = Vec::new();
@@ -96,8 +96,15 @@ fn orders_for_this_turn(table: &Table, memory: &mut Memory) -> Vec<Order> {
 }
 
 fn is_legal(table: &Table, order: &Order) -> bool {
-    let mut world = table.desk.session().world().clone();
+    let mut world = table.session().world().clone();
     world.apply(order).is_ok()
+}
+
+fn may_come_first(table: &Table, plan: &[Order], index: usize) -> bool {
+    let mut world = table.session().world().clone();
+    let others = plan.iter().take(index).chain(&plan[index + 1..]);
+    let mut reordered = std::iter::once(&plan[index]).chain(others);
+    reordered.all(|order| world.apply(order).is_ok())
 }
 
 fn sends_an_explorer(table: &Table, order: &Order) -> bool {
@@ -153,9 +160,8 @@ pub fn play_a_turn(
     while !plan.is_empty() {
         let shown = shown(table);
         let concerns = |order: &Order| Some(subject(order)) == shown;
-        let next = plan
-            .iter()
-            .position(|order| concerns(order) && is_legal(table, order));
+        let next = (0..plan.len())
+            .find(|&index| concerns(&plan[index]) && may_come_first(table, &plan, index));
         if let Some(index) = next {
             let order = plan.remove(index);
             if scouting == Scouting::Left && sends_an_explorer(table, &order) {

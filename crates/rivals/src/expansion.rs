@@ -183,7 +183,7 @@ impl Outlook<'_> {
 impl Turn<'_> {
     pub(crate) fn settle(&mut self, outlook: &Outlook) -> Option<Decision> {
         for unit in self.waiting(outlook.observation, &[UnitKind::Settler]) {
-            let journeys = outlook.observation.map.journeys(unit);
+            let journeys = self.memory.journeys(&outlook.observation.map, unit);
             let reserved =
                 self.memory
                     .errands(outlook.observation, UnitKind::Settler, Some(unit.id));

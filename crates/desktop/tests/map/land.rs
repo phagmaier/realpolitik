@@ -1,4 +1,4 @@
-use eframe::egui::{Key, Vec2};
+use eframe::egui::Vec2;
 use serde_json::json;
 use session::Session;
 use sim::Hex;
@@ -71,8 +71,7 @@ fn real_window_shows_the_whole_name_of_a_hex() {
         let folder = format!("window-land-{screen}");
         let Pair {
             stage, mut table, ..
-        } = open_both(&folder, Some(&game), display);
-        table.key(Key::F9);
+        } = open_both(&folder, &game, display);
         for (column, name) in (1..).zip(NAMES) {
             table.point(Hands::Keyboard, hex(column));
             measure(&stage, &mut table, &format!("land-{screen}-{column}"));

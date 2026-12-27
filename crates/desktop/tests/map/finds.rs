@@ -189,8 +189,7 @@ fn real_window_shows_finds_apart_in_gray() {
         mut stage,
         mut table,
         ..
-    } = open_both_under(SHIPPED, "window-finds", Some(&country(1)), LAPTOP_SCREEN);
-    table.key(Key::F9);
+    } = open_both_under(SHIPPED, "window-finds", &country(1), LAPTOP_SCREEN);
     table.select(Hands::Keyboard, HOME, Selection::City(CityId(1)));
     table.key(Key::Escape);
     measure(&stage, &mut table, "finds-map");

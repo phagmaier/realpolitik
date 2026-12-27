@@ -443,6 +443,7 @@ pub fn definition(land: &Land) -> WorldDefinition {
                 sources: Vec::new(),
             })
             .collect(),
+        city_states: Vec::new(),
         settler: Settler {
             id: UnitId(1),
             at: land.centers(HUMAN)[0],

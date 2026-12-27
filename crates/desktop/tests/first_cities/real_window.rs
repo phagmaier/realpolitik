@@ -2,10 +2,10 @@ use std::fs;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use crate::measure::{Pair, cursor_marks, lettering, measure, near, open_both};
-use crate::played_to;
+use crate::measure::{Pair, cursor_marks, lettering, measure, near, open_both, quicksave};
 use crate::table::{Hands, Table, plan_turn};
 use crate::window::{Capture, LAPTOP, Stage, patiently, wait_for};
+use crate::{headless, played_to};
 use desktop::Selection;
 use eframe::egui::{Color32, Key, Modifiers, Rect, Vec2, vec2};
 use rivals::Memory;
@@ -16,6 +16,7 @@ const OWN: Color32 = Color32::from_rgb(0x1d, 0x4f, 0x91);
 const HALFWAY: u32 = 38;
 const LAST_ROUND: u32 = 60;
 const REPLY_PAUSE: Duration = Duration::from_millis(70);
+const NEW_ROUND: Duration = Duration::from_millis(200);
 const MOVING_ON: Duration = Duration::from_millis(400);
 const PRESS_IN_THE_WINDOW: Duration = Duration::from_millis(17);
 const CHOICE: &str = "Move on to the next decision automatically";
@@ -65,7 +66,7 @@ fn place_and_release(stage: &Stage, table: &mut Table) {
     let before = city(table);
     let id = before.city;
     let after_locking = |tile: Hex| {
-        let mut world = table.desk.session().world().clone();
+        let mut world = table.session().world().clone();
         world.apply(&Order::LockCitizen { city: id, tile }).unwrap();
         world.inspect_city(id).unwrap()
     };
@@ -98,26 +99,22 @@ fn place_and_release(stage: &Stage, table: &mut Table) {
 #[test]
 #[ignore = "needs a graphics device and the window-check shell"]
 fn the_early_rounds_in_a_real_window() {
-    rounds_match("window-rounds-early", None, HALFWAY);
+    rounds_match("window-rounds-early", &headless(), HALFWAY);
 }
 
 #[test]
 #[ignore = "needs a graphics device and the window-check shell"]
 fn the_later_rounds_in_a_real_window() {
-    rounds_match("window-rounds-late", Some(&played_to(HALFWAY)), LAST_ROUND);
+    rounds_match("window-rounds-late", &played_to(HALFWAY), LAST_ROUND);
 }
 
-fn rounds_match(name: &str, prepared: Option<&Session>, last_round: u32) {
+fn rounds_match(name: &str, prepared: &Session, last_round: u32) {
     let Pair {
         mut stage,
         mut table,
         hands,
         folder,
     } = open_both(name, prepared, LAPTOP);
-    if prepared.is_some() {
-        table.key(Key::F9);
-        sleep(REPLY_PAUSE);
-    }
     table.key(Key::F11);
     wait_for("full screen", || stage.is_full_screen().then_some(()));
     println!("rounds: full screen on {}", stage.renderer());
@@ -154,7 +151,7 @@ fn rounds_match(name: &str, prepared: Option<&Session>, last_round: u32) {
             stage.keep_capture(&picture);
             panic!("round {} differs, see {}", round(&table), picture.display());
         }
-        sleep(REPLY_PAUSE);
+        sleep(NEW_ROUND);
     }
     println!(
         "rounds: {first_round} to {last_round} with {} gestures in {:.0} s, moved on {moved_on} times, every autosave identical",
@@ -169,7 +166,7 @@ fn rounds_match(name: &str, prepared: Option<&Session>, last_round: u32) {
 fn clicks_in_a_real_window_mark_the_right_hex() {
     let Pair {
         stage, mut table, ..
-    } = open_both("window-picking", None, LAPTOP);
+    } = open_both("window-picking", &headless(), LAPTOP);
     let place = table.app().projection();
     let size = table.app().view().observation.map.size;
     let home = table.app().cursor();
@@ -200,8 +197,9 @@ fn every_screen_is_readable_in_a_real_window() {
         mut stage,
         mut table,
         ..
-    } = open_both("window-screens", Some(&prepared), LAPTOP);
+    } = open_both("window-screens", &headless(), LAPTOP);
     send_the_scout_exploring(&stage, &mut table);
+    quicksave(&prepared, [&table.folder, &stage.saves()]);
     table.key(Key::F9);
     assert_eq!(table.app().view().observation, prepared.world().observe());
     sleep(REPLY_PAUSE);

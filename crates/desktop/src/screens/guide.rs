@@ -23,7 +23,7 @@ const CONTROLS: [(&str, &str, &str); 16] = [
         "Shift+arrows, C",
     ),
     ("Zoom the map", "Wheel or pinch", "+ or −"),
-    ("Save quickly, load quickly", "Games", "F5, F9"),
+    ("Games, save or load quickly", "Games", "F10, F5, F9"),
     ("Settings, full screen", "Settings", "F2, F11"),
     ("Larger or smaller interface", "", "Ctrl with + or −"),
 ];
@@ -56,8 +56,8 @@ pub(crate) fn show(book: &Rulebook, ui: &mut Ui) {
             legend(book, ui);
             ui.add_space(4.0);
             ui.label("Your cities show citizens, turns to growth, then their work and its turns. – means no growth, ! that food is running out.");
-            ui.label("A solid blue line is your border. A dashed red line is a rival's, and small red diamonds dot the land inside it.");
-            ui.label("Round marks are your units, filled while they can act. Red diamonds are rivals. A flag ends a long walk.");
+            ui.label("A solid blue line is your border. A dashed red line is a foreign border, and small red diamonds dot the land inside it.");
+            ui.label("Round marks are your units, filled while they can act. Red diamonds are foreign. A flag ends a long walk.");
             ui.label("With a city open, a yellow square marks a citizen you placed. + and − show where one would come and leave.");
             ui.label("A dotted route or outline crosses land out of sight, where a unit may have to stop early.");
             ui.label("Pale lines are roads. Connections shows roads in use thick, open ones thin, closed or damaged ones dashed.");
