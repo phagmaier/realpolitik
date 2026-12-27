@@ -4,15 +4,16 @@
 
 ## Pickup
 
-- **Next: RP-027.** RP-031 is also unblocked. IDs name tasks; the order on this page is the order of work.
-- **Last done: RP-049** on 2026-12-26. The map [draws land that joins up](SPEC.md#drawing-the-land), in the style the owner chose from three samples. The [evidence](evidence/rp-049.md) has the figures. Before it, RP-048 marked [good city sites](evidence/rp-048.md).
-- **What would invalidate it:** a change to the generator, to who sits where, or to how rivals plan. Rerun `campaign` after one, and `generate` and `discovery` after a change to the generator or to what finds yield. Rerun `sites` after a change to what founding, a deposit or a connection gives, and the real windows of `map`, then `full_size`, after a change to how the land is drawn. Rivals now go around units they remember, so all 20 opening fingerprints differ from those before RP-026.
-- **Last measured:** panning [in RP-049](evidence/rp-049.md#speed), p95 27 ms zoomed out, and the [turn wait at round 100](evidence/rp-026.md#speed) of five generated worlds in RP-026, p95 261 ms, both on AC power. The late-game wait was last measured [in RP-025](evidence/rp-025.md#speed), on a synthetic world.
+- **Next: RP-028.** RP-031 is also unblocked. IDs name tasks; the order on this page is the order of work.
+- **Last done: RP-027** on 2026-12-27. Units, roads and buildings [cost gold every turn](rules/treasury.md), an empire that cannot pay sees its buildings close, and gold buys units and invests in buildings. The [evidence](evidence/rp-027.md) has what it did to five campaigns. Before it, RP-049 [drew the land](evidence/rp-049.md) in the style the owner chose.
+- **What would invalidate it:** a change to the generator, to who sits where, or to how rivals plan. Rerun `campaign` after one, and `generate` and `discovery` after a change to the generator or to what finds yield. Rerun `sites` after a change to what founding, a deposit or a connection gives, and the real windows of `map`, then `full_size`, after a change to how the land is drawn. Rerun `treasury` after a change to what anything costs or yields: its planner test counts closures on eight worlds. Rivals spend gold differently now, so all 20 opening fingerprints differ from those before RP-027.
+- **Last measured:** in [RP-027](evidence/rp-027.md#speed), on AC power: panning, p95 26 ms zoomed out; the turn wait at round 100 of five generated worlds, p95 391 ms; and the late-game wait on a synthetic world, p95 2.9 s.
 - **Owner build 1 is answered.** The [record](evidence/owner-build-1.md) traces every point to a task. Turn rhythm, city management and the map are the owner's high priorities; the atlas stays, but the world in it should come alive. The owner noticed nothing wrong.
 - **Known limit from RP-014:** a wider probe of seeds 200 to 299 passed the same checks except seed 206. There the other seat held 20 cities, and the rival stopped at two: its settler spent rounds 77 to 99 walking to better sites that proved taken, and never tried the one poor hill still open. Judge this with the rival's later strategy work, not by tuning to one seed.
 - **Known limits from RP-026:** some rivals [stay at one or two cities](evidence/rp-026.md#what-the-campaigns-look-like) because others take each site before their settler arrives. A foreign unit that stands in the only pass closes it for good, for the player too, until there is war. Judge both with the rival's later strategy work, not by tuning to one seed.
 - **Known limit from RP-048:** the rivals' ranking [can overlook a foreign city they have seen](evidence/rp-048.md#a-gap-in-the-rivals-ranking), and then walk a settler to a site it bars. The player's marks leave such sites out. Closing it changes rival decisions, so judge it with their later strategy work.
-- **Saves are format 12.** Older saves are refused.
+- **Known limit from RP-027:** a number key pressed right after a click on another city, while an earlier order is still unanswered, queues what the first city's list showed, but in the second city. Gold goes to the city that was shown. Settle it with RP-050, which changes production in place.
+- **Saves are format 13.** Older saves are refused.
 - **Tests use frozen rules.** Tune [the shipped rules](../content/rules.json) freely; [the copy](../scenarios/rules/first-cities.json) keeps M1's examples as they were. A task that adds a rule extends the copy only if its tests need it there.
 - **Retired unstarted:** RP-001 to RP-008 on 2026-12-25, when the owner redirected the game toward Vox Populi. Their route fixture became RP-020. Do not reuse those IDs.
 - **Review boundary:** M1 is reviewed through `898a8b6a3c65b79e55914a251210dd4fbbca8aff`. M2's review starts after it, so it also covers the RP-017 fixes. Review to a fixed end revision, never a moving branch.
@@ -54,11 +55,7 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
 
 ### The economy
 
-- [ ] **RP-027 — Make gold scarce.** No dependency. [Treasury](SPEC.md#resources-and-trade), [investment](SPEC.md#cities).
-  - Units, buildings and roads cost upkeep, and an empty treasury follows the shortfall rule. Gold buys civilians, who arrive with no movement, and invests in a building once. Rivals keep a reserve before spending, and weigh a road's upkeep against what [the connection pays](rules/passage.md#what-a-connection-pays).
-  - Check `cargo test -p lab --test treasury`: a shortfall suspends spending in the displayed order, then disbands one unit a round until solvent, never blocks the end of a turn and never leaves a debt. An investment cannot be made twice, even across a save or a changed queue.
-
-- [ ] **RP-028 — Give citizens reasons to be unhappy.** Depends on RP-027. [Happiness](SPEC.md#happiness).
+- [ ] **RP-028 — Give citizens reasons to be unhappy.** No dependency. [Happiness](SPEC.md#happiness).
   - Compare each city with public world medians. Add isolation and starvation, and let luxuries and buildings answer them. Name a cause and a remedy for every unhappy citizen. Rivals then weigh unhappiness itself, in place of the fixed values that a [road](SPEC.md#opening-economy) and a [new luxury](rules/finds.md#computer-rivals) give it now. `discovery` reports what that does to where they settle. Rebels and defecting cities wait for combat in M3.
   - Check `cargo test -p lab --test happiness`: every row of the spec's table; each need and local cause alone; and the closed pass, which moves the score only while it is closed. All seats see the same medians. A rival below 50 changes what it builds or where it settles.
 

@@ -20,10 +20,11 @@ use crate::network::{Network, Paved};
 use crate::passage::{Access, Rights, connections};
 use crate::research::{Discoveries, Research};
 use crate::resource::Holder;
+use crate::treasury::Customer;
 use crate::{
     ActorId, Connection, Content, Effects, Improved, Improvement, KnownLink, Ledger, Link, LinkId,
-    Moves, PassageRight, ProductKind, Project, Quantity, ResearchReport, Resource, RoadCondition,
-    Rulebook, SeenTile, Stocks, TileDefinition, Unit, UnitDefinition,
+    Moves, PassageRight, Payment, ProductKind, Project, Quantity, ResearchReport, Resource,
+    RoadCondition, Rulebook, SeenTile, Stocks, TileDefinition, Unit, UnitDefinition, Upkeep,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +52,14 @@ pub enum Order {
     BuyTile {
         city: CityId,
         tile: Hex,
+    },
+    BuyUnit {
+        city: CityId,
+        product: String,
+    },
+    Invest {
+        city: CityId,
+        building: String,
     },
     Improve {
         worker: UnitId,
@@ -103,6 +112,17 @@ pub enum Event {
         tile: Hex,
         cost: Quantity,
     },
+    UnitBought {
+        city: CityId,
+        unit: Unit,
+        cost: Quantity,
+    },
+    Invested {
+        city: CityId,
+        building: String,
+        cost: Quantity,
+        saved: Quantity,
+    },
     ImprovementStarted(Project),
     ResearchSet {
         queue: VecDeque<String>,
@@ -135,6 +155,7 @@ pub struct Settlement {
     pub round: u32,
     pub gold_added: Quantity,
     pub gold: Quantity,
+    pub payment: Box<Payment>,
     pub workers: u32,
     pub research: ResearchReport,
     pub spawned: Vec<Unit>,
@@ -174,6 +195,11 @@ pub enum Refusal {
     NotWorkable(Hex),
     NotOnBorder(Hex),
     InsufficientGold,
+    NotForSale(String),
+    NoRoom(UnitKind),
+    NoBuildingQueued(String),
+    InvestedBefore(String),
+    NearlyDone(String),
     Locked(String),
     InvalidResearch(String),
     NotWorker(UnitId),
@@ -242,7 +268,18 @@ impl fmt::Display for Refusal {
                 formatter,
                 "{at} must be unowned and on the city's border within three hexes"
             ),
-            Refusal::InsufficientGold => write!(formatter, "not enough gold to buy this tile"),
+            Refusal::InsufficientGold => write!(formatter, "not enough gold"),
+            Refusal::NotForSale(id) => write!(formatter, "gold cannot buy {id:?}; it buys units"),
+            Refusal::NoRoom(_) => write!(formatter, "there is no free hex for a new unit"),
+            Refusal::NoBuildingQueued(id) => {
+                write!(formatter, "{id:?} is not a building in this queue")
+            }
+            Refusal::InvestedBefore(id) => {
+                write!(formatter, "the city has already invested in {id:?}")
+            }
+            Refusal::NearlyDone(id) => {
+                write!(formatter, "{id:?} is too nearly done to invest in")
+            }
             Refusal::Locked(id) => write!(formatter, "research {id:?} first"),
             Refusal::InvalidResearch(problem) => formatter.write_str(problem),
             Refusal::NotWorker(UnitId(id)) => write!(formatter, "unit {id} is not a worker"),
@@ -577,6 +614,14 @@ impl World {
             let empire = &actor.empire;
             let map = &actor.exploration.view;
             empire.effects.validate(&rules.book.content)?;
+            let is_own = |city: &CityId| empire.cities.iter().any(|own| own.id == *city);
+            let mut built_in = empire.effects.cities_with_buildings();
+            if let Some(city) = built_in.find(|city| !is_own(city)) {
+                return Err(format!("buildings: no saved city {}", city.0));
+            }
+            if empire.gold < Quantity::ZERO {
+                return Err(format!("saved seat {}: gold is below zero", map.actor.0));
+            }
             let identity = seat.checked_sub(1 + definition.rivals.len());
             let identity = identity.map(|index| definition.city_states[index].identity.as_str());
             if empire.effects.city_state(&rules.book.content) != identity {
@@ -651,6 +696,7 @@ impl World {
                         &Stocks::new(),
                     )
                     .map_err(|e| format!("invalid saved queue in city {}: {e}", city.id.0))?;
+                city.check_investments(&rules.book, &empire.effects)?;
             }
             let is_rival = |it| it != map.actor && definition.seats().any(|seat| seat == it);
             for (&at, seen) in &map.tiles {
@@ -946,6 +992,12 @@ impl World {
                 self.reveal();
                 Ok(events)
             }
+            Order::BuyUnit { city, product } => {
+                let events = self.buy_unit(*city, product)?;
+                self.reveal();
+                Ok(events)
+            }
+            Order::Invest { city, building } => actor.invest(*city, building, &self.rules.book),
             Order::Improve {
                 worker,
                 improvement,
@@ -1006,6 +1058,45 @@ impl World {
         }
     }
 
+    fn buy_unit(&mut self, id: CityId, product: &str) -> Result<Vec<Event>, Refusal> {
+        let ConnectedCity {
+            city, resources, ..
+        } = self.connected_city(id)?;
+        let Actor {
+            empire,
+            exploration,
+            ..
+        } = &self.actors[self.seat];
+        let book = &self.rules.book;
+        let (kind, cost, at) = book.hire(
+            product,
+            &Customer {
+                city: id,
+                at: city.at,
+                population: city.population(),
+                gold: empire.gold,
+                effects: &empire.effects,
+                resources: &resources,
+                map: &exploration.view,
+            },
+        )?;
+        let supplied_by = book.needed_by(kind).map(|_| id);
+        let Actor {
+            empire,
+            exploration,
+            ..
+        } = &mut self.actors[self.seat];
+        empire.gold = empire.gold - cost;
+        city_mut(&mut empire.cities, id)?.send_off(ProductKind::Unit(kind));
+        let unit = empire.civilians.hire(kind, at, supplied_by);
+        exploration.view.units.push(unit);
+        Ok(vec![Event::UnitBought {
+            city: id,
+            unit,
+            cost,
+        }])
+    }
+
     fn controlled(&self, id: LinkId) -> Result<Link, Refusal> {
         let exploration = &self.actors[self.seat].exploration;
         let link = exploration
@@ -1033,6 +1124,11 @@ impl World {
         cities.first().map(|city| city.at)
     }
 
+    pub fn center_of(&self, id: CityId) -> Option<Hex> {
+        let mut cities = self.actors[self.seat].empire.cities.iter();
+        cities.find(|city| city.id == id).map(|city| city.at)
+    }
+
     pub fn map(&self) -> &MapView {
         &self.actors[self.seat].exploration.view
     }
@@ -1058,7 +1154,7 @@ impl World {
         let actor = exploration.view.actor;
         let discoveries = self.discoveries();
         let connections = self.connections();
-        let resources = empire.stocks(&self.rules, self.map(), &connections);
+        let resources = empire.stocks(&self.rules, &self.map().units, &connections);
         let cities: Vec<_> = empire
             .cities
             .iter()
@@ -1081,6 +1177,7 @@ impl World {
         Observation {
             round: self.round,
             gold: empire.gold,
+            upkeep: empire.upkeep(&self.rules, self.map().units.len()),
             workers: self.map().workers(),
             effects: empire.effects.clone(),
             research: empire.research.view(
@@ -1111,7 +1208,7 @@ impl World {
     fn connected_city(&self, id: CityId) -> Result<ConnectedCity<'_>, Refusal> {
         let empire = &self.actors[self.seat].empire;
         let mut connections = self.connections();
-        let mut resources = empire.stocks(&self.rules, self.map(), &connections);
+        let mut resources = empire.stocks(&self.rules, &self.map().units, &connections);
         let index = empire.cities.iter().position(|city| city.id == id);
         let index = index.ok_or(Refusal::NoSuchCity(id))?;
         Ok(ConnectedCity {
@@ -1174,14 +1271,14 @@ impl World {
                 .improve(change)
                 .expect("checked when the work began");
         }
-        actor
-            .exploration
-            .view
-            .units
-            .extend_from_slice(&settlement.spawned);
+        let units = &mut actor.exploration.view.units;
+        let disbanded = settlement.payment.disbanded;
+        units.retain(|unit| Some(unit.id) != disbanded.map(|gone| gone.id));
+        units.extend_from_slice(&settlement.spawned);
         actor.exploration.refresh(&actor.empire.civilians.projects);
         let land_grew = settlement.cities.iter().any(|city| city.claimed.is_some());
-        if land_grew || !settlement.spawned.is_empty() || !settlement.improved.is_empty() {
+        let units_changed = !settlement.spawned.is_empty() || disbanded.is_some();
+        if land_grew || units_changed || !settlement.improved.is_empty() {
             self.reveal();
         }
         settlement
@@ -1298,6 +1395,24 @@ impl Actor {
             cost,
         }])
     }
+
+    fn invest(
+        &mut self,
+        id: CityId,
+        building: &str,
+        book: &Rulebook,
+    ) -> Result<Vec<Event>, Refusal> {
+        let city = city_mut(&mut self.empire.cities, id)?;
+        let (saved, cost) = book.invest(building, &city.works(), self.empire.gold)?;
+        city.invest(building.to_owned(), saved);
+        self.empire.gold = self.empire.gold - cost;
+        Ok(vec![Event::Invested {
+            city: id,
+            building: building.to_owned(),
+            cost,
+            saved,
+        }])
+    }
 }
 
 fn city_mut(cities: &mut [City], id: CityId) -> Result<&mut City, Refusal> {
@@ -1308,7 +1423,18 @@ fn city_mut(cities: &mut [City], id: CityId) -> Result<&mut City, Refusal> {
 }
 
 impl Empire {
-    fn stocks(&self, rules: &Rules, view: &MapView, connections: &[Connection]) -> Vec<Stocks> {
+    fn upkeep(&self, rules: &Rules, units: usize) -> Upkeep {
+        if self.cities.is_empty() {
+            return Upkeep::default();
+        }
+        let roads = self.cities.iter().flat_map(|city| {
+            let land = city.territory.iter().filter(|&&at| at != city.at);
+            land.filter(|&&at| rules.tile(at).has_road())
+        });
+        rules.book.upkeep(units, roads.count())
+    }
+
+    fn stocks(&self, rules: &Rules, units: &[Unit], connections: &[Connection]) -> Vec<Stocks> {
         let cities = self.cities.iter().zip(connections);
         let holders = cities.map(|(city, connection)| Holder {
             city: city.id,
@@ -1320,7 +1446,7 @@ impl Empire {
         rules.book.stocks(
             &self.effects,
             &holders.collect::<Vec<_>>(),
-            &view.units,
+            units,
             &self.civilians.pending,
             |at| Some(rules.tile(at)),
         )
@@ -1340,13 +1466,29 @@ impl Empire {
             .zip(&connections)
             .map(|(city, connection)| city.output(rules, &self.effects, connection, round).0)
             .collect();
-        let gold_added = ledgers
+        let income = ledgers
             .iter()
             .fold(Quantity::ZERO, |sum, ledger| sum + ledger.total.gold);
-        self.gold = self.gold + gold_added;
+        let gold_before = self.gold;
+        let upkeep = self.upkeep(rules, view.units.len());
+        let effects = &mut self.effects;
+        let (payment, gold) = Payment::settle(
+            gold_before,
+            income,
+            upkeep,
+            effects,
+            &rules.book,
+            &view.units,
+        );
+        self.gold = gold;
+        let mut units = view.units.clone();
+        if let Some(gone) = payment.disbanded {
+            units.retain(|unit| unit.id != gone.id);
+            self.civilians.projects.remove(&gone.id);
+        }
         let mut science = Quantity::ZERO;
         let mut cities = Vec::with_capacity(self.cities.len());
-        let resources = self.stocks(rules, view, &connections);
+        let resources = self.stocks(rules, &units, &connections);
         let accounts = ledgers.into_iter().zip(connections).zip(resources);
         for (index, ((ledger, connection), resources)) in accounts.enumerate() {
             science = science + ledger.total.science;
@@ -1383,16 +1525,15 @@ impl Empire {
         }
         let improved = self.civilians.advance_projects();
         let spawned = self.civilians.deliver(view);
-        let workers = view.workers()
-            + spawned
-                .iter()
-                .filter(|unit| unit.kind == UnitKind::Worker)
-                .count() as u32;
+        let workers = units.iter().chain(&spawned);
+        let workers = workers.filter(|unit| unit.kind == UnitKind::Worker);
+        let workers = workers.count() as u32;
         Settlement {
             actor: view.actor,
             round,
-            gold_added,
+            gold_added: self.gold - gold_before,
             gold: self.gold,
+            payment: Box::new(payment),
             workers,
             research,
             spawned,

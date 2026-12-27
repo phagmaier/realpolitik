@@ -1,5 +1,5 @@
-use eframe::egui::{Button, ProgressBar, Ui};
-use sim::{CityView, ProductKind, Quantity, Refusal, Yield};
+use eframe::egui::{Align, Button, Layout, ProgressBar, Ui};
+use sim::{CityView, ProductKind, Purchase, Quantity, Refusal, Yield};
 
 use super::{choices, network, overview, parts};
 use crate::app::{Action, App};
@@ -19,6 +19,7 @@ pub(super) fn show(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
     });
     yields(app, ui, city, actions);
     growth(ui, city);
+    closed(ui, city);
     network::city(app, ui, city);
     if app.show_connections {
         overview::hex(app, ui);
@@ -104,6 +105,14 @@ fn growth(ui: &mut Ui, city: &CityView) {
     progress(ui, city.food_stored, city.food_to_grow, text);
 }
 
+fn closed(ui: &mut Ui, city: &CityView) {
+    if !city.closed.is_empty() {
+        let names: Vec<_> = city.closed.iter().map(|id| wording::title(id)).collect();
+        let text = format!("Closed for lack of gold: {}", names.join(", "));
+        ui.label(theme::warning(text));
+    }
+}
+
 fn is_process(view: &View, id: &str) -> bool {
     view.book
         .product(id)
@@ -149,6 +158,11 @@ fn production(app: &App, ui: &mut Ui, city: &CityView, actions: &mut Vec<Action>
                 }
             }
             ui.label(format!("{}. {name}", index + 1));
+            if index == 0 {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    investment(app, ui, city, id, actions);
+                });
+            }
         });
     }
     ui.add_space(4.0);
@@ -157,7 +171,7 @@ fn production(app: &App, ui: &mut Ui, city: &CityView, actions: &mut Vec<Action>
 
 fn current_work(view: &View, ui: &mut Ui, city: &CityView, id: &str) {
     let name = wording::title(id);
-    let Some(cost) = view.book.product(id).and_then(|product| product.cost) else {
+    let Some(cost) = view.book.cost_in(city, id) else {
         ui.label(format!("{name}, until you change it"));
         return;
     };
@@ -169,6 +183,34 @@ fn current_work(view: &View, ui: &mut Ui, city: &CityView, id: &str) {
         wording::amount(cost)
     );
     progress(ui, stored, cost, text);
+}
+
+fn investment(app: &App, ui: &mut Ui, city: &CityView, id: &str, actions: &mut Vec<Action>) {
+    let view = &app.view;
+    if city.invested.contains_key(id) {
+        ui.label(theme::quiet("gold invested"));
+        return;
+    }
+    let purchases = view.observation.purchases(&view.book, city);
+    let on_offer = |offer: &&Purchase| offer.product.id == id && offer.saves > Quantity::default();
+    let Some(offer) = purchases.iter().find(on_offer) else {
+        return;
+    };
+    let [price, saves] = [offer.price, offer.saves].map(wording::amount);
+    let button = Button::new(format!("Invest {price}")).shortcut_text("G");
+    let allowed = offer.refusal.is_none() && app.accepts_orders();
+    let name = format!("Invest {price} gold to save {saves} production");
+    let after = city.with_investment(offer);
+    let [now, then] = [city, &after].map(|city| work_time(view, city, id, "done in "));
+    let mut hint = format!("{name}: {then}, now {now}.");
+    if let Some(refusal) = &offer.refusal {
+        hint = format!("{hint} {}", wording::refusal(refusal));
+    }
+    let button = ui.add_enabled(allowed, button.small());
+    let button = button.accessible_name(name).on_disabled_hover_text(&hint);
+    if button.on_hover_text(hint).clicked() {
+        actions.push(Action::InvestIn(city.city, id.to_owned()));
+    }
 }
 
 fn land(app: &App, ui: &mut Ui, city: &CityView, actions: &mut Vec<Action>) {

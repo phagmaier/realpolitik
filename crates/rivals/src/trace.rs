@@ -18,6 +18,8 @@ pub enum Goal {
     Produce,
     Improve,
     Claim,
+    Invest,
+    Hire,
     Finish,
 }
 

@@ -7,7 +7,7 @@ use crate::atlas::{self, Land};
 use crate::symbols::{self, Symbol};
 use crate::{theme, wording};
 
-const CONTROLS: [(&str, &str, &str); 16] = [
+const CONTROLS: [(&str, &str, &str); 17] = [
     ("Next decision, then end the turn", "Blue button", "Enter"),
     ("End the turn anyway", "End turn anyway", "Shift+Enter"),
     ("Select what is on a hex", "Click", "Arrows, then Space"),
@@ -17,6 +17,11 @@ const CONTROLS: [(&str, &str, &str); 16] = [
     ("Skip, let sleep, explore, stop", "Buttons", "S, Z, E, X"),
     ("Add to a city's queue", "Buttons", "1 to 9"),
     ("Work, release or buy a hex", "Buttons", "W or B"),
+    (
+        "Invest in a building, buy a unit",
+        "Buttons",
+        "G, or H to K",
+    ),
     ("Technology tree, event log", "Research button, Log", "T, L"),
     (
         "Show yields, connections, minimap",

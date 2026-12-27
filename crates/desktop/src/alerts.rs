@@ -79,6 +79,47 @@ impl Alert {
                 ),
                 here,
             ),
+            News::Hired { city, kind, cost } => Self::note(
+                format!(
+                    "{} bought a {} for {} gold",
+                    name(*city),
+                    wording::unit(*kind).to_lowercase(),
+                    wording::amount(*cost)
+                ),
+                here,
+            ),
+            News::Invested {
+                city,
+                building,
+                cost,
+            } => Self::note(
+                format!(
+                    "{} invested {} gold in {}",
+                    name(*city),
+                    wording::amount(*cost),
+                    wording::title(building)
+                ),
+                Place::City(*city),
+            ),
+            News::Closed { city, building } => Self::urgent(
+                format!(
+                    "Too little gold: {} in {} closed",
+                    wording::title(building),
+                    name(*city)
+                ),
+                Place::City(*city),
+            ),
+            News::Reopened { city, building } => Self::note(
+                format!("{} in {} reopened", wording::title(building), name(*city)),
+                Place::City(*city),
+            ),
+            News::Disbanded { kind, .. } => Self::urgent(
+                format!(
+                    "Too little gold: a {} left",
+                    wording::unit(*kind).to_lowercase()
+                ),
+                here,
+            ),
             News::Grew { city, population } => Self::note(
                 format!("{} grew to {}", name(*city), wording::citizens(*population)),
                 Place::City(*city),

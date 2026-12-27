@@ -229,12 +229,11 @@ impl Rulebook {
     }
 
     pub fn turns_to_finish(&self, city: &CityView, id: &str) -> Option<i128> {
-        let product = self.product(id)?;
         if self.obstacle(city, id).is_some() {
             return None;
         }
         let paid = city.progress.get(id).copied().unwrap_or_default() + city.production_overflow;
-        paid.settlements_to(product.cost?, city.output.production)
+        paid.settlements_to(self.cost_in(city, id)?, city.output.production)
     }
 
     pub fn effects(&self, id: &str) -> &[Effect] {

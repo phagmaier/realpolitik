@@ -5,6 +5,7 @@ mod outlook;
 mod roads;
 mod scouting;
 mod trace;
+mod treasury;
 
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
@@ -35,13 +36,13 @@ impl<'a> Turn<'a> {
 
     pub fn next(&mut self, observation: &Observation, book: &Rulebook) -> Decision {
         self.memory.update(observation);
-        let outlook = Outlook { observation, book };
+        let outlook = Outlook::new(observation, book);
         self.research(&outlook)
             .or_else(|| self.scout(&outlook))
             .or_else(|| self.settle(&outlook))
             .or_else(|| self.produce(&outlook))
             .or_else(|| self.improve(&outlook))
-            .or_else(|| self.claim(&outlook))
+            .or_else(|| self.spend(&outlook))
             .unwrap_or_else(Decision::finish)
     }
 

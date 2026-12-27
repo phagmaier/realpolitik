@@ -5,7 +5,7 @@ use sim::{
     UnitKind, WORK_RADIUS,
 };
 
-use crate::outlook::{GOLD, HORIZON, NEW_LUXURY, Outlook, price, worth};
+use crate::outlook::{HORIZON, NEW_LUXURY, Outlook};
 use crate::trace::{Candidate, Decision, Goal, Points, ranked, resume_plan};
 use crate::{Memory, Turn};
 
@@ -63,7 +63,7 @@ fn future_settler(from: Hex) -> Unit {
 pub fn best_known_site(observation: &Observation, book: &Rulebook, memory: &Memory) -> Option<Hex> {
     let capital = observation.cities.first()?.at;
     let journeys = observation.map.journeys(future_settler(capital));
-    let outlook = Outlook { observation, book };
+    let outlook = Outlook::new(observation, book);
     let none = BTreeSet::new();
     let sites = outlook.sites(&journeys, memory, &none, None, Caution::AvoidSuspected);
     sites.first().map(|site| site.item)
@@ -75,7 +75,7 @@ pub fn sites_worth_settling(
     journeys: &Journeys,
     reserved: &BTreeSet<Hex>,
 ) -> Vec<Hex> {
-    let outlook = Outlook { observation, book };
+    let outlook = Outlook::new(observation, book);
     let nothing_learned = Memory::default();
     let caution = Caution::AvoidSuspected;
     let mut sites = outlook.sites(journeys, &nothing_learned, reserved, None, caution);
@@ -241,51 +241,5 @@ impl Turn<'_> {
             };
         }
         None
-    }
-
-    pub(crate) fn claim(&mut self, outlook: &Outlook) -> Option<Decision> {
-        let seen = outlook.observation;
-        let affordable = seen
-            .cities
-            .iter()
-            .filter(|city| city.purchase_cost <= seen.gold);
-        let known_luxuries = outlook.owned_luxuries();
-        let options = ranked(affordable.flat_map(|city| {
-            let mut land = outlook.land(city);
-            let before = worth(outlook.next_size(city, outlook.effects(), &land));
-            let cost = price(city.purchase_cost, GOLD);
-            let known_luxuries = &known_luxuries;
-            seen.claimable(city)
-                .filter_map(|at| {
-                    let tile = outlook.book.with_deposit(outlook.tile(at)?);
-                    let luxuries = outlook.luxuries([tile]);
-                    let is_new = !luxuries.is_subset(known_luxuries);
-                    land.push(tile);
-                    let after = worth(outlook.next_size(city, outlook.effects(), &land));
-                    land.pop();
-                    let gain = after - before + Points::from(is_new) * NEW_LUXURY;
-                    let score = gain * HORIZON * 100 / cost;
-                    (score >= 100).then_some(Candidate {
-                        item: (at, city.city),
-                        score,
-                        factors: [("yields", gain), ("cost", cost)],
-                    })
-                })
-                .collect::<Vec<_>>()
-        }));
-        let (tile, city) = options.first()?.item;
-        let options: Vec<_> = options
-            .into_iter()
-            .map(|option| Candidate {
-                item: option.item.0,
-                score: option.score,
-                factors: option.factors,
-            })
-            .collect();
-        Some(Decision::new(
-            Goal::Claim,
-            Order::BuyTile { city, tile },
-            &options,
-        ))
     }
 }

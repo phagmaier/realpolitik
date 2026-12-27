@@ -226,7 +226,17 @@ fn every_choice_shows_its_time_and_what_the_ledger_would_gain() {
                 let button = table.button(&name);
                 let panel = table.app().projection().area.right();
                 assert!(button.left() > panel, "{context}: {button}");
-                assert_eq!(button.right(), LAPTOP.x - PANEL_MARGIN, "{context}");
+                let edge = LAPTOP.x - PANEL_MARGIN;
+                if let ProductKind::Unit(_) = product.kind {
+                    let price = 3 * product.cost.unwrap().hundredths() / 100;
+                    let name = format!("Buy a {} for {price} gold", product.id);
+                    let tag = table.button(&name);
+                    assert_eq!(tag.right(), edge, "{context}");
+                    assert!(button.right() < tag.left(), "{context}: {button}, {tag}");
+                    assert!(table.painted_in(tag).contains(&price.to_string()));
+                } else {
+                    assert_eq!(button.right(), edge, "{context}");
+                }
                 let mut drawn = table.painted_in(button);
                 drawn.retain(|text| text.parse::<u8>().is_err() || text.starts_with('+'));
                 drawn.sort();
@@ -276,13 +286,17 @@ fn banner(table: &Table, at: Hex) -> Vec<String> {
     banner_above(table, at, 1.5)
 }
 
-fn banner_above(table: &Table, at: Hex, row: f32) -> Vec<String> {
+fn banner_place(table: &Table, at: Hex, row: f32) -> Rect {
     let place = table.app().projection();
     let middle = place.center_of(at);
-    let below = Rect::from_min_max(
+    Rect::from_min_max(
         middle - vec2(place.radius * 2.0, 0.0),
         middle + vec2(place.radius * 2.0, place.radius * row),
-    );
+    )
+}
+
+fn banner_above(table: &Table, at: Hex, row: f32) -> Vec<String> {
+    let below = banner_place(table, at, row);
     let mut texts = table.map_texts();
     texts.retain(|(_, rect)| below.contains(rect.center()));
     texts.into_iter().map(|(text, _)| text).collect()
@@ -352,7 +366,11 @@ fn a_banner_says_less_from_far_away_and_never_runs_into_the_yields() {
             amounts.push(shown);
             let context = format!("zoom {level}, yields {with_yields}");
             assert_eq!(overlapping(&texts), None, "{context}");
-            for (text, rect) in texts.iter().filter(|(text, _)| short.contains(text)) {
+            let own = |(text, rect): &&(String, Rect)| {
+                short.contains(text)
+                    && banner_place(&table, capital.at, row).contains(rect.center())
+            };
+            for (text, rect) in texts.iter().filter(own) {
                 assert!(rect.height() >= 14.0, "{text} is {} high", rect.height());
             }
             table.key(Key::Plus);

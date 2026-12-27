@@ -593,7 +593,7 @@
       ]
     },
     "workshop": {
-      "source": { "building": { "cost": 30 } },
+      "source": { "building": { "cost": 30, "upkeep": 1 } },
       "effects": [
         { "kind": { "yield": "production" }, "amount": { "flat": 3 } },
         { "kind": { "grant": "worker" }, "amount": { "flat": 1 } }
@@ -699,15 +699,15 @@
       "effects": []
     },
     "cistern": {
-      "source": { "building": { "cost": 28, "requires_unlock": true } },
+      "source": { "building": { "cost": 28, "upkeep": 1, "requires_unlock": true } },
       "effects": [{ "kind": { "yield": "food" }, "amount": { "flat": 3 } }]
     },
     "ledger_house": {
-      "source": { "building": { "cost": 30, "requires_unlock": true } },
+      "source": { "building": { "cost": 30, "upkeep": 1, "requires_unlock": true } },
       "effects": [{ "kind": { "yield": "science" }, "amount": { "flat": 2 } }]
     },
     "bellows": {
-      "source": { "building": { "cost": 36, "requires_unlock": true } },
+      "source": { "building": { "cost": 36, "upkeep": 2, "requires_unlock": true } },
       "effects": [{ "kind": { "yield": "production" }, "amount": { "percent": 15 } }]
     },
     "weigh_house": {
@@ -722,12 +722,18 @@
       ]
     },
     "survey_hall": {
-      "source": { "building": { "cost": 52, "requires_unlock": true } },
+      "source": { "building": { "cost": 52, "upkeep": 2, "requires_unlock": true } },
       "effects": [{ "kind": { "yield": "science" }, "amount": { "percent": 25 } }]
     },
     "day_labor": {
       "source": "process",
       "effects": [{ "kind": { "yield": "gold" }, "amount": { "percent": 25 } }]
+    },
+    "upkeep": {
+      "source": {
+        "upkeep": { "free_units": 4, "gold_per_unit": 1, "road_hexes_per_gold": 2 }
+      },
+      "effects": []
     },
     "connection": {
       "source": "connection",

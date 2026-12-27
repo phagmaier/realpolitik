@@ -8,7 +8,7 @@ Settle one empire completely before the next actor acts.
 
 1. **Observe connections.** Recompute every city's [connection](passage.md) once. Use that answer for the whole settlement, and report it with the city.
 2. **Collect.** Compute every city's yields from the state before this settlement. Record each source in the ledger.
-3. **Pay.** Add income and subtract upkeep. If the treasury would fall below zero, apply the [shortfall rule](../SPEC.md#resources-and-trade).
+3. **Pay.** Add income and subtract [upkeep](treasury.md#upkeep). If the treasury would fall below zero, apply the [shortfall rule](treasury.md#shortfall).
 4. **Resolve cities**, in stable city ID order: food and growth, then production, then border growth.
 5. **Resolve the empire:** research, culture, faith, great people, golden age progress and timers.
 6. **Refresh units:** healing, then movement.

@@ -1,9 +1,10 @@
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::content::{Amount, Condition, Content, Count, Effect, Kind, Source, Yield};
-use crate::{CityId, Improvement, Quantity, Refusal, Yields};
+use crate::{Bill, CityId, Improvement, Quantity, Refusal, Yields};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -16,6 +17,8 @@ pub struct Effects {
 struct State {
     acquired: BTreeMap<String, u32>,
     buildings: BTreeMap<CityId, BTreeSet<String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    closed: BTreeMap<CityId, BTreeSet<String>>,
     grants_paid: BTreeSet<String>,
     workers: u32,
 }
@@ -51,6 +54,8 @@ pub struct LedgerLine {
     pub amount: Amount<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<Yield>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub upkeep: bool,
 }
 
 impl Effects {
@@ -94,6 +99,7 @@ impl Effects {
                         | Source::Ruins
                         | Source::Process
                         | Source::Connection
+                        | Source::Upkeep(_)
                         | Source::Civilization(_)
                 )
             {
@@ -110,6 +116,12 @@ impl Effects {
         for buildings in state.buildings.values() {
             for id in buildings {
                 check(id, "buildings", true)?;
+            }
+        }
+        for (city, closed) in &state.closed {
+            let stands = |id: &String| self.buildings(*city).contains(id);
+            if closed.is_empty() || !closed.iter().all(|id| stands(id) && content.upkeep(id) > 0) {
+                return Err(format!("closed: wrong buildings for city {}", city.0));
             }
         }
         let mut workers = 0;
@@ -158,6 +170,7 @@ impl Effects {
                 | Source::Ruins
                 | Source::Process
                 | Source::Connection
+                | Source::Upkeep(_)
                 | Source::Civilization(_)
                 | Source::CityState(_),
                 _,
@@ -190,6 +203,10 @@ impl Effects {
         Some((with, free_workers))
     }
 
+    pub(crate) fn cities_with_buildings(&self) -> impl Iterator<Item = CityId> {
+        self.state.buildings.keys().copied()
+    }
+
     pub fn has(&self, id: &str) -> bool {
         self.state.acquired.contains_key(id)
     }
@@ -208,6 +225,10 @@ impl Effects {
             if let Some(buildings) = self.state.buildings.get_mut(&city) {
                 buildings.remove(id);
             }
+            if let Some(closed) = self.state.closed.get_mut(&city) {
+                closed.remove(id);
+                self.state.closed.retain(|_, closed| !closed.is_empty());
+            }
         } else {
             self.state.acquired.remove(id);
         }
@@ -222,6 +243,39 @@ impl Effects {
         self.state.buildings.get(&city).unwrap_or(&EMPTY)
     }
 
+    pub(crate) fn closed(&self, city: CityId) -> &BTreeSet<String> {
+        static NONE: BTreeSet<String> = BTreeSet::new();
+        self.state.closed.get(&city).unwrap_or(&NONE)
+    }
+
+    pub(crate) fn close_only<'a>(&mut self, bills: impl Iterator<Item = &'a Bill>) {
+        self.state.closed.clear();
+        for bill in bills {
+            let closed = self.state.closed.entry(bill.city).or_default();
+            closed.insert(bill.building.clone());
+        }
+    }
+
+    pub(crate) fn bills(&self, content: &Content) -> Vec<Bill> {
+        let standing = self.state.buildings.iter();
+        let standing = standing.flat_map(|(&city, ids)| ids.iter().map(move |id| (city, id)));
+        let bills = standing.map(|(city, id)| Bill {
+            city,
+            building: id.clone(),
+            gold: Quantity::whole(content.upkeep(id).into()),
+        });
+        let mut bills: Vec<_> = bills.filter(|bill| bill.gold > Quantity::ZERO).collect();
+        bills.sort_by(|one, other| {
+            let rank = |bill: &Bill| (Reverse(bill.gold), Reverse(bill.city));
+            (rank(one), &one.building).cmp(&(rank(other), &other.building))
+        });
+        bills
+    }
+
+    fn is_open(&self, city: CityId, building: &str) -> bool {
+        self.buildings(city).contains(building) && !self.closed(city).contains(building)
+    }
+
     fn active(&self, id: &str, source: &Source, situation: Situation) -> bool {
         let Situation { city, round, .. } = situation;
         match source {
@@ -233,9 +287,10 @@ impl Effects {
             | Source::NaturalWonder { .. }
             | Source::Ruins
             | Source::Process
+            | Source::Upkeep(_)
             | Source::Civilization(_)
             | Source::CityState(_) => false,
-            Source::Building { .. } => self.buildings(city).contains(id),
+            Source::Building { .. } => self.is_open(city, id),
             Source::Technology(_) | Source::Policy => self
                 .state
                 .acquired
@@ -285,11 +340,12 @@ impl Effects {
                     of: kind,
                     amount: Amount::Flat(value),
                     from: None,
+                    upkeep: false,
                 });
             }
         }
         let holds = |condition: &Condition| match condition {
-            Condition::Building(id) => self.buildings(situation.city).contains(id),
+            Condition::Building(id) => self.is_open(situation.city, id),
             Condition::GoldenAge => content.entries.iter().any(|(id, entry)| {
                 matches!(entry.source, Source::GoldenAge { .. })
                     && self.active(id, &entry.source, situation)
@@ -324,6 +380,19 @@ impl Effects {
                     of: kind,
                     amount,
                     from: None,
+                    upkeep: false,
+                });
+            }
+        }
+        for id in self.buildings(situation.city) {
+            let upkeep = content.upkeep(id);
+            if upkeep > 0 && self.is_open(situation.city, id) {
+                lines.push(LedgerLine {
+                    source: id.clone(),
+                    of: Yield::Gold,
+                    amount: Amount::Flat(-i64::from(upkeep)),
+                    from: None,
+                    upkeep: true,
                 });
             }
         }
@@ -335,16 +404,18 @@ impl Ledger {
     fn from_lines(lines: Vec<LedgerLine>) -> Self {
         let mut flat = [0; 5];
         let mut percent = [100; 5];
+        let mut owed = [0; 5];
         for line in &lines {
             let index = line.of as usize;
             match line.amount {
+                Amount::Flat(value) if line.upkeep => owed[index] += value,
                 Amount::Flat(value) => flat[index] += value,
                 Amount::Percent(value) => percent[index] += value,
             }
         }
         let yield_of = |kind: Yield| {
             let i = kind as usize;
-            Quantity(i128::from(flat[i]) * i128::from(percent[i]))
+            Quantity(i128::from(flat[i]) * i128::from(percent[i])) + Quantity::whole(owed[i])
         };
         let total = Output {
             food: yield_of(Yield::Food),
@@ -370,6 +441,7 @@ impl Ledger {
                 of: *kind,
                 amount: Amount::Percent(share),
                 from: Some(Yield::Production),
+                upkeep: false,
             });
         }
         self

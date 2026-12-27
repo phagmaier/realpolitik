@@ -15,6 +15,7 @@ pub struct Content {
     pub(crate) unlocked_by: BTreeMap<String, String>,
     pub(crate) improvements: BTreeSet<Improvement>,
     pub(crate) resources: BTreeMap<Resource, Deposit>,
+    pub(crate) rates: Option<Rates>,
     needs: Vec<(UnitKind, Resource)>,
 }
 
@@ -30,6 +31,8 @@ pub(crate) struct Entry {
 pub(crate) enum Source {
     Building {
         cost: NonZeroU32,
+        #[serde(default)]
+        upkeep: u16,
         #[serde(default)]
         requires_unlock: bool,
     },
@@ -57,11 +60,20 @@ pub(crate) enum Source {
     Policy,
     Process,
     Connection,
+    Upkeep(Rates),
     GoldenAge {
         rounds: NonZeroU16,
     },
     Civilization(Civilization),
     CityState(CityState),
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Rates {
+    pub free_units: u16,
+    pub gold_per_unit: u16,
+    pub road_hexes_per_gold: NonZeroU16,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -236,10 +248,15 @@ impl Content {
                 _ => None,
             })
             .collect();
+        let rates = sources().find_map(|(_, source)| match source {
+            Source::Upkeep(rates) => Some(*rates),
+            _ => None,
+        });
         let mut content = Self {
             unlocked_by: BTreeMap::new(),
             improvements,
             resources,
+            rates,
             needs,
             entries: file.entries,
         };
@@ -360,6 +377,13 @@ impl Content {
             .map(|&(_, resource)| resource)
     }
 
+    pub(crate) fn upkeep(&self, building: &str) -> u16 {
+        match self.entries.get(building).map(|entry| &entry.source) {
+            Some(Source::Building { upkeep, .. }) => *upkeep,
+            _ => 0,
+        }
+    }
+
     pub(crate) fn is_building(&self, id: &str) -> bool {
         self.entries
             .get(id)
@@ -473,8 +497,29 @@ impl Content {
     fn validate_graph(&self) -> Result<(), String> {
         let mut trained = BTreeSet::new();
         let mut road = None;
+        let mut rates = None;
         for (id, entry) in &self.entries {
             match &entry.source {
+                Source::Upkeep(_) => {
+                    if !entry.effects.is_empty() {
+                        return Err(format!("entries.{id}.effects: upkeep has no effects"));
+                    }
+                    if let Some(earlier) = rates.replace(id) {
+                        return Err(format!(
+                            "entries.{id}.source.upkeep: {earlier:?} sets the rates already"
+                        ));
+                    }
+                }
+                Source::Building { upkeep: 1.., .. }
+                    if entry
+                        .effects
+                        .iter()
+                        .any(|effect| matches!(effect.kind, Kind::Yield(Yield::Gold))) =>
+                {
+                    return Err(format!(
+                        "entries.{id}.source.building.upkeep: a building that yields gold has none"
+                    ));
+                }
                 Source::Road { .. } => {
                     if !entry.effects.is_empty() {
                         return Err(format!("entries.{id}.effects: a road has no effects"));

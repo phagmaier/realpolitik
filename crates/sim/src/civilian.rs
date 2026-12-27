@@ -125,6 +125,10 @@ fn take_nearest(places: &mut Vec<Hex>, to: Hex) -> Option<Hex> {
     Some(places.swap_remove(index))
 }
 
+pub(crate) fn nearest_place(view: &MapView, kind: UnitKind, to: Hex) -> Option<Hex> {
+    take_nearest(&mut open_places(view, kind), to)
+}
+
 impl Civilians {
     pub(crate) fn new(view: &MapView) -> Self {
         Self {
@@ -205,6 +209,24 @@ impl Civilians {
         });
     }
 
+    fn new_id(&mut self) -> UnitId {
+        while self.starting_ids.contains(&UnitId(self.next_id)) {
+            self.next_id += 1;
+        }
+        self.next_id += 1;
+        UnitId(self.next_id - 1)
+    }
+
+    pub(crate) fn hire(&mut self, kind: UnitKind, at: Hex, supplied_by: Option<CityId>) -> Unit {
+        Unit {
+            id: self.new_id(),
+            at,
+            kind,
+            movement: Moves::ZERO,
+            supplied_by,
+        }
+    }
+
     pub(crate) fn deliver(&mut self, view: &MapView) -> Vec<Unit> {
         let mut spawned = Vec::new();
         let mut waiting = VecDeque::new();
@@ -221,17 +243,13 @@ impl Civilians {
             while delivery.count > 0
                 && let Some(at) = take_nearest(places, delivery.at)
             {
-                while self.starting_ids.contains(&UnitId(self.next_id)) {
-                    self.next_id += 1;
-                }
                 spawned.push(Unit {
-                    id: UnitId(self.next_id),
+                    id: self.new_id(),
                     at,
                     kind: delivery.kind,
                     movement: delivery.kind.allowance(),
                     supplied_by: delivery.supplied_by,
                 });
-                self.next_id += 1;
                 delivery.count -= 1;
             }
             if delivery.count > 0 {

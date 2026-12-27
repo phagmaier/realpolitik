@@ -84,6 +84,10 @@ pub(crate) enum Action {
     Work,
     WorkAsShown { locked: Vec<Hex> },
     Buy,
+    Invest,
+    InvestIn(CityId, String),
+    BuyListed(usize),
+    BuyUnit(CityId, String),
     Build(usize),
     Proceed,
     EndTurn,
@@ -849,6 +853,16 @@ impl App {
             let locked = self.locked_tiles();
             return Action::WorkAsShown { locked };
         }
+        if let Action::Invest = action
+            && let Some((city, building)) = self.current_work()
+        {
+            return Action::InvestIn(city, building);
+        }
+        if let Action::BuyListed(index) = action
+            && let Some((city, unit)) = self.listed_for_sale(index)
+        {
+            return Action::BuyUnit(city, unit);
+        }
         if let Action::Build(index) = action
             && let Some(city) = self.selected_city()
             && let Some((product, None)) = screens::choices::options(&self.view, city).get(index)
@@ -856,6 +870,32 @@ impl App {
             return Action::Enqueue(product.id.to_owned());
         }
         action
+    }
+
+    fn current_work(&self) -> Option<(CityId, String)> {
+        let city = self.selected_city()?;
+        Some((city.city, city.queue.first()?.clone()))
+    }
+
+    fn listed_for_sale(&self, index: usize) -> Option<(CityId, String)> {
+        let city = self.selected_city()?;
+        let units = screens::choices::units_for_sale(&self.view, city);
+        let unit = units.get(index)?;
+        Some((city.city, unit.product.id.to_owned()))
+    }
+
+    fn invest(&mut self, work: Option<(CityId, String)>) {
+        if let Some((city, building)) = work {
+            self.send(Command::Play(Order::Invest { city, building }));
+        } else if self.selected_city().is_some() {
+            self.say(wording::ONLY_BUILDINGS_TAKE_GOLD);
+        }
+    }
+
+    fn buy_unit(&mut self, unit: Option<(CityId, String)>) {
+        if let Some((city, product)) = unit {
+            self.send(Command::Play(Order::BuyUnit { city, product }));
+        }
     }
 
     fn locked_tiles(&self) -> Vec<Hex> {
@@ -977,6 +1017,10 @@ impl App {
                     self.send(Command::Play(Order::BuyTile { city, tile }));
                 }
             }
+            Action::Invest => self.invest(self.current_work()),
+            Action::InvestIn(city, building) => self.invest(Some((city, building))),
+            Action::BuyListed(index) => self.buy_unit(self.listed_for_sale(index)),
+            Action::BuyUnit(city, product) => self.buy_unit(Some((city, product))),
             Action::Build(index) => self.set_queue(|view, city| {
                 let options = screens::choices::options(view, city);
                 let (product, refusal) = options.get(index)?;
@@ -1127,6 +1171,8 @@ impl App {
         ]
         .iter()
         .position(|&number| number == key);
+        let to_buy = screens::choices::BUY_KEYS;
+        let to_buy = to_buy.iter().position(|&letter| letter == key);
         match key {
             Key::Space if !self.had_focus => Some(Action::Press(self.cursor)),
             Key::C => Some(Action::Center),
@@ -1141,6 +1187,8 @@ impl App {
             Key::X => Some(Action::StopMoving),
             Key::W => Some(Action::Work),
             Key::B => Some(Action::Buy),
+            Key::G => Some(Action::Invest),
+            _ if to_buy.is_some() => to_buy.map(Action::BuyListed),
             _ => option.map(Action::Build),
         }
     }

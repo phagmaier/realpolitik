@@ -4,7 +4,7 @@ use std::fmt;
 
 use sim::{CityView, Hex, Improvement, Order, Product, ProductKind, Quantity, UnitKind, Unlocked};
 
-use crate::outlook::{FOOD, HORIZON, Job, Outlook, PRODUCTION, SCIENCE, price, worth};
+use crate::outlook::{FOOD, HORIZON, Job, Outlook, PRODUCTION, SCIENCE, price};
 use crate::trace::{Candidate, Decision, Goal, Points, ranked, resume_plan};
 use crate::{Memory, Turn};
 
@@ -17,7 +17,7 @@ struct Worth {
     openings: Vec<Vec<Job>>,
 }
 
-fn is_soldier(product: ProductKind) -> bool {
+pub(crate) fn is_soldier(product: ProductKind) -> bool {
     matches!(product, ProductKind::Unit(kind) if !kind.same_slot(UnitKind::Settler))
 }
 
@@ -36,8 +36,8 @@ impl Outlook<'_> {
             .iter()
             .map(|city| {
                 let land = self.land(city);
-                worth(self.next_size(city, &with, &land))
-                    - worth(self.next_size(city, self.effects(), &land))
+                self.worth(self.next_size(city, &with, &land))
+                    - self.worth(self.next_size(city, self.effects(), &land))
             })
             .sum();
         let mut buildings = 0;
@@ -111,8 +111,8 @@ impl Outlook<'_> {
                 let land = self.land(city);
                 let usual = self.forecast(city, city.population, self.effects(), &land);
                 let spent = price(usual.total.production, PRODUCTION);
-                let before = worth(usual.total);
-                let after = worth(self.book.convert(usual, product.id).total);
+                let before = self.worth(usual.total);
+                let after = self.worth(self.book.convert(usual, product.id).total);
                 (after - before, spent)
             }
         }
@@ -200,7 +200,8 @@ impl Turn<'_> {
                 continue;
             }
             let products = outlook.book.products(city, outlook.effects());
-            let products = products.filter(|product| !is_soldier(product.kind));
+            let products = products
+                .filter(|&product| !is_soldier(product.kind) && outlook.could_keep(city, product));
             let options = ranked(products.map(|product| {
                 let (gain, cost) = outlook.product_worth(self.memory, city, product);
                 Candidate {

@@ -5,6 +5,9 @@ use sim::{
 
 use crate::app::Walk;
 
+pub(crate) const ONLY_BUILDINGS_TAKE_GOLD: &str =
+    "Gold can only be invested in a building in the queue.";
+
 pub(crate) fn name(id: &str) -> String {
     id.replace('_', " ")
 }
@@ -210,6 +213,13 @@ pub(crate) fn refusal(refusal: &Refusal) -> String {
         Refusal::TooSmall => "needs four citizens".into(),
         Refusal::NoResource(resource) => format!("no {} to spare here", name(resource.id())),
         Refusal::InsufficientGold => "not enough gold".into(),
+        Refusal::NotForSale(id) => format!("gold cannot buy {}", title(id)),
+        Refusal::NoRoom(kind) => {
+            format!("no free hex for a new {}", unit(*kind).to_lowercase())
+        }
+        Refusal::NoBuildingQueued(_) => return ONLY_BUILDINGS_TAKE_GOLD.into(),
+        Refusal::InvestedBefore(id) => format!("gold is already invested in {}", title(id)),
+        Refusal::NearlyDone(id) => format!("{} is nearly done", title(id)),
         other => other.to_string(),
     };
     format!("{}.", capitalized(&text))

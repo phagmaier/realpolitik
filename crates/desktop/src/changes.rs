@@ -1,5 +1,6 @@
-use sim::{CityView, Output, Prospect, Quantity, Rulebook, UnitKind, Yield};
+use sim::{CityView, Output, ProductKind, Prospect, Quantity, UnitKind, Yield};
 
+use crate::desk::View;
 use crate::symbols::{self, Symbol};
 use crate::wording;
 
@@ -56,9 +57,16 @@ pub(crate) fn left_over_in(city: &CityView) -> Vec<Figure> {
 }
 
 pub(crate) fn yields(before: &CityView, after: &CityView) -> Vec<Figure> {
+    yields_less(Quantity::default(), before, after)
+}
+
+fn yields_less(upkeep: Quantity, before: &CityView, after: &CityView) -> Vec<Figure> {
     let changes = YIELDS.into_iter().map(|kind| {
         let change = left_over(after, kind) - left_over(before, kind);
-        (kind, change)
+        match kind {
+            Yield::Gold => (kind, change - upkeep),
+            _ => (kind, change),
+        }
     });
     changes
         .filter(|&(_, change)| change != Quantity::default())
@@ -66,7 +74,14 @@ pub(crate) fn yields(before: &CityView, after: &CityView) -> Vec<Figure> {
         .collect()
 }
 
-pub(crate) fn promised(book: &Rulebook, prospect: &Prospect) -> Vec<Figure> {
+pub(crate) fn upkeep_of_units(view: &View, more: usize) -> Quantity {
+    let units = view.observation.map.units.len();
+    let cost = |units| view.book.upkeep(units, 0).units;
+    cost(units + more) - cost(units)
+}
+
+pub(crate) fn promised(view: &View, product: ProductKind, prospect: &Prospect) -> Vec<Figure> {
+    let book = &view.book;
     let Prospect {
         without,
         with,
@@ -93,7 +108,11 @@ pub(crate) fn promised(book: &Rulebook, prospect: &Prospect) -> Vec<Figure> {
         })
     });
     let mut figures: Vec<_> = citizens.into_iter().chain(reserved).collect();
-    figures.extend(yields(without, with));
+    let units = match product {
+        ProductKind::Unit(_) => 1,
+        _ => *free_workers as usize,
+    };
+    figures.extend(yields_less(upkeep_of_units(view, units), without, with));
     figures.extend(workers);
     figures
 }

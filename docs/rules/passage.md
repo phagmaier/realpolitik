@@ -73,7 +73,7 @@ A connected city other than the capital earns 2 gold at each settlement, plus 1 
 
 - Counting in threes, like isolation below, makes one step easy to remember: every third citizen is worth a gold while connected and is unhappy while not.
 - Vox Populi also counts the capital's size. We leave that out, so the ledger of a city depends on that city alone.
-- These are starting values. Weigh them against road upkeep once [the treasury](../SPEC.md#resources-and-trade) charges it.
+- [A road costs](treasury.md#upkeep) the owner of the land 1 gold for every two hexes. Four hexes are therefore paid for at once, and every three citizens pay for two more. A longer road can still be worth it for the resources it shares and the citizens it contents. All these are starting values.
 
 ## What isolation changes
 

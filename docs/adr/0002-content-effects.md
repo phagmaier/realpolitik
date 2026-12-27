@@ -62,6 +62,8 @@ An improvement marked `only_on_deposit` can be built only where it connects a de
 
 A `natural_wonder` entry gives its ground, mountain or coast, and its climates. Its effects are flat yields that its hex has from the start.
 
+A building may name its `upkeep`, the gold it costs each turn. That is a field and not an effect, because it is owed at settlement and [what cannot be paid for closes](../rules/treasury.md#shortfall). A building that yields gold may not have any. One `upkeep` entry, without effects, gives the rates for units and roads: how many units are free, the gold for each one more, and how many road hexes cost 1 gold. Rules without it charge for neither.
+
 A `ruins` entry is one thing that ruins may hold. It has one effect, paid to whoever enters: `{"pay": "gold"}` adds to a store once, where `yield` would add to every settlement; `chart` shows the land within so many hexes; `{"grant": "citizen"}` adds to the capital. One entry must pay gold, so that there is always something any finder can use. [Things to find](../rules/finds.md#ruins) says who gets what.
 
 A `connection` entry applies to each city that [reaches its capital over links](../rules/passage.md#what-a-connection-pays). It may only change yields. An effect counts the city's citizens in whole groups through `"per": {"citizens": 3}`.

@@ -16,17 +16,19 @@ use eframe::egui::{
     Align, Area, Button, Frame, Id, Layout, Margin, Order as Layer, Panel, Popup, Rect, RichText,
     ScrollArea, Stroke, Ui, Vec2, pos2, vec2,
 };
-use sim::{Quantity, Yield};
+use sim::{Bill, Quantity, Yield};
 
 use crate::app::{Action, App, Page, Screen, Selection};
 use crate::changes::output_of;
 use crate::decisions;
+use crate::desk::View;
 use crate::{symbols, theme, wording};
 
 const SIDE_WIDTH: f32 = 320.0;
 const TOP_HEIGHT: f32 = 40.0;
 const ALERT_WIDTH: f32 = 290.0;
 const ALERT_MARGIN: f32 = 10.0;
+const POPUP_MARGIN: f32 = 24.0;
 
 pub(crate) fn top_bar(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
     let frame = Frame::new()
@@ -102,11 +104,15 @@ fn research_summary(app: &App) -> String {
 }
 
 fn empire_yield(app: &App, ui: &mut Ui, kind: Yield, actions: &mut Vec<Action>) {
-    let observation = &app.view.observation;
+    let view = &app.view;
+    let observation = &view.observation;
     let cities = &observation.cities;
-    let income = cities.iter().fold(Quantity::default(), |sum, city| {
-        sum + output_of(&city.output, kind)
-    });
+    let income = match kind {
+        Yield::Gold => observation.gold_each_turn(&view.book),
+        _ => cities.iter().fold(Quantity::default(), |sum, city| {
+            sum + output_of(&city.output, kind)
+        }),
+    };
     parts::icon(ui, symbols::of_yield(kind), 8.0, theme::INK);
     let name = wording::yield_name(kind);
     let text = match kind {
@@ -117,35 +123,114 @@ fn empire_yield(app: &App, ui: &mut Ui, kind: Yield, actions: &mut Vec<Action>) 
         ),
         _ => wording::signed(income),
     };
-    let total = parts::named(
-        ui.add(Button::new(theme::strong(text))),
-        &format!("Empire {name}"),
-    );
+    let is_short = kind == Yield::Gold && shortfall(view).is_some();
+    let text = if is_short {
+        theme::warning(text)
+    } else {
+        theme::strong(text)
+    };
+    let total = parts::named(ui.add(Button::new(text)), &format!("Empire {name}"));
+    let height = ui.ctx().content_rect().bottom() - total.rect.bottom() - POPUP_MARGIN;
     Popup::from_toggle_button_response(&total)
         .width(260.0)
         .show(|ui| {
             ui.set_width(260.0);
-            ui.label(theme::strong(format!(
-                "{} each turn",
-                wording::capitalized(name)
-            )));
-            for city in cities {
-                let amount = wording::signed(output_of(&city.output, kind));
-                let label = format!("{}  {amount}", city.name);
-                if ui.button(label).clicked() {
-                    actions.push(Action::Visit(decisions::Place::City(city.city)));
-                    actions.push(Action::Explain(kind));
-                }
-            }
-            if cities.is_empty() {
-                ui.label(theme::quiet("Found a city to start collecting."));
-            } else {
-                parts::row(ui, theme::strong("Total"), wording::signed(income));
-            }
-            if kind == Yield::Culture {
-                ui.label(theme::quiet("Each city spends its own culture on land."));
-            }
+            ScrollArea::vertical()
+                .id_salt(("shares", name))
+                .max_height(height)
+                .min_scrolled_height(height)
+                .show(ui, |ui| shares(view, ui, kind, income, actions));
         });
+}
+
+fn shares(view: &View, ui: &mut Ui, kind: Yield, income: Quantity, actions: &mut Vec<Action>) {
+    let name = wording::yield_name(kind);
+    let cities = &view.observation.cities;
+    ui.label(theme::strong(format!(
+        "{} each turn",
+        wording::capitalized(name)
+    )));
+    for city in cities {
+        let amount = wording::signed(output_of(&city.output, kind));
+        let label = format!("{}  {amount}", city.name);
+        if ui.button(label).clicked() {
+            actions.push(Action::Visit(decisions::Place::City(city.city)));
+            actions.push(Action::Explain(kind));
+        }
+    }
+    if cities.is_empty() {
+        ui.label(theme::quiet("Found a city to start collecting."));
+    } else {
+        if kind == Yield::Gold {
+            upkeep(view, ui);
+        }
+        parts::row(ui, theme::strong("Total"), wording::signed(income));
+    }
+    if kind == Yield::Culture {
+        ui.label(theme::quiet("Each city spends its own culture on land."));
+    }
+    if kind == Yield::Gold {
+        closing_order(view, ui);
+    }
+}
+
+fn upkeep(view: &View, ui: &mut Ui) {
+    let Some(free) = view.book.free_units() else {
+        return;
+    };
+    let observation = &view.observation;
+    let closed = observation.bills(&view.book).into_iter();
+    let closed = closed.filter(|bill| observation.is_closed(bill));
+    let closed = closed.fold(Quantity::default(), |sum, bill| sum + bill.gold);
+    for (what, cost) in [
+        (format!("Units beyond {free}"), observation.upkeep.units),
+        ("Roads on your land".into(), observation.upkeep.roads),
+        ("To reopen buildings".into(), closed),
+    ] {
+        if cost > Quantity::default() {
+            parts::row(ui, what, format!("−{}", wording::amount(cost)));
+        }
+    }
+}
+
+fn building_in(view: &View, bill: &Bill) -> String {
+    let city = view.city(bill.city).map_or("a city", |city| &city.name);
+    format!("{} in {city}", wording::title(&bill.building))
+}
+
+fn closing_order(view: &View, ui: &mut Ui) {
+    let bills = view.observation.bills(&view.book);
+    if bills.is_empty() {
+        return;
+    }
+    ui.separator();
+    ui.label(theme::quiet("Without enough gold these close, in order:"));
+    for bill in &bills {
+        let state = if view.observation.is_closed(bill) {
+            "closed".into()
+        } else {
+            format!("−{}", wording::amount(bill.gold))
+        };
+        parts::row(ui, building_in(view, bill), state);
+    }
+}
+
+fn shortfall(view: &View) -> Option<String> {
+    let payment = &view.next_payment;
+    let closing = match &payment.closed[..] {
+        [] => None,
+        [bill] => Some(format!("{} closes", building_in(view, bill))),
+        [first, others @ ..] => {
+            let first = building_in(view, first);
+            Some(format!("{first} and {} more close", others.len()))
+        }
+    };
+    let leaving = payment
+        .disbanded
+        .map(|unit| format!("a {} leaves", wording::unit(unit.kind).to_lowercase()));
+    let losses: Vec<_> = closing.into_iter().chain(leaving).collect();
+    let losses = losses.join(", ");
+    (!losses.is_empty()).then(|| format!("Too little gold next turn: {losses}."))
 }
 
 pub(crate) fn side_panel(app: &mut App, ui: &mut Ui, actions: &mut Vec<Action>) {
@@ -179,6 +264,9 @@ fn next_step(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
     ui.separator();
     if let Some(notice) = app.notice() {
         ui.label(theme::warning(notice));
+    }
+    if let Some(shortfall) = shortfall(&app.view).filter(|_| !app.rivals_are_moving()) {
+        ui.label(theme::warning(shortfall));
     }
     let waiting = app.waiting();
     let next = app.next_decision();

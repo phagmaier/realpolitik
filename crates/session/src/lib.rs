@@ -151,6 +151,11 @@ impl Session {
                 round += 1;
             }
             let settlement = self.world.begin_turn(next, round);
+            if next == 0
+                && let Some(gone) = settlement.payment.disbanded
+            {
+                self.dismiss(gone.id);
+            }
             self.journal.open(&self.world, Some(&settlement));
             events.push(Event::Settled(settlement));
         }

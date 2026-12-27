@@ -113,9 +113,11 @@ pub(super) fn ledger(ui: &mut Ui, lines: &[LedgerLine], kind: Yield, total: Quan
         empty = false;
         let source = match line.source.as_str() {
             "worked_tiles" => "Worked land".into(),
+            id if line.upkeep => format!("{} upkeep", wording::title(id)),
             id => wording::title(id),
         };
         let amount = match (line.amount, line.from) {
+            (Amount::Flat(n), _) if n < 0 => format!("−{}", n.unsigned_abs()),
             (Amount::Flat(n), _) => format!("+{n}"),
             (Amount::Percent(n), None) => format!("+{n}%"),
             (Amount::Percent(n), Some(from)) => format!("{n}% of {}", wording::yield_name(from)),

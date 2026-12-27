@@ -10,7 +10,7 @@ use crate::passage::Rights;
 use crate::research::Discoveries;
 use crate::{
     CityId, CityView, Delivery, Effects, Hex, KnownLink, KnownRight, MapSize, Moves, Project,
-    Quantity, ResearchView, TileDefinition, UnitId,
+    Quantity, ResearchView, TileDefinition, UnitId, Upkeep,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -140,6 +140,7 @@ fn serialize_tiles<S: Serializer>(
 pub struct Observation {
     pub round: u32,
     pub gold: Quantity,
+    pub upkeep: Upkeep,
     pub workers: u32,
     pub effects: Effects,
     pub research: ResearchView,

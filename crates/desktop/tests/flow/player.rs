@@ -48,7 +48,9 @@ fn subject(order: &Order) -> Subject {
         Order::SetProduction { city, .. }
         | Order::LockCitizen { city, .. }
         | Order::ReleaseCitizen { city, .. }
-        | Order::BuyTile { city, .. } => Subject::City(city),
+        | Order::BuyTile { city, .. }
+        | Order::BuyUnit { city, .. }
+        | Order::Invest { city, .. } => Subject::City(city),
         Order::SetResearch { .. } => Subject::Research,
         Order::GrantPassage(_) | Order::WithdrawPassage { .. } => {
             unreachable!("only a script gives orders for links")

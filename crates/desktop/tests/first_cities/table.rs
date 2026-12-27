@@ -513,6 +513,23 @@ impl Table {
                     }
                 }
             }
+            Order::Invest { city, .. } => {
+                let at = self.app().view().city(*city).unwrap().at;
+                self.select(hands, at, Selection::City(*city));
+                let (name, _) = self.button_starting("Invest ");
+                self.press_or(hands, &name, Key::G)
+            }
+            Order::BuyUnit { city, product } => {
+                let at = self.app().view().city(*city).unwrap().at;
+                self.select(hands, at, Selection::City(*city));
+                let (name, _) = self.button_starting(&format!("Buy a {product} for "));
+                let key = match product.as_str() {
+                    "worker" => Key::H,
+                    "swordsman" => Key::J,
+                    _ => Key::K,
+                };
+                self.press_or(hands, &name, key)
+            }
             Order::SetResearch { queue } => {
                 let name = title(queue.last().unwrap());
                 match hands {

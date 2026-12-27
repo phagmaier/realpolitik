@@ -6,6 +6,7 @@ use sim::{
 };
 
 use crate::trace::Points;
+use crate::treasury::Finances;
 
 pub(crate) const HORIZON: Points = 40;
 pub(crate) const FOOD: Points = 3;
@@ -20,6 +21,8 @@ const JOBS_PER_WORKER: usize = 3;
 pub(crate) struct Outlook<'a> {
     pub(crate) observation: &'a Observation,
     pub(crate) book: &'a Rulebook,
+    pub(crate) finances: Finances,
+    pub(crate) gold: Points,
 }
 
 pub(crate) struct Job {
@@ -29,19 +32,29 @@ pub(crate) struct Job {
     pub(crate) gain: Points,
 }
 
-pub(crate) fn worth(output: Output) -> Points {
-    output.food.hundredths() * FOOD
-        + output.production.hundredths() * PRODUCTION
-        + output.gold.hundredths() * GOLD
-        + output.science.hundredths() * SCIENCE
-        + output.culture.hundredths() * CULTURE
-}
-
 pub(crate) fn price(cost: Quantity, weight: Points) -> Points {
     (cost.hundredths() * weight).max(1)
 }
 
 impl<'a> Outlook<'a> {
+    pub(crate) fn new(observation: &'a Observation, book: &'a Rulebook) -> Self {
+        let finances = Self::finances(observation, book);
+        Self {
+            observation,
+            book,
+            gold: finances.weight_of_gold(),
+            finances,
+        }
+    }
+
+    pub(crate) fn worth(&self, output: Output) -> Points {
+        output.food.hundredths() * FOOD
+            + output.production.hundredths() * PRODUCTION
+            + output.gold.hundredths() * self.gold
+            + output.science.hundredths() * SCIENCE
+            + output.culture.hundredths() * CULTURE
+    }
+
     pub(crate) fn effects(&self) -> &'a Effects {
         &self.observation.effects
     }
@@ -93,8 +106,8 @@ impl<'a> Outlook<'a> {
             return 0;
         };
         let land = self.land(city);
-        let gain =
-            worth(self.next_size(city, &with, &land)) - worth(self.next_size(city, effects, &land));
+        let gain = self.worth(self.next_size(city, &with, &land))
+            - self.worth(self.next_size(city, effects, &land));
         if workers == 0 {
             gain
         } else {
@@ -103,15 +116,17 @@ impl<'a> Outlook<'a> {
     }
 
     pub(crate) fn worker_gain(&self, effects: &Effects) -> Points {
+        self.gain_from_workers_on(&self.jobs(effects), 1)
+    }
+
+    pub(crate) fn gain_from_workers_on(&self, jobs: &[Job], more: usize) -> Points {
         let workers = self.living(UnitKind::Worker) + self.expected(UnitKind::Worker);
         let mut hexes = BTreeSet::new();
-        self.jobs(effects)
-            .iter()
-            .filter(|job| hexes.insert(job.at))
+        let distinct = jobs.iter().filter(|job| hexes.insert(job.at));
+        let theirs = distinct
             .skip(workers * JOBS_PER_WORKER)
-            .take(JOBS_PER_WORKER)
-            .map(|job| job.gain)
-            .sum()
+            .take(more * JOBS_PER_WORKER);
+        theirs.map(|job| job.gain).sum::<Points>() - self.upkeep_of_units(more) * self.gold
     }
 
     pub(crate) fn living(&self, kind: UnitKind) -> usize {
@@ -200,7 +215,7 @@ impl<'a> Outlook<'a> {
         let mut jobs = Vec::new();
         for city in &self.observation.cities {
             let mut land = self.land(city);
-            let before = worth(self.next_size(city, effects, &land));
+            let before = self.worth(self.next_size(city, effects, &land));
             for index in 0..land.len() {
                 let tile = land[index];
                 if busy.contains(&tile.at) {
@@ -212,7 +227,7 @@ impl<'a> Outlook<'a> {
                         continue;
                     };
                     land[index] = improved;
-                    let gain = worth(self.next_size(city, effects, &land)) - before;
+                    let gain = self.worth(self.next_size(city, effects, &land)) - before;
                     land[index] = tile;
                     jobs.push(Job {
                         at: tile.at,
@@ -242,7 +257,7 @@ impl<'a> Outlook<'a> {
         };
         let ledger = self.book.forecast(self.effects(), situation, &[], land);
         let eaten = Points::from(population) * Points::from(FOOD_PER_CITIZEN) * 100;
-        worth(ledger.total) - eaten * FOOD
+        self.worth(ledger.total) - eaten * FOOD
     }
 }
 
@@ -263,10 +278,7 @@ mod tests {
             let definition = serde_json::from_value(setup.clone()).unwrap();
             let world = World::new(&definition, Content::load(rules).unwrap()).unwrap();
             let observation = world.observe();
-            let outlook = Outlook {
-                observation: &observation,
-                book: world.rulebook(),
-            };
+            let outlook = Outlook::new(&observation, world.rulebook());
             let city = &observation.cities[1];
             let land = outlook.land(city);
             let forecast = outlook.forecast(city, city.population, outlook.effects(), &land);

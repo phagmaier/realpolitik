@@ -5,7 +5,8 @@ use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 
 use session::{Committed, Instruction, Notice, Session, Standing};
 use sim::{
-    ActorId, CityId, CityView, Hex, Observation, Order, Refusal, Rulebook, Unit, UnitId, Unresolved,
+    ActorId, CityId, CityView, Hex, Observation, Order, Payment, Refusal, Rulebook, Unit, UnitId,
+    Unresolved,
 };
 
 use crate::saves::{self, AutosaveSlot};
@@ -40,6 +41,7 @@ pub(crate) struct Reply {
 
 pub struct View {
     pub observation: Observation,
+    pub next_payment: Box<Payment>,
     pub unresolved: Vec<Unresolved>,
     pub standing: BTreeMap<UnitId, Standing>,
     pub detours: BTreeMap<UnitId, BTreeSet<Hex>>,
@@ -51,6 +53,7 @@ impl View {
     fn of(Game { session, book }: &Game) -> Arc<Self> {
         Arc::new(Self {
             observation: session.world().observe(),
+            next_payment: session.world().preview_settlement().payment,
             unresolved: session.unresolved_decisions(),
             standing: session.standing().clone(),
             detours: session.detours().clone(),

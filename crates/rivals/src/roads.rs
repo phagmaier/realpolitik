@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use sim::{CityView, Connection, Effects, Hex, Improvement};
 
-use crate::outlook::{Outlook, worth};
+use crate::outlook::Outlook;
 use crate::trace::Points;
 
 const CONTENT_CITIZEN: Points = 4_500;
@@ -15,15 +15,20 @@ pub(crate) struct RoadPlan {
     pub(crate) gain: Points,
 }
 
-fn standing(city: &CityView) -> Points {
-    let unhappy = match city.connection {
-        Connection::Isolated { unhappy, .. } => unhappy.max(UNHAPPY_SOON_AFTER_FOUNDING),
-        Connection::Connected(_) => 0,
-    };
-    worth(city.output) - Points::from(unhappy) * CONTENT_CITIZEN
+struct Joined {
+    gain: Points,
+    costs_each_turn: Points,
 }
 
 impl Outlook<'_> {
+    fn standing(&self, city: &CityView) -> Points {
+        let unhappy = match city.connection {
+            Connection::Isolated { unhappy, .. } => unhappy.max(UNHAPPY_SOON_AFTER_FOUNDING),
+            Connection::Connected(_) => 0,
+        };
+        self.worth(city.output) - Points::from(unhappy) * CONTENT_CITIZEN
+    }
+
     pub(crate) fn road_plans(&self, effects: &Effects) -> Vec<RoadPlan> {
         let cities = self.observation.cities.iter();
         let mut isolated = cities
@@ -43,30 +48,37 @@ impl Outlook<'_> {
         isolated
             .filter_map(|city| {
                 let way = ways.from(city.at)?;
-                Some(RoadPlan {
-                    road,
-                    rounds: way.rounds,
-                    gain: self.gain_from_roads(&way.unpaved),
-                    missing: way
-                        .unpaved
-                        .into_iter()
-                        .filter(|at| !underway.contains(at))
-                        .collect(),
-                })
+                let joined = self.joined_by(&way.unpaved);
+                self.finances
+                    .bears(joined.costs_each_turn)
+                    .then(|| RoadPlan {
+                        road,
+                        rounds: way.rounds,
+                        gain: joined.gain,
+                        missing: way
+                            .unpaved
+                            .into_iter()
+                            .filter(|at| !underway.contains(at))
+                            .collect(),
+                    })
             })
             .collect()
     }
 
-    fn gain_from_roads(&self, hexes: &[Hex]) -> Points {
-        let joined = self.observation.preview_roads(self.book, hexes);
+    fn joined_by(&self, hexes: &[Hex]) -> Joined {
+        let upkeep = self.upkeep_of_road(hexes.len());
+        let mut joined = Joined {
+            gain: -upkeep * self.gold,
+            costs_each_turn: upkeep,
+        };
+        for after in self.observation.preview_roads(self.book, hexes) {
+            let mut cities = self.observation.cities.iter();
+            if let Some(before) = cities.find(|city| city.city == after.city) {
+                joined.gain += self.standing(&after) - self.standing(before);
+                joined.costs_each_turn -= (after.output.gold - before.output.gold).hundredths();
+            }
+        }
         joined
-            .iter()
-            .filter_map(|after| {
-                let mut cities = self.observation.cities.iter();
-                let before = cities.find(|city| city.city == after.city)?;
-                Some(standing(after) - standing(before))
-            })
-            .sum()
     }
 
     pub(crate) fn gain_from_every_road(&self, effects: &Effects) -> Points {
@@ -75,6 +87,6 @@ impl Outlook<'_> {
         if hexes.is_empty() {
             return 0;
         }
-        self.gain_from_roads(&hexes.into_iter().collect::<Vec<_>>())
+        self.joined_by(&hexes.into_iter().collect::<Vec<_>>()).gain
     }
 }

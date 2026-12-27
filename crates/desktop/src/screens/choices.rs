@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use eframe::egui::{Button, Color32, FontId, Galley, Response, Ui, pos2, vec2};
-use sim::{CityView, Product, ProductKind, Refusal};
+use eframe::egui::{Button, Color32, FontId, Galley, Key, Response, Ui, pos2, vec2};
+use sim::{CityView, Product, ProductKind, Purchase, Quantity, Refusal, Yield};
 
 use super::parts;
 use crate::app::{Action, App};
@@ -9,6 +9,7 @@ use crate::changes::{self, Figure};
 use crate::desk::View;
 use crate::{symbols, theme, wording};
 
+pub(crate) const BUY_KEYS: [Key; 3] = [Key::H, Key::J, Key::K];
 const ROW_HEIGHT: f32 = 24.0;
 const LINE_HEIGHT: f32 = 17.0;
 const ROW_GAP: f32 = 3.0;
@@ -16,6 +17,7 @@ const TEXT: f32 = 15.0;
 const PADDING: f32 = 8.0;
 const KEY_WIDTH: f32 = 14.0;
 const TIME_WIDTH: f32 = 60.0;
+const PRICE_WIDTH: f32 = 74.0;
 const SYMBOL_RADIUS: f32 = 5.5;
 const SYMBOL_GAP: f32 = 3.0;
 const FIGURE_GAP: f32 = 8.0;
@@ -43,6 +45,45 @@ pub(crate) fn options<'a>(
     options
 }
 
+pub(crate) fn units_for_sale<'a>(view: &'a View, city: &'a CityView) -> Vec<Purchase<'a>> {
+    let mut units = view.observation.purchases(&view.book, city);
+    units.retain(|purchase| matches!(purchase.product.kind, ProductKind::Unit(_)));
+    units.sort_by_key(|purchase| (purchase.price, purchase.product.id));
+    units
+}
+
+fn price_tag(app: &App, ui: &mut Ui, index: usize, purchase: &Purchase) -> bool {
+    let id = purchase.product.id;
+    let price = wording::amount(purchase.price);
+    let allowed = purchase.refusal.is_none() && app.accepts_orders();
+    let key = BUY_KEYS.get(index).map_or("", |key| key.name());
+    let tag = Button::new(()).min_size(vec2(PRICE_WIDTH, ROW_HEIGHT));
+    let tag = ui.add_enabled(allowed, tag);
+    let ink = ui.style().interact(&tag).text_color();
+    let ink = if allowed { ink } else { theme::SOFT_INK };
+    let write = |x: f32, text: &str, font: FontId, ink: Color32| {
+        let text = ui.painter().layout_no_wrap(text.into(), font, ink);
+        let at = pos2(x, tag.rect.center().y - text.size().y / 2.0);
+        let end = x + text.size().x;
+        ui.painter().galley(at, text, ink);
+        end
+    };
+    let left = tag.rect.left() + PADDING;
+    let left = write(left, key, theme::bold(TEXT), theme::SOFT_INK) + PADDING;
+    let end = write(left, &price, FontId::proportional(TEXT), ink);
+    let center = pos2(end + SYMBOL_GAP + SYMBOL_RADIUS, tag.rect.center().y);
+    let gold = symbols::of_yield(Yield::Gold);
+    symbols::draw(ui.painter(), gold, center, SYMBOL_RADIUS, ink);
+
+    let name = format!("Buy {} for {price} gold", wording::one(id));
+    let mut hint = format!("{name}. It arrives now and moves next turn.");
+    if let Some(refusal) = &purchase.refusal {
+        hint = format!("{name}: {}", wording::refusal(refusal).to_lowercase());
+    }
+    let tag = tag.accessible_name(name).on_disabled_hover_text(&hint);
+    tag.on_hover_text(hint).clicked()
+}
+
 pub(super) fn show(app: &App, ui: &mut Ui, city: &CityView, actions: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         ui.label(theme::strong("Add to the queue"));
@@ -56,6 +97,7 @@ pub(super) fn show(app: &App, ui: &mut Ui, city: &CityView, actions: &mut Vec<Ac
 
 fn rows(app: &App, ui: &mut Ui, city: &CityView, actions: &mut Vec<Action>) {
     let view = &app.view;
+    let for_sale = units_for_sale(view, city);
     let mut locked = Vec::new();
     for (index, (product, refusal)) in options(view, city).into_iter().enumerate() {
         let name = wording::title(product.id);
@@ -69,9 +111,21 @@ fn rows(app: &App, ui: &mut Ui, city: &CityView, actions: &mut Vec<Action>) {
                     .on_hover_text(rules(view, product));
             }
             None => {
-                if choice(app, ui, city, product, index) {
-                    actions.push(Action::Enqueue(product.id.to_owned()));
-                }
+                let mut sold = for_sale.iter().enumerate();
+                let sold = sold.find(|(_, purchase)| purchase.product.id == product.id);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = ROW_GAP;
+                    let beside = sold.map_or(0.0, |_| ROW_GAP + PRICE_WIDTH);
+                    let width = ui.available_width() - beside;
+                    if choice(app, ui, city, product, index, width) {
+                        actions.push(Action::Enqueue(product.id.to_owned()));
+                    }
+                    if let Some((index, purchase)) = sold
+                        && price_tag(app, ui, index, purchase)
+                    {
+                        actions.push(Action::BuyUnit(city.city, product.id.to_owned()));
+                    }
+                });
             }
         }
     }
@@ -90,13 +144,27 @@ fn rules(view: &View, product: Product) -> String {
         let name = wording::name(resource.id());
         format!("Occupies 1 {name} from when it is queued until it is gone")
     });
+    let upkeep = match product.kind {
+        ProductKind::Unit(_) => changes::upkeep_of_units(view, 1),
+        _ => view.book.building_upkeep(product.id),
+    };
+    let upkeep = (upkeep > Quantity::default())
+        .then(|| format!("Upkeep {} gold each turn", wording::amount(upkeep)));
     let effects = view.book.effects(product.id).iter();
     let effects = effects.map(|effect| wording::effect(effect, converts));
-    let lines: Vec<_> = cost.into_iter().chain(needs).chain(effects).collect();
+    let costs = cost.into_iter().chain(upkeep).chain(needs);
+    let lines: Vec<_> = costs.chain(effects).collect();
     lines.join("\n")
 }
 
-fn choice(app: &App, ui: &mut Ui, city: &CityView, product: Product, index: usize) -> bool {
+fn choice(
+    app: &App,
+    ui: &mut Ui,
+    city: &CityView,
+    product: Product,
+    index: usize,
+    width: f32,
+) -> bool {
     let view = &app.view;
     let name = wording::title(product.id);
     let time = match product.cost {
@@ -106,7 +174,7 @@ fn choice(app: &App, ui: &mut Ui, city: &CityView, product: Product, index: usiz
     let prospect = view
         .observation
         .preview_product(&view.book, city, product.id);
-    let promised = |prospect| changes::promised(&view.book, prospect);
+    let promised = |prospect| changes::promised(view, product.kind, prospect);
     let figures = prospect.as_ref().map(promised).unwrap_or_default();
     let nothing_yet = figures.is_empty() && product.kind == ProductKind::Building;
     let nothing_yet = nothing_yet.then_some("no change yet");
@@ -121,7 +189,7 @@ fn choice(app: &App, ui: &mut Ui, city: &CityView, product: Product, index: usiz
         nothing_yet,
     };
     let button = ui
-        .add_enabled_ui(app.accepts_orders(), |ui| row.show(ui))
+        .add_enabled_ui(app.accepts_orders(), |ui| row.show(ui, width))
         .inner
         .accessible_name(format!("Add {name}"));
     ui.ctx().accesskit_node_builder(button.id, |node| {
@@ -139,7 +207,7 @@ struct Row<'a> {
 }
 
 impl Row<'_> {
-    fn show(self, ui: &mut Ui) -> Response {
+    fn show(self, ui: &mut Ui, width: f32) -> Response {
         let written_in = |text: &str, font: FontId| {
             let text = text.to_owned();
             ui.painter()
@@ -157,7 +225,6 @@ impl Row<'_> {
             .collect();
         let width_of = |amount: &Galley| amount.size().x + SYMBOL_GAP + 2.0 * SYMBOL_RADIUS;
 
-        let width = ui.available_width();
         let start = PADDING + KEY_WIDTH;
         let beside_name = width - PADDING - TIME_WIDTH;
         let taken = figures

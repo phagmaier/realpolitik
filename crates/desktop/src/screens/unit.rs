@@ -144,6 +144,13 @@ fn improve(app: &App, ui: &mut Ui, unit: &Unit, actions: &mut Vec<Action>) {
                 }
                 if is_road {
                     ui.label(theme::quiet("Quicker steps, and a link between cities"));
+                    if let Some(hexes) = app.view.book.road_hexes_per_gold() {
+                        let hexes = match hexes {
+                            1 => "Each road hex on your land costs".into(),
+                            n => format!("Every {n} road hexes on your land cost"),
+                        };
+                        ui.label(theme::quiet(format!("{hexes} 1 gold each turn")));
+                    }
                 }
                 if let Some(old) = tile.improvement.filter(|_| !is_road) {
                     let old = wording::name(old.id());

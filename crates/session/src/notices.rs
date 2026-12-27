@@ -2,9 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use sim::{
-    ActorId, Blocked, CityId, CityReport, Connection, Event, Hex, Improvement, LinkId, MapView,
-    NaturalWonder, Order, PopulationChange, Quantity, Refusal, Settlement, Unit, UnitId, UnitKind,
-    World,
+    ActorId, Bill, Blocked, CityId, CityReport, Connection, Event, Hex, Improvement, LinkId,
+    MapView, NaturalWonder, Order, Payment, PopulationChange, Quantity, Refusal, Settlement, Unit,
+    UnitId, UnitKind, World,
 };
 
 use crate::Session;
@@ -25,6 +25,28 @@ pub enum News {
     Bought {
         city: CityId,
         cost: Quantity,
+    },
+    Hired {
+        city: CityId,
+        kind: UnitKind,
+        cost: Quantity,
+    },
+    Invested {
+        city: CityId,
+        building: String,
+        cost: Quantity,
+    },
+    Closed {
+        city: CityId,
+        building: String,
+    },
+    Reopened {
+        city: CityId,
+        building: String,
+    },
+    Disbanded {
+        unit: UnitId,
+        kind: UnitKind,
     },
     Grew {
         city: CityId,
@@ -125,6 +147,10 @@ fn who_closed(route: &[(Hex, Hex)], world: &World) -> Option<ActorId> {
         .flat_map(|known| known.link.steps().map(|step| (step, known.link.controller)))
         .collect();
     route.iter().find_map(|step| *closed.get(step)?)
+}
+
+fn center_of(world: &World, city: CityId) -> Hex {
+    world.center_of(city).expect("the empire's own city")
 }
 
 impl Session {
@@ -234,6 +260,26 @@ impl Journal {
                         self.push(round, tile, News::Bought { city, cost });
                         self.sightings(world.map(), round);
                     }
+                    Event::UnitBought { city, unit, cost } => {
+                        let kind = unit.kind;
+                        self.push(round, unit.at, News::Hired { city, kind, cost });
+                        self.sightings(world.map(), round);
+                    }
+                    Event::Invested {
+                        city,
+                        ref building,
+                        cost,
+                        ..
+                    } => {
+                        let at = center_of(world, city);
+                        let building = building.clone();
+                        let news = News::Invested {
+                            city,
+                            building,
+                            cost,
+                        };
+                        self.push(round, at, news);
+                    }
                     _ => {}
                 }
             }
@@ -258,6 +304,7 @@ impl Journal {
         let at = world.capital().unwrap_or_else(|| map.units[0].at);
         self.push(round, at, News::Turn);
         if let Some(accounts) = accounts {
+            self.paid(world, round, &accounts.payment);
             for id in &accounts.research.completed {
                 self.push(round, at, News::Discovered(id.clone()));
             }
@@ -277,6 +324,34 @@ impl Journal {
             self.push(round, delivery.at, News::NoRoom(delivery.kind));
         }
         self.sightings(map, round);
+    }
+
+    fn paid(&mut self, world: &World, round: u32, payment: &Payment) {
+        for &Bill {
+            city, ref building, ..
+        } in &payment.closed
+        {
+            let building = building.clone();
+            self.push(
+                round,
+                center_of(world, city),
+                News::Closed { city, building },
+            );
+        }
+        for &Bill {
+            city, ref building, ..
+        } in &payment.reopened
+        {
+            let building = building.clone();
+            self.push(
+                round,
+                center_of(world, city),
+                News::Reopened { city, building },
+            );
+        }
+        if let Some(Unit { id, kind, at, .. }) = payment.disbanded {
+            self.push(round, at, News::Disbanded { unit: id, kind });
+        }
     }
 
     fn settled(&mut self, round: u32, report: &CityReport) {

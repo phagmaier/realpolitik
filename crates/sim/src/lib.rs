@@ -19,6 +19,7 @@ mod resource;
 mod roadwork;
 mod rulebook;
 mod site;
+mod treasury;
 mod world;
 
 pub use city::{
@@ -47,6 +48,7 @@ pub use resource::{Resource, ResourceKind, Stock, Stocks};
 pub use roadwork::{RoadWay, RoadWays};
 pub use rulebook::{Product, ProductKind, Rulebook, Unlocked};
 pub use site::Barred;
+pub use treasury::{Bill, Payment, Purchase, Upkeep};
 pub use world::{
     Checkpoint, Event, Order, Position, Refusal, Settlement, Unresolved, World, fingerprint,
 };

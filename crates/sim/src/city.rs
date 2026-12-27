@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::definition::Rules;
 use crate::hex::{Hex, MapSize};
+use crate::treasury::Works;
 use crate::{
     Connection, Effects, Ledger, LedgerLine, MapView, Observation, Output, ProductKind, Quantity,
     Refusal, Rulebook, Situation, Stocks, TileDefinition, UnitKind,
@@ -72,8 +73,12 @@ pub struct CityView {
     pub locked_tiles: Vec<Hex>,
     pub queue: Vec<String>,
     pub progress: BTreeMap<String, Quantity>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub invested: BTreeMap<String, Quantity>,
     pub production_overflow: Quantity,
     pub buildings: BTreeSet<String>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub closed: BTreeSet<String>,
     pub territory: BTreeSet<Hex>,
     pub culture_stored: Quantity,
     pub claim_cost: Quantity,
@@ -94,6 +99,8 @@ pub(crate) struct City {
     locked_tiles: Vec<Hex>,
     pub(crate) queue: Vec<String>,
     progress: BTreeMap<String, Quantity>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    invested: BTreeMap<String, Quantity>,
     production_overflow: Quantity,
 }
 
@@ -396,6 +403,7 @@ impl City {
             locked_tiles: Vec::new(),
             queue: Vec::new(),
             progress: BTreeMap::new(),
+            invested: BTreeMap::new(),
             production_overflow: Quantity::ZERO,
         }
     }
@@ -554,8 +562,10 @@ impl City {
             locked_tiles: self.locked_tiles.clone(),
             queue: self.queue.clone(),
             progress: self.progress.clone(),
+            invested: self.invested.clone(),
             production_overflow: self.production_overflow,
             buildings: effects.buildings(self.id).clone(),
+            closed: effects.closed(self.id).clone(),
             territory: self.territory.clone(),
             culture_stored: self.culture_stored,
             claim_cost: self.claim_cost(),
@@ -586,6 +596,37 @@ impl City {
         release_surplus(&mut self.locked_tiles, self.population);
     }
 
+    pub(crate) fn send_off(&mut self, product: ProductKind) {
+        if product == ProductKind::Unit(UnitKind::Settler) {
+            self.population -= 1;
+            self.release_surplus_locks();
+        }
+    }
+
+    pub(crate) fn works(&self) -> Works<'_> {
+        Works {
+            queue: &self.queue,
+            progress: &self.progress,
+            left_over: self.production_overflow,
+            invested: &self.invested,
+        }
+    }
+
+    pub(crate) fn invest(&mut self, building: String, saved: Quantity) {
+        self.invested.insert(building, saved);
+    }
+
+    pub(crate) fn check_investments(
+        &self,
+        book: &Rulebook,
+        effects: &Effects,
+    ) -> Result<(), String> {
+        let built = effects.buildings(self.id);
+        self.invested
+            .iter()
+            .try_for_each(|(id, &saved)| book.check_investment(id, saved, built.contains(id)))
+    }
+
     fn produce(
         &mut self,
         production: Quantity,
@@ -609,7 +650,8 @@ impl City {
             };
         };
 
-        let Some(cost) = product.cost else {
+        let saved = self.invested.get(product.id).copied().unwrap_or_default();
+        let Some(cost) = product.cost.map(|cost| cost - saved) else {
             return ProductionResult {
                 added: Quantity::ZERO,
                 lost: Quantity::ZERO,
@@ -635,10 +677,8 @@ impl City {
 
         let item = self.queue.remove(0);
         self.progress.remove(&item);
-        if product.kind == ProductKind::Unit(UnitKind::Settler) {
-            self.population -= 1;
-            self.release_surplus_locks();
-        }
+        self.invested.remove(&item);
+        self.send_off(product.kind);
         self.production_overflow = progress - cost;
         ProductionResult {
             added: production,
