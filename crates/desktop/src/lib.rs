@@ -7,6 +7,7 @@ mod changes;
 mod citizens;
 mod decisions;
 mod desk;
+mod network;
 mod pacing;
 mod saves;
 mod screens;

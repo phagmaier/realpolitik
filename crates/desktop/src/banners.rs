@@ -1,7 +1,8 @@
 use sim::{CityView, Hex, Quantity};
 
 use crate::desk::View;
-use crate::wording;
+use crate::symbols::{self, Symbol};
+use crate::{network, wording};
 
 pub(crate) struct Banner {
     pub(crate) at: Hex,
@@ -16,9 +17,13 @@ pub(crate) enum Facts {
 
 pub(crate) struct Details {
     pub(crate) citizens: String,
-    pub(crate) growth: String,
-    pub(crate) grown: f32,
+    pub(crate) mark: Mark,
     pub(crate) work: Work,
+}
+
+pub(crate) enum Mark {
+    Growth { turns: String, grown: f32 },
+    Connection(Option<Symbol>),
 }
 
 pub(crate) enum Work {
@@ -26,11 +31,15 @@ pub(crate) enum Work {
     Underway { name: String, turns: Option<String> },
 }
 
-pub(crate) fn all(view: &View) -> impl Iterator<Item = Banner> {
-    let own = view.observation.cities.iter().map(|city| Banner {
+pub(crate) fn all(view: &View, show_connections: bool) -> impl Iterator<Item = Banner> {
+    let own = view.observation.cities.iter().map(move |city| Banner {
         at: city.at,
         name: city.name.clone(),
-        facts: Facts::Own(details(view, city)),
+        facts: Facts::Own(if show_connections {
+            connection(view, city)
+        } else {
+            details(view, city)
+        }),
     });
     let seen = view.observation.map.tiles.iter();
     let foreign = seen.filter_map(|(&at, seen)| {
@@ -45,16 +54,34 @@ pub(crate) fn all(view: &View) -> impl Iterator<Item = Banner> {
 }
 
 fn details(view: &View, city: &CityView) -> Details {
-    let growth = match city.turns_to_grow() {
+    let turns = match city.turns_to_grow() {
         Some(turns) => turns.to_string(),
         None if city.food_surplus < Quantity::default() => "!".into(),
         None => "–".into(),
     };
     Details {
         citizens: city.population.to_string(),
-        growth,
-        grown: wording::share(city.food_stored, city.food_to_grow),
+        mark: Mark::Growth {
+            turns,
+            grown: wording::share(city.food_stored, city.food_to_grow),
+        },
         work: work(view, city),
+    }
+}
+
+fn connection(view: &View, city: &CityView) -> Details {
+    let mark = if city.connection.is_isolated() {
+        Some(symbols::BROKEN)
+    } else {
+        city.connection.pays().then_some(symbols::LINKED)
+    };
+    Details {
+        citizens: city.population.to_string(),
+        mark: Mark::Connection(mark),
+        work: Work::Underway {
+            name: wording::capitalized(network::state(view, city)),
+            turns: None,
+        },
     }
 }
 

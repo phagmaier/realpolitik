@@ -165,7 +165,9 @@ fn borders_and_placed_citizens_read_at_every_zoom() {
     let mut game = full_size();
     let seen = game.world().observe();
     let city = seen.cities[5].clone();
-    let tile = worked_away_from_the_banner(&city);
+    let tiles = &game.world().map().tiles;
+    let mut worked = worked_away_from_the_banner(&city);
+    let tile = worked.find(|at| tiles[at].tile.road.is_none()).unwrap();
     let place_citizen = Order::LockCitizen {
         city: city.city,
         tile,

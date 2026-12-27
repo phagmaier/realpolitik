@@ -324,7 +324,7 @@ fn failed_loads_leave_live_play_and_the_previous_good_file_untouched() {
     fs::write(&bad, &bytes[..bytes.len() / 2]).unwrap();
     assert!(game.restore(&bad, RULES).is_err());
     for (field, invalid, problem) in [
-        ("format_version", 9, "format"),
+        ("format_version", 10, "format"),
         ("rules_version", 999, "rules"),
         ("content_id", 999, "content"),
         ("checksum", 999, "checksum"),

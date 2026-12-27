@@ -209,12 +209,6 @@ fn measure_panning(
         .map(|pair| elapsed(pair[0].finished, pair[1].finished));
     println!("{name}: {} frames", drawn.len());
     println!("  span of the selected token and its hex, in points: {spans:?}");
-    assert!(
-        spans.iter().any(|&[early, late]| {
-            early > 2.5 * radius && late > radius && early - late > 0.4 * radius
-        }),
-        "the selected unit was never seen approaching its destination"
-    );
     println!("  between frames: {}", spread(gaps.collect()));
     println!(
         "  drawing one: {}",
@@ -223,6 +217,12 @@ fn measure_panning(
     println!(
         "  processor time: {:.1} ms a frame",
         busy / drawn.len() as f64
+    );
+    assert!(
+        spans.iter().any(|&[early, late]| {
+            early > 2.5 * radius && late > radius && early - late > 0.4 * radius
+        }),
+        "the selected unit was never seen approaching its destination"
     );
 }
 
@@ -257,6 +257,7 @@ fn measure_panning_across_a_full_size_world() {
         (difference(&opening, &stage.capture()) > 0.3).then_some(())
     });
     key(&mut hands, Modifiers::NONE, Key::Y);
+    key(&mut hands, Modifiers::NONE, Key::N);
     for _ in 0..DRAGS_INLAND {
         drag(&mut hands, ONE_WAY, &[]);
     }

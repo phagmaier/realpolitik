@@ -4,7 +4,7 @@ Every shipped font, image and sound, with its source and terms. Add an entry wit
 
 | Asset | Source | Terms | State |
 | --- | --- | --- | --- |
-| Map, yield, unit, city, improvement and resource symbols in `crates/desktop/src/symbols.rs` | Original vector drawings made for this project | [MIT](../LICENSE) | First atlas set. RP-049 redraws the land, improvements and cities. Review with the other placeholder art in M8. |
+| Map, yield, unit, city, improvement, resource and connection symbols in `crates/desktop/src/symbols.rs` | Original vector drawings made for this project | [MIT](../LICENSE) | First atlas set. RP-049 redraws the land, improvements and cities. Review with the other placeholder art in M8. |
 | `assets/fonts/XCharter-Roman.otf`, `XCharter-Bold.otf`, `XCharter-Italic.otf` | [XCharter 1.26](https://ctan.org/pkg/xcharter) (2024-06-18), unmodified from [CTAN](https://mirrors.ctan.org/fonts/xcharter/opentype/) | [Bitstream Charter license](../assets/fonts/LICENSE-Charter.txt): use, modify, sell and redistribute with the notice intact | Final |
 
 BITSTREAM CHARTER is a registered trademark of Bitstream Inc.

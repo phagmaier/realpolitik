@@ -20,6 +20,8 @@ pub(crate) const FOREIGN: Color32 = Color32::from_rgb(0xa8, 0x2b, 0x2b);
 pub(crate) const FOREIGN_LAND: Color32 = Color32::from_rgb(0x7a, 0x2b, 0x6b);
 pub(crate) const MARKED: Color32 = Color32::from_rgb(0xf4, 0xb9, 0x1f);
 pub(crate) const WARNING: Color32 = Color32::from_rgb(0x8a, 0x3b, 0x12);
+pub(crate) const ROAD: Color32 = Color32::from_rgb(0xf6, 0xea, 0xc8);
+pub(crate) const ROAD_EDGE: Color32 = Color32::from_rgb(0x5f, 0x43, 0x28);
 pub(crate) const RIVER: Color32 = Color32::from_rgb(0x35, 0x74, 0x9b);
 
 const ROMAN: &str = "charter";

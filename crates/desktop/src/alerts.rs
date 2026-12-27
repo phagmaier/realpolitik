@@ -131,6 +131,18 @@ impl Alert {
                 format!("{} finished", wording::title(improvement.id())),
                 here,
             ),
+            News::CutOff { city, closed_by } => {
+                let mut text = format!("{} is cut off from the capital", name(*city));
+                if let Some(owner) = closed_by {
+                    let owner = view.empire(*owner);
+                    text.push_str(&format!(": no passage through {owner}"));
+                }
+                Self::urgent(text, Place::City(*city))
+            }
+            News::Connected(city) => Self::note(
+                format!("{} is connected to the capital", name(*city)),
+                Place::City(*city),
+            ),
             News::NoRoom(kind) => Self::urgent(
                 format!(
                     "No room for a new {}. Clear a hex.",

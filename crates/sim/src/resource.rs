@@ -79,7 +79,14 @@ impl Share {
 
 impl Rulebook {
     pub fn missing_technology(&self, resource: Resource, effects: &Effects) -> Option<&str> {
-        let improvement = self.connected_by(resource)?;
+        self.technology_missing_for(self.connected_by(resource)?, effects)
+    }
+
+    pub fn technology_missing_for(
+        &self,
+        improvement: Improvement,
+        effects: &Effects,
+    ) -> Option<&str> {
         let technology = self.content.unlocked_by.get(improvement.id())?;
         (!effects.has(technology)).then_some(technology)
     }

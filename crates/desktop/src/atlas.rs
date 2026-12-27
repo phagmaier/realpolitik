@@ -1,6 +1,7 @@
 mod ground;
 mod labels;
 mod motion;
+mod roads;
 
 use std::collections::BTreeSet;
 
@@ -57,6 +58,7 @@ pub(crate) struct Scene<'a> {
     pub(crate) skipped: &'a BTreeSet<UnitId>,
     pub(crate) walk: Option<&'a Walk>,
     pub(crate) show_yields: bool,
+    pub(crate) show_connections: bool,
 }
 
 struct Atlas<'a> {
@@ -81,7 +83,7 @@ pub(crate) fn paint(
         own_land: cities.flat_map(|city| city.territory.clone()).collect(),
     };
     let headings = atlas.headings();
-    let banners: Vec<_> = banners::all(scene.view).collect();
+    let banners: Vec<_> = banners::all(scene.view, scene.show_connections).collect();
     let mut names = atlas.banners(&banners, &[]);
     let arrivals = atlas.arrivals(&headings, &bounds(&names));
     if !arrivals
@@ -104,8 +106,12 @@ pub(crate) fn paint(
     }
     atlas.rivers();
     atlas.borders(&shown);
+    atlas.roads(&shown);
     for &hex in &shown {
         atlas.improvement(hex);
+    }
+    if scene.show_connections {
+        atlas.connections();
     }
     match scene.city {
         Some(city) => atlas.citizens(city, &plates),

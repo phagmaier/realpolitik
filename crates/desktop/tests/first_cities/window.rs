@@ -434,6 +434,7 @@ fn key_code(key: Key) -> u32 {
         Key::L => 38,
         Key::C => 46,
         Key::B => 48,
+        Key::N => 49,
         Key::M => 50,
         Key::Space => 57,
         Key::F1 => 59,

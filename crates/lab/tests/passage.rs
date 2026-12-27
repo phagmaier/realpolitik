@@ -7,7 +7,7 @@ use std::path::Path;
 use common::closed_pass::*;
 use common::{RULES, assert_rejected, lab, printed, run_text};
 use serde_json::{Value, json};
-use session::Session;
+use session::{News, Session};
 use sim::{
     ActorId, Blocked, CityId, CityReport, CityView, Connection, Hex, LinkChange, Refusal, Resource,
     RoadCondition, Stock, UnitKind,
@@ -449,6 +449,91 @@ fn a_save_after_the_closure_resumes_and_replays_like_uninterrupted_play() {
         printed(lab().arg("replay").arg(&save).output().unwrap()),
         observed
     );
+}
+
+fn network_news(game: &Session) -> Vec<(u32, Hex, News)> {
+    let notices = game.notices().iter();
+    let news = notices.filter(|it| matches!(it.kind, News::CutOff { .. } | News::Connected(_)));
+    news.map(|it| (it.round, it.at, it.kind.clone())).collect()
+}
+
+#[test]
+fn the_log_says_when_a_city_is_cut_off_and_when_it_is_connected_again() {
+    let at = Hex { column: 8, row: 2 };
+    let cut = |round, closed_by| (round, at, News::CutOff { city: B, closed_by });
+    let joined = |round| (round, at, News::Connected(B));
+    let pave = json!({"improve": {"worker": 2, "improvement": "road"}});
+    for (orders, expected) in [
+        (vec![], vec![cut(3, Some(RIVAL)), joined(5)]),
+        (vec![pave], vec![cut(3, Some(RIVAL)), joined(3)]),
+    ] {
+        let mut game = opened(&fixture()["world"]);
+        for order in orders {
+            give(&mut game, &order).unwrap();
+        }
+        for rival_orders in [vec![], vec![withdraw()], vec![], vec![grant()], vec![]] {
+            next_round(&mut game, &rival_orders);
+            let save = path("network-news");
+            game.save(&save).unwrap();
+            game = Session::load(&save, RULES).unwrap();
+        }
+        assert_eq!(network_news(&game), expected);
+        game.replay(RULES).unwrap();
+    }
+}
+
+#[test]
+fn the_log_names_whoever_closed_the_road_in_use_not_another_that_is_shut() {
+    let hex = |column, row| Hex { column, row };
+    let straight = [3, 4, 5, 6, 7].map(|column| hex(column, 4));
+    let north = [(2, 3), (3, 2), (4, 2), (5, 2), (6, 2), (7, 2), (7, 3)];
+    let north = north.map(|(column, row)| hex(column, row));
+    for shut in ["by another empire", "by damage"] {
+        let mut world = json!({
+            "map": {"columns": 11, "rows": 9, "tiles": []},
+            "city_center": {}, "buildings": [], "sources": [],
+            "settler": {"id": 1, "at": hex(2, 4)},
+            "cities": [
+                {"owner": 1, "at": hex(2, 4)},
+                {"owner": 1, "at": hex(8, 4), "population": 6},
+                {"owner": 2, "at": hex(5, 0), "land": [hex(5, 2)]},
+                {"owner": 3, "at": hex(5, 6), "land": []}
+            ],
+            "rivals": [{"actor": 2}, {"actor": 3}],
+            "units": [
+                {"owner": 2, "id": 1, "kind": "warrior", "at": hex(5, 1)},
+                {"owner": 3, "id": 1, "kind": "warrior", "at": hex(5, 7)}
+            ],
+            "passage_rights": [{"link": PASS, "empire": 1}]
+        });
+        for at in straight.into_iter().chain(north) {
+            tile_of(&mut world, at)["road"] = json!("complete");
+        }
+        if shut == "by damage" {
+            tile_of(&mut world, straight[2])["road"] = json!("damaged");
+        } else {
+            world["cities"][3]["land"] = json!([straight[2]]);
+        }
+        let mut game = opened(&world);
+        end_turn(&mut game);
+        give(&mut game, &withdraw()).unwrap();
+        end_turn(&mut game);
+        end_turn(&mut game);
+        let closed_by = Some(RIVAL);
+        let cut = News::CutOff { city: B, closed_by };
+        assert_eq!(network_news(&game), [(2, hex(8, 4), cut)], "{shut}");
+        game.replay(RULES).unwrap();
+    }
+}
+
+#[test]
+fn a_road_found_on_a_walk_joins_its_city_at_once_and_a_first_look_is_no_news() {
+    let mut game = opened(&hidden_road(Hex { column: 6, row: 7 }));
+    assert_eq!(network_news(&game), []);
+    give(&mut game, &walk([6, 5, 4])).unwrap();
+    let at = game.world().inspect_city(B).unwrap().at;
+    assert_eq!(network_news(&game), [(1, at, News::Connected(B))]);
+    assert_eq!(network_news(&opened(&fixture()["world"])), []);
 }
 
 #[test]

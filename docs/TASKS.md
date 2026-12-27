@@ -4,13 +4,13 @@
 
 ## Pickup
 
-- **Next: RP-023.** RP-024, RP-027 and RP-031 are also unblocked. IDs name tasks; the order on this page is the order of work.
-- **Last done: RP-022** on 2026-12-26. Workers [lay roads](rules/passage.md#laying-roads) hex by hex, links follow from them, and rivals join their cities. A road shows only in the panels until RP-023 draws it. The [evidence](evidence/rp-022.md) lists the checks.
-- **Still valid:** the [turn wait](evidence/rp-022.md#turn-wait) and the [moving-unit measurements](evidence/rp-022.md#moving-units) until the scale fixture, `scenarios/rules/`, `crates/*/src` or the toolchain changes. The window figures also depend on the fonts and locked shell.
+- **Next: RP-024.** RP-027 and RP-031 are also unblocked. IDs name tasks; the order on this page is the order of work.
+- **Last done: RP-023** on 2026-12-26. The map draws roads, and an [overlay](SPEC.md#interface) shows what each does for the player and what one change to it would do. A city cut off says why, and the event log records it. The [evidence](evidence/rp-023.md) lists the checks.
+- **Still valid:** the [turn wait](evidence/rp-023.md#turn-wait) and the [panning measurements](evidence/rp-023.md#panning) until the scale fixture, `scenarios/rules/`, `crates/*/src` or the toolchain changes. The window figures also depend on the fonts and locked shell.
 - **Owner build 1 is answered.** The [record](evidence/owner-build-1.md) traces every point to a task. Turn rhythm, city management and the map are the owner's high priorities; the atlas stays, but the world in it should come alive. The owner noticed nothing wrong.
 - **Known limit from RP-014:** a wider probe of seeds 200 to 299 passed the same checks except seed 206. There the other seat held 20 cities, and the rival stopped at two: its settler spent rounds 77 to 99 walking to better sites that proved taken, and never tried the one poor hill still open. Judge this with the rival's later strategy work, not by tuning to one seed.
 - **Known limit from RP-041:** a computer rival's scout does not [remember units that blocked it](evidence/rp-041.md#why-a-scout-remembers-rivals), so one unit parked in a pass can keep it walking to and fro. The player's scouts do remember. Give rivals the same memory with their later strategy work.
-- **Saves are format 10.** Older saves are refused.
+- **Saves are format 11.** Older saves are refused.
 - **Tests use frozen rules.** Tune [the shipped rules](../content/rules.json) freely; [the copy](../scenarios/rules/first-cities.json) keeps M1's examples as they were. A task that adds a rule extends the copy only if its tests need it there.
 - **Retired unstarted:** RP-001 to RP-008 on 2026-12-25, when the owner redirected the game toward Vox Populi. Their route fixture became RP-020. Do not reuse those IDs.
 - **Review boundary:** M1 is reviewed through `898a8b6a3c65b79e55914a251210dd4fbbca8aff`. M2's review starts after it, so it also covers the RP-017 fixes. Review to a fixed end revision, never a moving branch.
@@ -43,18 +43,12 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
 
 - What the owner asked for in [build 1](evidence/owner-build-1.md) comes first. It makes every later build pleasanter to judge, and later screens reuse it. It changes no rule a computer rival follows.
 - Speed came before new rules so we could [compare positions](evidence/rp-018.md#same-decisions) before changing what rivals do. The synthetic wait now takes a third of its target.
-- The network comes next because it is the signature and the least proven rule. Then the world it runs on, then the systems that pay into both, then the civilizations that bend them.
+- The network came first of the new rules because it is the signature and the least proven one. Then the world it runs on, then the systems that pay into both, then the civilizations that bend them.
 - [Recording orders and observing](evidence/rp-018.md#turn-wait) now cost the most. Fingerprints wait for RP-037 because a new scheme changes what every save records, and the state it covers grows with each task here.
 
 ### What build 1 asked for
 
 **A second look at build 1.** The owner played [the opening after RP-046](evidence/rp-046.md#the-opening). Everything seemed to work as intended, but it was too early to judge repeated decisions or how the map felt. No new tasks came out of this playtest. The [original feedback](evidence/owner-build-1.md) also names the work that needs a generated world first.
-
-### The network
-
-- [ ] **RP-023 — Show what a closed pass costs.** No dependency. [Interface](SPEC.md#interface).
-  - Draw roads and a connections overlay, and preview opening or closing a link. Selecting an isolated city says what stopped, what still works, who can reopen the route and what could bypass it, from the player's observation alone. The event log says when a city is cut off or connected again.
-  - Check `cargo test -p desktop --test network` by pointer and by keyboard: the hex map of the closed pass gives the lab's numbers at each step, and an unseen road is never mentioned. Measure the new labels in a real window.
 
 ### The world
 
@@ -78,7 +72,7 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
   - Mark possible sites while a settler is selected, with the reasons for and against: known yields and resources, spacing, what a road could join, and what is still unknown. The rivals' site score is a starting point, but show the reasons rather than a bare score.
   - Check `cargo test -p desktop --test sites`: every reason agrees with what founding there then gives. Two worlds that differ only out of sight mark the same sites, and advice never uses the refusal of a hidden neighbor.
 
-- [ ] **RP-049 — Bring the land to life.** Depends on RP-023 and RP-025. [Atlas style](SPEC.md#interface).
+- [ ] **RP-049 — Bring the land to life.** Depends on RP-025. [Atlas style](SPEC.md#interface).
   - Draw land that joins up: varied woods and hills, coasts, roads, improvements in the landscape, cities that grow with their population, and better unexplored land. Begin with two or three rendered samples and let the owner choose. Final art stays in M8.
   - Check `map` again: every kind of land, improvement and city size can be told apart in grayscale, labels keep their contrast on all of them, and drawing takes nothing from the game's random numbers. Then rerun `full_size`.
 

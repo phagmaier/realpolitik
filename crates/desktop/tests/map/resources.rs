@@ -234,6 +234,7 @@ fn real_window_shows_deposits_apart_in_gray() {
     for _ in 0..3 {
         table.end_turn(Hands::Keyboard);
     }
+    table.point(Hands::Pointer, IRON);
     table.key(Key::Escape);
     measure(&stage, &mut table, "resources-connected");
     let capture = stage.capture();

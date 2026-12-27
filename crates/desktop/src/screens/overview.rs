@@ -1,7 +1,7 @@
 use eframe::egui::Ui;
 use sim::{Hex, ResourceKind, RoadCondition, TileDefinition};
 
-use super::parts;
+use super::{network, parts};
 use crate::app::{Action, App, Selection};
 use crate::atlas::yield_groups;
 use crate::decisions::Place;
@@ -12,6 +12,13 @@ const TIGHT_ROW: f32 = 18.0;
 pub(super) fn show(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
     let observation = &app.view.observation;
     ui.label(theme::heading(app.view.empire(observation.map.actor)));
+    if app.show_connections && !observation.cities.is_empty() {
+        network::cities(app, ui, actions);
+        parts::empire_stocks(&app.view, ui);
+        ui.separator();
+        hex(app, ui);
+        return;
+    }
     for city in &observation.cities {
         let work = match city.queue.first() {
             Some(id) => wording::title(id),
@@ -98,6 +105,7 @@ pub(super) fn hex(app: &App, ui: &mut Ui) {
         }
         None => {}
     }
+    network::stretches(app, ui);
     let owner = observation
         .cities
         .iter()

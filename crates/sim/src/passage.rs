@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
 use serde::{Deserialize, Serialize};
 
-use crate::network::{Link, LinkId, Network, Paved, RoadCondition};
+use crate::network::{Link, LinkId, Network, Paved, Place, RoadCondition};
 use crate::{ActorId, CityView, Hex, MapView, Observation, Refusal, Rulebook};
 
 const CITIZENS_PER_UNHAPPY: u32 = 3;
@@ -239,6 +239,21 @@ impl KnownLink {
     fn is_usable(&self) -> bool {
         self.permitted && self.link.condition == RoadCondition::Complete
     }
+
+    fn after(&self, change: LinkChange, actor: ActorId) -> Self {
+        let mut known = self.clone();
+        match change {
+            LinkChange::Passage(open) => {
+                let is_foreign = known.link.controller.is_some_and(|owner| owner != actor);
+                known.permitted = open || !is_foreign;
+            }
+            LinkChange::Condition(condition) => {
+                known.link.condition = condition;
+                known.informed = true;
+            }
+        }
+        known
+    }
 }
 
 impl Connection {
@@ -248,6 +263,18 @@ impl Connection {
 
     pub fn is_isolated(&self) -> bool {
         matches!(self, Self::Isolated { .. })
+    }
+
+    pub fn obstacles<'a>(
+        &'a self,
+        known: &'a [KnownLink],
+    ) -> impl Iterator<Item = &'a KnownLink> + 'a {
+        let blocked_by = match self {
+            Self::Connected(_) => &[][..],
+            Self::Isolated { blocked_by, .. } => blocked_by,
+        };
+        let ids = blocked_by.iter();
+        ids.filter_map(|id| known.iter().find(|known| known.link.id == *id))
     }
 
     pub(crate) fn for_population(self, population: u32) -> Self {
@@ -316,6 +343,25 @@ pub(crate) fn connections(
         .collect()
 }
 
+fn may_change_a_route<'a>(
+    links: &[KnownLink],
+    mut cities: impl Iterator<Item = (Hex, &'a Connection)> + Clone,
+    after: &KnownLink,
+) -> bool {
+    let id = after.link.id;
+    let mut leads_on = |end: Place| {
+        let node = end.node();
+        let mut others = links.iter().filter(|other| other.link.id != id);
+        cities.clone().any(|(at, _)| (at, at) == node)
+            || others.any(|other| {
+                let mut ends = other.link.ends.iter();
+                other.is_usable() && ends.any(|end| end.node() == node)
+            })
+    };
+    let is_open_way = after.is_usable() && after.link.ends.into_iter().all(&mut leads_on);
+    is_open_way || cities.any(|(_, connection)| connection.links().contains(&id))
+}
+
 fn paths(from: Hex, links: &[KnownLink]) -> BTreeMap<(Hex, Hex), Path> {
     let ends: Vec<_> = links
         .iter()
@@ -350,7 +396,7 @@ fn paths(from: Hex, links: &[KnownLink]) -> BTreeMap<(Hex, Hex), Path> {
 }
 
 impl MapView {
-    pub(crate) fn is_certain(&self, known: &KnownLink) -> bool {
+    pub fn is_certain(&self, known: &KnownLink) -> bool {
         let mut hexes = known.link.hexes.iter();
         known.informed || hexes.all(|at| self.visible.contains(at))
     }
@@ -368,18 +414,13 @@ impl Observation {
             .iter_mut()
             .find(|known| known.link.id == id)
             .ok_or(Refusal::NoSuchLink(id))?;
-        match change {
-            LinkChange::Passage(open) => {
-                let actor = self.map.actor;
-                let is_foreign = known.link.controller.is_some_and(|owner| owner != actor);
-                known.permitted = open || !is_foreign;
-            }
-            LinkChange::Condition(condition) => {
-                known.link.condition = condition;
-                known.informed = true;
-            }
-        }
+        *known = known.after(change, self.map.actor);
         Ok(self.with_links(book, &links))
+    }
+
+    pub fn may_change_a_route(&self, known: &KnownLink, change: LinkChange) -> bool {
+        let cities = self.cities.iter().map(|city| (city.at, &city.connection));
+        may_change_a_route(&self.links, cities, &known.after(change, self.map.actor))
     }
 
     pub fn preview_roads(&self, book: &Rulebook, hexes: &[Hex]) -> Vec<CityView> {
@@ -435,7 +476,6 @@ impl Observation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Place;
 
     fn roll(state: &mut u64, sides: u64) -> u64 {
         *state = state
@@ -497,23 +537,70 @@ mod tests {
         }
     }
 
+    fn random_links(state: &mut u64) -> Vec<KnownLink> {
+        let mut links = Vec::new();
+        for number in 0..3 + roll(state, 7) {
+            let from = roll(state, 5);
+            let to = (from + 1 + roll(state, 4)) % 5;
+            let cost = 1 + roll(state, 3) as u32;
+            let mut link = known(number, [place(from), place(to)], cost);
+            if roll(state, 5) == 0 {
+                link.link.condition = RoadCondition::Damaged;
+            }
+            link.permitted = roll(state, 5) != 0;
+            links.push(link);
+        }
+        links
+    }
+
+    #[test]
+    fn a_change_said_to_matter_to_no_route_changes_none() {
+        let mut state = 23;
+        let (mut idle, mut changed) = (0, 0);
+        for _ in 0..400 {
+            let mut links = random_links(&mut state);
+            let foreign = Some(ActorId(2));
+            links.iter_mut().for_each(|it| it.link.controller = foreign);
+            let cities = [0, 3, 4].map(|number| (place(number), 6));
+            let routes = |links: &[KnownLink]| {
+                let mut found = connections(links, |_| true, cities);
+                for connection in &mut found {
+                    if let Connection::Isolated { blocked_by, .. } = connection {
+                        blocked_by.clear();
+                    }
+                }
+                found
+            };
+            let before = routes(&links);
+            let places = cities.map(|(at, _)| at).into_iter().zip(&before);
+            for index in 0..links.len() {
+                for change in [
+                    LinkChange::Passage(true),
+                    LinkChange::Passage(false),
+                    LinkChange::Condition(RoadCondition::Complete),
+                    LinkChange::Condition(RoadCondition::Damaged),
+                ] {
+                    let mut after = links.clone();
+                    after[index] = links[index].after(change, ActorId(1));
+                    let differs = routes(&after) != before;
+                    if may_change_a_route(&links, places.clone(), &after[index]) {
+                        changed += usize::from(differs);
+                    } else {
+                        assert!(!differs, "{change:?} of {index} in {links:?}");
+                        idle += 1;
+                    }
+                }
+            }
+        }
+        assert!(idle > 1000 && changed > 500, "{idle} {changed}");
+    }
+
     #[test]
     fn the_chosen_path_is_the_first_of_every_possible_path() {
         let mut state = 20;
         let (mut reached, mut cut_off, mut tied) = (0, 0, 0);
         for _ in 0..400 {
-            let mut links = Vec::new();
-            for number in 0..3 + roll(&mut state, 7) {
-                let from = roll(&mut state, 5);
-                let to = (from + 1 + roll(&mut state, 4)) % 5;
-                let cost = 1 + roll(&mut state, 3) as u32;
-                let mut link = known(number, [place(from), place(to)], cost);
-                if roll(&mut state, 5) == 0 {
-                    link.link.condition = RoadCondition::Damaged;
-                }
-                link.permitted = roll(&mut state, 5) != 0;
-                links.push(link);
-            }
+            let links = random_links(&mut state);
             let best = paths(place(0), &links);
             for to in (1..5).map(place) {
                 let mut all = Vec::new();

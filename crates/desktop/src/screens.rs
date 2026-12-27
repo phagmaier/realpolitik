@@ -2,6 +2,7 @@ pub(crate) mod choices;
 pub(crate) mod city;
 pub(crate) mod guide;
 pub(crate) mod log;
+mod network;
 mod overview;
 mod parts;
 pub(crate) mod research;
@@ -60,6 +61,13 @@ pub(crate) fn top_bar(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
                         .on_hover_text("Show what each hex yields (Y)");
                     if yields.clicked() {
                         actions.push(Action::ToggleYields);
+                    }
+                    let connections = Button::selectable(app.show_connections, "Connections");
+                    let connections = ui
+                        .add(connections)
+                        .on_hover_text("Show which roads connect your cities (N)");
+                    if connections.clicked() {
+                        actions.push(Action::ToggleConnections);
                     }
                     ui.separator();
                     ui.label(theme::strong(format!(

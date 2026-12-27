@@ -941,6 +941,16 @@ impl World {
         Ok(link.clone())
     }
 
+    pub fn links(&self) -> &[KnownLink] {
+        &self.actors[self.seat].routes.links
+    }
+
+    pub fn city_connections(&self) -> impl Iterator<Item = (CityId, Hex, &Connection)> {
+        let Actor { empire, routes, .. } = &self.actors[self.seat];
+        let cities = empire.cities.iter().zip(&routes.connections);
+        cities.map(|(city, connection)| (city.id, city.at, connection))
+    }
+
     pub fn capital(&self) -> Option<Hex> {
         let cities = &self.actors[self.seat].empire.cities;
         cities.first().map(|city| city.at)

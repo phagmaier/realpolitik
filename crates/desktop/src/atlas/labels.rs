@@ -4,7 +4,7 @@ use eframe::egui::{Color32, FontId, Galley, Pos2, Rect, Shape, Vec2, pos2, vec2}
 use sim::{CityView, Hex, Yield, Yields};
 
 use super::{Atlas, FEATURE_ROW, MIDDLE_ROW, ROW_BELOW, UNIT_ROW, UNIT_SIZE};
-use crate::banners::{Banner, Details, Facts, Work};
+use crate::banners::{Banner, Details, Facts, Mark, Work};
 use crate::symbols::{self, Symbol};
 use crate::{theme, wording};
 
@@ -109,7 +109,11 @@ impl Atlas<'_> {
             return None;
         }
         let figures = self.shows_figures().then(|| self.figures(hex, &groups));
-        Some(figures.flatten().unwrap_or_else(|| self.pips(hex, &groups)))
+        let mut label = figures.flatten().unwrap_or_else(|| self.pips(hex, &groups));
+        if self.road_runs_behind_yields(hex) {
+            label.shapes.insert(0, self.backing(&label.bounds));
+        }
+        Some(label)
     }
 
     fn figures(&self, hex: Hex, groups: &[(Yield, u32)]) -> Option<Label> {
@@ -175,6 +179,9 @@ impl Atlas<'_> {
         let whole = Rect::from_center_size(self.place.offset(tile, 0.0, MIDDLE_ROW), whole);
         let mut label = Label::default();
         label.bounds.push(whole);
+        if self.has_road(tile) {
+            label.shapes.push(self.backing(&label.bounds));
+        }
         label.write(whole.min, price, theme::OWN);
         let coin = whole.right_center() - vec2(symbol / 2.0, 0.0);
         label.mark(symbols::GOLD, coin, symbol / 2.0, theme::OWN);
@@ -304,16 +311,25 @@ impl Atlas<'_> {
         let line = citizens.size().y;
         let chip = citizens.size().x + 2.0 * PADDING;
         let name = (amount >= Amount::Name).then(|| self.banner_text(&banner.name, Color32::WHITE));
-        let growth =
-            (amount >= Amount::Growth).then(|| self.banner_text(&details.growth, Color32::WHITE));
+        let (mark, grown) = match &details.mark {
+            Mark::Growth { turns, grown } if amount >= Amount::Growth => {
+                (Some((symbols::FOOD, Some(turns))), Some(*grown))
+            }
+            Mark::Connection(Some(symbol)) => (Some((*symbol, None)), None),
+            Mark::Growth { .. } | Mark::Connection(None) => (None, None),
+        };
+        let mark = mark.map(|(symbol, text)| {
+            let text = text.map(|text| self.banner_text(text, Color32::WHITE));
+            (symbol, text)
+        });
         let symbol = self.text_size(LARGEST_TEXT) * 0.72;
         let name_width = name.as_ref().map_or(0.0, |it| it.size().x + 2.0 * PADDING);
-        let growth_width = growth
-            .as_ref()
-            .map_or(0.0, |it| PADDING + symbol + 1.0 + it.size().x);
-        let bar = if growth.is_some() { GROWTH_BAR } else { 0.0 };
+        let mark_width = mark.as_ref().map_or(0.0, |(_, text)| {
+            PADDING + symbol + text.as_ref().map_or(0.0, |text| 1.0 + text.size().x)
+        });
+        let bar = if grown.is_some() { GROWTH_BAR } else { 0.0 };
         let middle = self.plate_middle(banner.at);
-        let size = vec2(chip + name_width + growth_width, line + 2.0 + bar);
+        let size = vec2(chip + name_width + mark_width, line + 2.0 + bar);
         let plate = Rect::from_center_size(middle, size);
         let mut label = Label::default();
         let edge = if name.is_some() {
@@ -335,11 +351,15 @@ impl Atlas<'_> {
             label.write(pos2(left, top), name, Color32::WHITE);
             left = end + PADDING;
         }
-        if let Some(growth) = growth {
+        if let Some((shape, text)) = mark {
             let center = pos2(left + symbol / 2.0, top + line / 2.0);
-            label.mark(symbols::FOOD, center, symbol / 2.0, Color32::WHITE);
-            label.write(pos2(left + symbol + 1.0, top), growth, Color32::WHITE);
-            let grown = bar.with_max_x(bar.left() + bar.width() * details.grown);
+            label.mark(shape, center, symbol / 2.0, Color32::WHITE);
+            if let Some(text) = text {
+                label.write(pos2(left + symbol + 1.0, top), text, Color32::WHITE);
+            }
+        }
+        if let Some(grown) = grown {
+            let grown = bar.with_max_x(bar.left() + bar.width() * grown);
             for (bar, color) in [(bar, theme::OWN_PRESSED), (grown, theme::MARKED)] {
                 label.shapes.push(Shape::rect_filled(bar, 0.0, color));
             }

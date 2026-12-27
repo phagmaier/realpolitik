@@ -565,10 +565,9 @@ fn yields_are_figures_up_close_and_symbols_from_afar() {
     }
 }
 
-fn worked_away_from_the_banner(city: &CityView) -> Hex {
-    let mut worked = city.worked_tiles.iter();
-    let away = |tile: &&Hex| tile.row.abs_diff(city.at.row) >= 2;
-    *worked.find(away).unwrap()
+fn worked_away_from_the_banner(city: &CityView) -> impl Iterator<Item = Hex> {
+    let worked = city.worked_tiles.iter().copied();
+    worked.filter(|tile| tile.row.abs_diff(city.at.row) >= 2)
 }
 
 fn is_square(rect: Rect) -> bool {
@@ -579,7 +578,7 @@ fn is_square(rect: Rect) -> bool {
 fn a_placed_citizen_stands_clear_of_the_yields_above_it() {
     let mut game = full_size();
     let city = game.world().observe().cities[5].clone();
-    let tile = worked_away_from_the_banner(&city);
+    let tile = worked_away_from_the_banner(&city).next().unwrap();
     game.play(
         HUMAN,
         &Order::LockCitizen {

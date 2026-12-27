@@ -266,6 +266,18 @@ pub(crate) fn of_yield(kind: Yield) -> Symbol {
     }
 }
 
+pub(crate) const LINKED: Symbol = &[Ring([-0.42, 0.0], 0.5), Ring([0.42, 0.0], 0.5)];
+pub(crate) const BROKEN: Symbol = &[
+    Line(&[[-0.75, -0.75], [0.75, 0.75]]),
+    Line(&[[0.75, -0.75], [-0.75, 0.75]]),
+];
+pub(crate) const CLOSED: Symbol = &[Fill(&[
+    [-0.95, -0.3],
+    [0.95, -0.3],
+    [0.95, 0.3],
+    [-0.95, 0.3],
+])];
+
 const BOLD: f32 = 0.2;
 const FINE: f32 = 0.11;
 

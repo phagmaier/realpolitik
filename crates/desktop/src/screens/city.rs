@@ -1,7 +1,7 @@
 use eframe::egui::{Button, ProgressBar, Ui};
 use sim::{CityView, ProductKind, Quantity, Refusal, Yield};
 
-use super::{choices, overview, parts};
+use super::{choices, network, overview, parts};
 use crate::app::{Action, App};
 use crate::changes::{self, Figure, YIELDS, output_of};
 use crate::citizens::Change;
@@ -19,6 +19,10 @@ pub(super) fn show(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
     });
     yields(app, ui, city, actions);
     growth(ui, city);
+    network::city(app, ui, city);
+    if app.show_connections {
+        overview::hex(app, ui);
+    }
     ui.separator();
     production(app, ui, city, actions);
     ui.separator();
@@ -206,12 +210,14 @@ fn land(app: &App, ui: &mut Ui, city: &CityView, actions: &mut Vec<Action>) {
         if let Err(refusal) = price {
             ui.label(theme::quiet(wording::refusal(&refusal)));
         }
-    } else {
+    } else if !app.show_connections {
         ui.label(theme::quiet(
             "Click your land to work it, or a dashed hex to buy it.",
         ));
     }
-    overview::hex(app, ui);
+    if !app.show_connections {
+        overview::hex(app, ui);
+    }
 }
 
 fn consequences(view: &View, city: &CityView, change: &Change) -> Vec<String> {

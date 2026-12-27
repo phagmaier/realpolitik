@@ -84,7 +84,10 @@ pub fn measure_labels(capture: &Capture, table: &Table, screen: &str) {
     for (name, rect) in table.texts() {
         assert!(window.contains_rect(rect), "{screen}: {name} at {rect}");
         let found = lettering(capture, rect);
-        assert!(found.ink.is_positive(), "{screen}: {name} is not drawn");
+        assert!(
+            found.ink.is_positive(),
+            "{screen}: {name} at {rect} is not drawn"
+        );
         let edge = rect.shrink(0.5);
         let edge = Rect::from_min_max(
             (edge.min.to_vec2() * capture.pixels_per_point).to_pos2(),

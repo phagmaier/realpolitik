@@ -1,9 +1,9 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use sim::{
-    ActorId, Blocked, CityId, CityReport, Event, Hex, Improvement, MapView, Order,
-    PopulationChange, Quantity, Refusal, Settlement, Unit, UnitId, UnitKind, World,
+    ActorId, Blocked, CityId, CityReport, Connection, Event, Hex, Improvement, LinkId, MapView,
+    Order, PopulationChange, Quantity, Refusal, Settlement, Unit, UnitId, UnitKind, World,
 };
 
 use crate::Session;
@@ -49,6 +49,11 @@ pub enum News {
         kind: UnitKind,
     },
     Improved(Improvement),
+    CutOff {
+        city: CityId,
+        closed_by: Option<ActorId>,
+    },
+    Connected(CityId),
     NoRoom(UnitKind),
     Halted {
         unit: UnitId,
@@ -83,6 +88,39 @@ pub(crate) struct Journal {
     met: BTreeSet<ActorId>,
     cities: BTreeSet<Hex>,
     contacts: BTreeSet<(ActorId, UnitId)>,
+    routes: BTreeMap<CityId, Steps>,
+}
+
+type Steps = Vec<(Hex, Hex)>;
+
+fn routes_in_use(world: &World) -> BTreeMap<CityId, Steps> {
+    let routes: Vec<_> = world
+        .city_connections()
+        .filter_map(|(city, _, connection)| match connection {
+            Connection::Connected(route) if connection.pays() => Some((city, &route.links)),
+            _ => None,
+        })
+        .collect();
+    let used: BTreeSet<_> = routes.iter().flat_map(|(_, links)| *links).collect();
+    let links = world.links().iter().map(|known| &known.link);
+    let links: BTreeMap<_, _> = links
+        .filter(|link| used.contains(&link.id))
+        .map(|link| (link.id, link))
+        .collect();
+    let steps_over = |ids: &[LinkId]| {
+        let links = ids.iter().filter_map(|id| links.get(id));
+        links.flat_map(|link| link.steps()).collect()
+    };
+    let routes = routes.into_iter();
+    routes.map(|(city, ids)| (city, steps_over(ids))).collect()
+}
+
+fn who_closed(route: &[(Hex, Hex)], world: &World) -> Option<ActorId> {
+    let closed = world.links().iter().filter(|known| !known.permitted);
+    let closed: BTreeMap<_, _> = closed
+        .flat_map(|known| known.link.steps().map(|step| (step, known.link.controller)))
+        .collect();
+    route.iter().find_map(|step| *closed.get(step)?)
 }
 
 impl Session {
@@ -93,7 +131,10 @@ impl Session {
 
 impl Journal {
     pub(crate) fn new(world: &World) -> Self {
-        let mut journal = Self::default();
+        let mut journal = Self {
+            routes: routes_in_use(world),
+            ..Self::default()
+        };
         journal.open(world, None);
         journal
     }
@@ -125,6 +166,7 @@ impl Journal {
                 .filter_map(|(&at, seen)| seen.foreign_city.as_ref().map(|_| at))
                 .collect(),
             contacts: map.contacts.iter().map(|u| (u.owner, u.id)).collect(),
+            routes: routes_in_use(world),
         })
     }
 
@@ -183,6 +225,7 @@ impl Journal {
                     _ => {}
                 }
             }
+            self.compare_connections(world);
         }
         Ok(events)
     }
@@ -208,6 +251,7 @@ impl Journal {
             }
             for report in &accounts.cities {
                 self.settled(round, report);
+                self.connection(world, report.city, report.at, report.connection.pays());
             }
             for &Unit { id, kind, at, .. } in &accounts.spawned {
                 self.push(round, at, News::Ready { unit: id, kind });
@@ -216,6 +260,7 @@ impl Journal {
                 self.push(round, change.at, News::Improved(change.improvement));
             }
         }
+        self.compare_connections(world);
         for delivery in world.pending() {
             self.push(round, delivery.at, News::NoRoom(delivery.kind));
         }
@@ -256,6 +301,32 @@ impl Journal {
                 },
             );
         }
+    }
+
+    fn compare_connections(&mut self, world: &World) {
+        for (city, at, connection) in world.city_connections() {
+            self.connection(world, city, at, connection.pays());
+        }
+        self.routes = routes_in_use(world);
+    }
+
+    fn connection(&mut self, world: &World, city: CityId, at: Hex, is_connected: bool) {
+        let news = if is_connected {
+            if self.routes.contains_key(&city) {
+                return;
+            }
+            self.routes.insert(city, Steps::new());
+            News::Connected(city)
+        } else {
+            let Some(route) = self.routes.remove(&city) else {
+                return;
+            };
+            News::CutOff {
+                city,
+                closed_by: who_closed(&route, world),
+            }
+        };
+        self.push(world.round(), at, news);
     }
 
     fn contact(&mut self, round: u32, owner: ActorId, id: UnitId, kind: UnitKind, at: Hex) {

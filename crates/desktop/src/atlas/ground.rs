@@ -22,7 +22,7 @@ enum Owner {
     Rival(ActorId),
 }
 
-fn faded(color: Color32) -> Color32 {
+pub(super) fn faded(color: Color32) -> Color32 {
     color.lerp_to_gamma(theme::WASHED_OUT, FOG)
 }
 

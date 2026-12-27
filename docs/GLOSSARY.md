@@ -24,7 +24,7 @@ A **link** is an unbroken run of road on one owner's land between two **places**
 
 ## Connected and isolated
 
-A city is **connected** if a usable route reaches its own capital, and **isolated** if not. Isolation cuts access to shared resources, not ownership or local output. A **blockade** is one cause of isolation, not another word for it.
+A city is **connected** if a usable route reaches its own capital, and **isolated** if not. Isolation cuts access to shared resources, not ownership or local output. A **blockade** is one cause of isolation, not another word for it. To the player, an isolated city is **cut off** if roads they know of lead to it but cannot all be used, and **not connected** if no known road joins it to the capital.
 
 ## Yield, resource and deposit
 

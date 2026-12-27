@@ -5,7 +5,7 @@ use super::parts;
 use crate::symbols::{self, Symbol};
 use crate::{theme, wording};
 
-const CONTROLS: [(&str, &str, &str); 18] = [
+const CONTROLS: [(&str, &str, &str); 16] = [
     ("Next decision, then end the turn", "Blue button", "Enter"),
     ("End the turn anyway", "End turn anyway", "Shift+Enter"),
     ("Select what is on a hex", "Click", "Arrows, then Space"),
@@ -15,12 +15,14 @@ const CONTROLS: [(&str, &str, &str); 18] = [
     ("Skip, let sleep, explore, stop", "Buttons", "S, Z, E, X"),
     ("Add to a city's queue", "Buttons", "1 to 9"),
     ("Work, release or buy a hex", "Buttons", "W or B"),
-    ("Technology tree", "Research button", "T"),
-    ("Event log by round", "Log", "L"),
-    ("Show yields", "Yields", "Y"),
-    ("Pan the map", "Drag or two fingers", "Shift+arrows"),
+    ("Technology tree, event log", "Research button, Log", "T, L"),
+    ("Show yields or connections", "Yields, Connections", "Y, N"),
+    (
+        "Pan, center on the cursor",
+        "Drag or two fingers",
+        "Shift+arrows, C",
+    ),
     ("Zoom the map", "Wheel or pinch", "+ or −"),
-    ("Center on the cursor", "", "C"),
     ("Save quickly, load quickly", "Games", "F5, F9"),
     ("Settings, full screen", "Settings", "F2, F11"),
     ("Larger or smaller interface", "", "Ctrl with + or −"),
@@ -55,9 +57,10 @@ pub(crate) fn show(book: &Rulebook, ui: &mut Ui) {
             ui.add_space(4.0);
             ui.label("Your cities show citizens, turns to growth, then their work and its turns. – means no growth, ! that food is running out.");
             ui.label("A solid blue line is your border. A dashed red line is a rival's, and small red diamonds dot the land inside it.");
-            ui.label("Round marks are your units, filled while they can still act. Red diamonds are rivals. A flag marks the end of a long walk.");
+            ui.label("Round marks are your units, filled while they can act. Red diamonds are rivals. A flag ends a long walk.");
             ui.label("With a city open, a yellow square marks a citizen you placed. + and − show where one would come and leave.");
             ui.label("A dotted route or outline crosses land out of sight, where a unit may have to stop early.");
+            ui.label("Pale lines are roads. Connections shows roads in use thick, open ones thin, closed or damaged ones dashed.");
             ui.label("Hatched land is out of sight, drawn as you last saw it. Dotted gray land is unexplored. Ringed marks are resources, dark once improved.");
         });
     });
@@ -93,15 +96,22 @@ fn legend(book: &Rulebook, ui: &mut Ui) {
         .resources()
         .map(|kind| (symbols::of_resource(kind), wording::title(kind.id())));
     let terrain = terrain.map(|kind| (symbols::of_terrain(kind), wording::terrain(kind).into()));
-    entries(ui, terrain.into_iter().chain(improvements));
     let units = units.map(|kind| (symbols::of_unit(kind), wording::unit(kind).into()));
     let citizen = (symbols::CITIZEN, "Citizen".into());
-    entries(ui, units.into_iter().chain([citizen]));
     let yields = yields.map(|kind| {
         let name = wording::capitalized(wording::yield_name(kind));
         (symbols::of_yield(kind), name)
     });
-    entries(ui, yields.into_iter().chain(resources));
+    let connections = [
+        (symbols::LINKED, "Connected"),
+        (symbols::BROKEN, "Cut off, damaged"),
+        (symbols::CLOSED, "Closed road"),
+    ];
+    let connections = connections.map(|(symbol, name)| (symbol, name.into()));
+    let land = terrain.into_iter().chain(improvements);
+    let people = units.into_iter().chain([citizen]);
+    let goods = yields.into_iter().chain(resources);
+    entries(ui, land.chain(people).chain(goods).chain(connections));
 }
 
 fn entries(ui: &mut Ui, entries: impl IntoIterator<Item = (Symbol, String)>) {

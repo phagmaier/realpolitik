@@ -18,6 +18,7 @@ use crate::camera::{Camera, Projection, Sheet};
 use crate::citizens::Change;
 use crate::decisions::{self, Place};
 use crate::desk::{Command, Desk, Link, Outcome, Reply, View};
+use crate::network::{self, Stretch, WayToJoin};
 use crate::pacing::OnePressPerFrame;
 use crate::saves::{self, Saves};
 use crate::settings::{Choices, Settings};
@@ -84,6 +85,7 @@ pub(crate) enum Action {
     Explain(Yield),
     Choose(Choices),
     ToggleYields,
+    ToggleConnections,
     ToggleFullscreen,
     Center,
     Pan(Vec2),
@@ -102,6 +104,7 @@ impl Action {
                 | Self::Explain(_)
                 | Self::Choose(_)
                 | Self::ToggleYields
+                | Self::ToggleConnections
                 | Self::ToggleFullscreen
                 | Self::Center
                 | Self::Pan(_)
@@ -137,6 +140,10 @@ pub struct App {
     pub(crate) save_name: String,
     pub(crate) explained: Option<Yield>,
     pub(crate) show_yields: bool,
+    pub(crate) show_connections: bool,
+    pub(crate) stretches: Vec<Stretch>,
+    stretches_at: Option<Hex>,
+    pub(crate) way_to_join: Option<WayToJoin>,
     pub(crate) cursor: Hex,
     pub(crate) hover: Option<Hex>,
     pub(crate) journeys: Option<Journeys>,
@@ -191,6 +198,10 @@ impl App {
             save_name: String::new(),
             explained: None,
             show_yields: false,
+            show_connections: false,
+            stretches: Vec::new(),
+            stretches_at: None,
+            way_to_join: None,
             cursor: start,
             hover: None,
             journeys: None,
@@ -433,6 +444,8 @@ impl App {
             let problem = self.notice.take().unwrap_or_default();
             self.say(format!("{problem} What you did next was not used."));
         }
+        self.stretches.clear();
+        self.stretches_at = None;
         let selection = self.selection;
         self.select(selection);
     }
@@ -485,6 +498,20 @@ impl App {
             .selected_unit()
             .map(|unit| self.view.observation.map.journeys(*unit));
         self.walk = self.selected_walk();
+        let isolated = self
+            .selected_city()
+            .filter(|city| city.connection.is_isolated());
+        self.way_to_join = isolated.map(|city| WayToJoin::find(&self.view, city));
+    }
+
+    fn follow_the_roads(&mut self) {
+        let at = self.show_connections.then(|| self.target());
+        if self.stretches_at != at {
+            let nearby = std::mem::take(&mut self.stretches);
+            let stretches = at.map(|at| network::stretches(&self.view, at, nearby));
+            self.stretches = stretches.unwrap_or_default();
+            self.stretches_at = at;
+        }
     }
 
     fn press(&mut self, hex: Hex) {
@@ -674,8 +701,7 @@ impl App {
     }
 
     fn road(&self) -> Option<Improvement> {
-        let book = &self.view.book;
-        book.improvements().find(|&it| book.is_road(it))
+        self.view.book.road()
     }
 
     fn improve(&mut self, chosen: Option<Improvement>) {
@@ -900,6 +926,7 @@ impl App {
                 self.settings.choose(choices);
             }
             Action::ToggleYields => self.show_yields = !self.show_yields,
+            Action::ToggleConnections => self.show_connections = !self.show_connections,
             Action::ToggleFullscreen => {
                 let full = ctx.input(|input| input.viewport().fullscreen == Some(true));
                 ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!full));
@@ -978,6 +1005,7 @@ impl App {
             Key::T => return Some(Action::Show(Screen::Research)),
             Key::L => return Some(Action::Show(Screen::Log)),
             Key::Y => return Some(Action::ToggleYields),
+            Key::N => return Some(Action::ToggleConnections),
             _ => {}
         }
         if self.screen != Screen::Map {
@@ -1033,6 +1061,7 @@ impl App {
             skipped: &self.skipped,
             walk: self.walk.as_ref(),
             show_yields: self.show_yields,
+            show_connections: self.show_connections,
         };
         atlas::paint(&ui.painter_at(area), self.projection(), &scene, &mut moving);
         self.moving_tokens = moving;
@@ -1126,6 +1155,7 @@ impl eframe::App for App {
         }
         self.keyboard(&ctx);
         self.move_on(&ctx);
+        self.follow_the_roads();
         let mut actions = Vec::new();
         screens::top_bar(self, ui, &mut actions);
         screens::side_panel(self, ui, &mut actions);

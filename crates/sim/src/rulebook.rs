@@ -340,6 +340,10 @@ impl Rulebook {
         self.content.is_road(improvement)
     }
 
+    pub fn road(&self) -> Option<Improvement> {
+        self.improvements().find(|&it| self.is_road(it))
+    }
+
     pub(crate) fn improved(
         &self,
         tile: TileDefinition,

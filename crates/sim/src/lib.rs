@@ -15,6 +15,7 @@ mod passage;
 mod quantity;
 mod research;
 mod resource;
+mod roadwork;
 mod rulebook;
 mod world;
 
@@ -39,6 +40,7 @@ pub use passage::{Connection, KnownLink, KnownRight, LinkChange, PassageRight, R
 pub use quantity::Quantity;
 pub use research::{Discoveries, ResearchReport, ResearchView};
 pub use resource::{Resource, ResourceKind, Stock, Stocks};
+pub use roadwork::{RoadWay, RoadWays};
 pub use rulebook::{Product, ProductKind, Rulebook, Unlocked};
 pub use world::{
     Checkpoint, Event, Order, Position, Refusal, Settlement, Unresolved, World, fingerprint,
