@@ -1,7 +1,7 @@
 use eframe::egui::{Label, Ui};
 use sim::{Hex, ResourceKind, RoadCondition, TileDefinition};
 
-use super::{network, parts};
+use super::{network, parts, rewards};
 use crate::app::{Action, App, Selection};
 use crate::atlas::yield_groups;
 use crate::decisions::Place;
@@ -93,6 +93,9 @@ pub(super) fn hex(app: &App, ui: &mut Ui) {
                 None => name,
             });
         });
+        if let Some(asking) = rewards::who_asks_for(observation, resource) {
+            ui.label(asking);
+        }
     }
     let find = if seen.tile.wonder.is_some() {
         Some((symbols::NATURAL_WONDER, "Natural wonder, worked as it is"))

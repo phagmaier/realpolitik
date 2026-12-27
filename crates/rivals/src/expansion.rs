@@ -63,7 +63,8 @@ fn future_settler(from: Hex) -> Unit {
 pub fn best_known_site(observation: &Observation, book: &Rulebook, memory: &Memory) -> Option<Hex> {
     let capital = observation.cities.first()?.at;
     let journeys = observation.map.journeys(future_settler(capital));
-    let outlook = Outlook::new(observation, book);
+    let usual = observation.outside_a_golden_age(book);
+    let outlook = Outlook::new(usual.as_ref().unwrap_or(observation), book);
     let none = BTreeSet::new();
     let sites = outlook.sites(&journeys, memory, &none, None, Caution::AvoidSuspected);
     sites.first().map(|site| site.item)
@@ -75,7 +76,8 @@ pub fn sites_worth_settling(
     journeys: &Journeys,
     reserved: &BTreeSet<Hex>,
 ) -> Vec<Hex> {
-    let outlook = Outlook::new(observation, book);
+    let usual = observation.outside_a_golden_age(book);
+    let outlook = Outlook::new(usual.as_ref().unwrap_or(observation), book);
     let nothing_learned = Memory::default();
     let caution = Caution::AvoidSuspected;
     let mut sites = outlook.sites(journeys, &nothing_learned, reserved, None, caution);
@@ -162,8 +164,12 @@ impl Outlook<'_> {
             let early = self.new_city(EARLY_SIZE, land(1));
             let later = self.new_city(LATER_SIZE, land(WORK_RADIUS));
             let luxuries = self.luxuries(land(WORK_RADIUS).chain(self.tile(at)));
-            let luxuries = luxuries.difference(&known_luxuries).count() as u32;
-            let mood = self.gain_from_founding(others, &early, luxuries);
+            let luxuries: Vec<_> = luxuries.difference(&known_luxuries).collect();
+            let connected = || seen.cities.iter().filter(|it| !it.connection.is_isolated());
+            let wishes = luxuries.iter();
+            let wishes = wishes.map(|&&luxury| self.gain_from_a_wish(luxury, connected()));
+            let mood = self.gain_from_founding(others, &early, luxuries.len() as u32)
+                + wishes.sum::<Points>();
             let bars = memory.barred_sites.iter();
             let bars = bars.filter(|bar| bar.distance(at) < CITY_SPACING).count() as Points;
             Site {
@@ -222,7 +228,7 @@ impl Turn<'_> {
             let continued = resume_plan(&mut sites, |site| Some(*site) == intended);
             let Some(best) = sites.first().map(|site| site.item) else {
                 self.memory.errands.remove(&unit.id);
-                let decision = self.explore(outlook, unit, &journeys);
+                let decision = self.explore(outlook.observation, unit, &journeys);
                 if decision.is_some() {
                     return decision;
                 }

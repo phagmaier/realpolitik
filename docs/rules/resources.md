@@ -7,7 +7,7 @@ Some hexes hold a **deposit** of a resource. Vox Populi adds every improved depo
 | Kind | What it does | First example |
 | --- | --- | --- |
 | Bonus | Makes its hex better once improved. Nothing is shared. | Wheat, on a farm: 1 more food |
-| Luxury | Shared. Each kind [pleases a citizen](happiness.md#happy-citizens) in every city it reaches; spare ones are for trade. | Silver, on a mine: 2 gold |
+| Luxury | Shared. Each kind [pleases a citizen](happiness.md#happy-citizens) in every city it reaches, and a city that [asked for it](golden-ages.md#celebrations) celebrates; spare ones are for trade. | Silver, on a mine: 2 gold |
 | Strategic | Shared. Units occupy it for as long as they exist. | Iron, on a mine: 1 production |
 
 A resource is a [content entry](../adr/0002-content-effects.md#first-content-file) that names its kind, the improvement that connects it and the yields its hex gains with that improvement. The [content targets](../SPEC.md#content-targets) say how many there will be.
@@ -60,4 +60,4 @@ Every report lists, for each city, the supply, use, spare amount and shortage of
 
 ## Computer rivals
 
-A rival values the yields a deposit adds, so it improves a wheat field before an ordinary one. A new kind of luxury counts for [the citizens it would please](happiness.md#computer-rivals). It trains no soldiers until they can fight in M3: until then one would give nothing back for its production.
+A rival values the yields a deposit adds, so it improves a wheat field before an ordinary one. A new kind of luxury counts for [the citizens it would please](happiness.md#computer-rivals) and [the cities that ask for it](golden-ages.md#computer-rivals). It trains no soldiers until they can fight in M3: until then one would give nothing back for its production.

@@ -2,9 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use sim::{
-    ActorId, BALANCED_SCORE, Bill, Blocked, CityId, CityReport, Connection, Event, Hex,
+    ActorId, AgeReport, BALANCED_SCORE, Bill, Blocked, CityId, CityReport, Connection, Event, Hex,
     Improvement, LinkId, MapView, NaturalWonder, Order, Payment, PopulationChange, Quantity,
-    Refusal, Settlement, Unit, UnitId, UnitKind, World,
+    Refusal, Resource, Settlement, Unit, UnitId, UnitKind, World,
 };
 
 use crate::Session;
@@ -96,6 +96,19 @@ pub enum News {
         kind: UnitKind,
     },
     Mood(u32),
+    GoldenAge {
+        turns: u32,
+    },
+    GoldenAgeEnded,
+    AsksFor {
+        city: CityId,
+        luxury: Resource,
+    },
+    Celebrates {
+        city: CityId,
+        luxury: Resource,
+        turns: u32,
+    },
     SearchedRuins(String),
     SawWonder(NaturalWonder),
 }
@@ -312,11 +325,16 @@ impl Journal {
                 at,
                 accounts.happiness.as_ref().map(|it| it.score),
             );
+            if let Some(age) = &accounts.golden_age {
+                self.golden_age(round, at, age);
+            }
             for id in &accounts.research.completed {
                 self.push(round, at, News::Discovered(id.clone()));
             }
+            let celebration = world.rulebook().rounds_in_a_celebration();
             for report in &accounts.cities {
                 self.settled(round, report);
+                self.festivities(round, report, celebration.unwrap_or_default());
                 self.connection(world, report.city, report.at, report.connection.pays());
             }
             for &Unit { id, kind, at, .. } in &accounts.spawned {
@@ -379,6 +397,30 @@ impl Journal {
             });
         if consequences(earlier.unwrap_or(BALANCED_SCORE)) != consequences(score) {
             self.push(round, at, News::Mood(score));
+        }
+    }
+
+    fn golden_age(&mut self, round: u32, at: Hex, age: &AgeReport) {
+        if age.began {
+            let turns = age.turns_left;
+            self.push(round, at, News::GoldenAge { turns });
+        } else if age.ended {
+            self.push(round, at, News::GoldenAgeEnded);
+        }
+    }
+
+    fn festivities(&mut self, round: u32, report: &CityReport, turns: u32) {
+        let CityReport { city, at, .. } = *report;
+        if let Some(luxury) = report.celebrates {
+            let news = News::Celebrates {
+                city,
+                luxury,
+                turns,
+            };
+            self.push(round, at, news);
+        }
+        if let Some(luxury) = report.asks_for {
+            self.push(round, at, News::AsksFor { city, luxury });
         }
     }
 

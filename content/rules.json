@@ -767,10 +767,21 @@
       ]
     },
     "golden_age": {
-      "source": { "golden_age": { "rounds": 10 } },
+      "source": {
+        "golden_age": {
+          "rounds": 10,
+          "cost": { "first": 200, "more_each_time": 150, "percent_per_city": 5 }
+        }
+      },
       "effects": [
-        { "kind": { "yield": "production" }, "amount": { "percent": 20 } }
+        { "kind": { "yield": "production" }, "amount": { "percent": 20 } },
+        { "kind": { "yield": "gold" }, "amount": { "percent": 20 } },
+        { "kind": { "yield": "culture" }, "amount": { "percent": 20 } }
       ]
+    },
+    "celebration": {
+      "source": { "celebration": { "rounds": 10, "smallest_city": 5, "patience": 30 } },
+      "effects": [{ "kind": { "stat": "growth" }, "amount": { "percent": 25 } }]
     },
     "egypt": {
       "source": {

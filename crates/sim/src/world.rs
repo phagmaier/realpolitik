@@ -4,18 +4,21 @@ mod ruins;
 pub use checkpoint::{Checkpoint, fingerprint};
 
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::celebration::{Deposits, Townsfolk};
 use crate::city::{
     CITY_SPACING, City, CityId, CityReport, CityView, WORK_RADIUS, accounts, check_purchase,
 };
 use crate::civilian::Civilians;
 use crate::definition::{InvalidDefinition, Rules, UnitId, WorldDefinition, invalid};
 use crate::exploration::{Exploration, MapView, Observation, UnitKind};
+use crate::golden_age::Meter;
 use crate::hex::Hex;
 use crate::naming::Naming;
 use crate::network::{Network, Paved};
@@ -24,8 +27,8 @@ use crate::research::{Discoveries, Research};
 use crate::resource::Holder;
 use crate::treasury::Customer;
 use crate::{
-    ActorId, Census, Connection, Content, Effects, Happiness, Improved, Improvement, KnownLink,
-    Ledger, Link, LinkId, Moves, PassageRight, Payment, ProductKind, Project, Quantity,
+    ActorId, AgeReport, Census, Connection, Content, Effects, Happiness, Improved, Improvement,
+    KnownLink, Ledger, Link, LinkId, Moves, PassageRight, Payment, ProductKind, Project, Quantity,
     ResearchReport, Resource, RoadCondition, Rulebook, SeenTile, Stocks, TileDefinition, Unit,
     UnitDefinition, Upkeep,
 };
@@ -161,6 +164,8 @@ pub struct Settlement {
     pub payment: Box<Payment>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub happiness: Option<Box<Happiness>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub golden_age: Option<Box<AgeReport>>,
     pub workers: u32,
     pub research: ResearchReport,
     pub spawned: Vec<Unit>,
@@ -373,6 +378,8 @@ struct Empire {
     gold: Quantity,
     effects: Effects,
     cities: Vec<City>,
+    #[serde(default, skip_serializing_if = "Meter::is_empty")]
+    meter: Meter,
     research: Research,
     civilians: Civilians,
 }
@@ -420,6 +427,7 @@ impl World {
                     gold: Quantity::ZERO,
                     effects,
                     cities,
+                    meter: Meter::default(),
                     research: Research::default(),
                     civilians,
                 },
@@ -703,7 +711,15 @@ impl World {
                     )
                     .map_err(|e| format!("invalid saved queue in city {}: {e}", city.id.0))?;
                 city.check_investments(&rules.book, &empire.effects)?;
+                let asks = identity.is_none();
+                city.festivity
+                    .check(&rules.book, asks, position.round)
+                    .map_err(|e| format!("invalid saved celebration in city {}: {e}", city.id.0))?;
             }
+            empire
+                .meter
+                .check(&rules.book, &empire.effects, position.round)
+                .map_err(|e| format!("invalid saved golden age of seat {}: {e}", map.actor.0))?;
             let is_rival = |it| it != map.actor && definition.seats().any(|seat| seat == it);
             for (&at, seen) in &map.tiles {
                 let tile = rules.tile(at);
@@ -1183,6 +1199,13 @@ impl World {
             pending: empire.civilians.pending.clone(),
             census: self.census,
             happiness,
+            golden_age: empire.meter.view(
+                &self.rules.book,
+                &empire.effects,
+                happiness.as_ref(),
+                cities.len(),
+                self.round,
+            ),
             cities,
             passage_rights: self.rights.concerning(actor, &routes.links, self.round),
             links: routes.links.clone(),
@@ -1215,7 +1238,7 @@ impl World {
             &empire.cities,
             &connections,
             &resources,
-            self.round,
+            self.round + 1,
             self.census.as_ref(),
         );
         let score = happiness.map(|it| it.score);
@@ -1345,7 +1368,8 @@ impl World {
                 .zip(self.connections())
                 .any(|(city, connection)| {
                     let connected = connection.pays();
-                    let account = city.account(&self.rules, &empire.effects, connected, self.round);
+                    let next = self.round + 1;
+                    let account = city.account(&self.rules, &empire.effects, connected, next);
                     account.full_output.science > Quantity::ZERO
                 })
     }
@@ -1558,6 +1582,18 @@ impl Empire {
                 .expect("validated technology");
             self.civilians.enqueue_workers(self.cities[0].at, grants);
         }
+        let age = self.meter.settle(
+            &rules.book,
+            &mut self.effects,
+            happiness.as_ref(),
+            cities.len(),
+            round,
+        );
+        if let Some(age) = age.as_ref().filter(|age| age.workers > 0) {
+            let capital = self.cities[0].at;
+            self.civilians.enqueue_workers(capital, age.workers);
+        }
+        self.celebrate(&rules.book, view, round, &mut cities);
         let improved = self.civilians.advance_projects();
         let spawned = self.civilians.deliver(view);
         let workers = units.iter().chain(&spawned);
@@ -1570,11 +1606,41 @@ impl Empire {
             gold: self.gold,
             payment: Box::new(payment),
             happiness: happiness.map(Box::new),
+            golden_age: age.map(|age| Box::new(age.report)),
             workers,
             research,
             spawned,
             improved,
             cities,
+        }
+    }
+
+    fn celebrate(
+        &mut self,
+        book: &Rulebook,
+        view: &MapView,
+        round: u32,
+        reports: &mut [CityReport],
+    ) {
+        let Some(wishes) = book.wishes().filter(|_| !book.is_city_state(&self.effects)) else {
+            return;
+        };
+        let deposits = OnceCell::new();
+        for (index, report) in reports.iter_mut().enumerate() {
+            let others = self.cities.iter().filter(|city| city.id != report.city);
+            let wanted = others.filter_map(|city| city.festivity.wish);
+            let asked_elsewhere = wanted.map(|wish| wish.luxury).collect();
+            let city = &mut self.cities[index];
+            let townsfolk = Townsfolk {
+                at: city.at,
+                population: city.population(),
+                receives: book.luxuries(&report.resources).collect(),
+                asked_elsewhere: &asked_elsewhere,
+            };
+            let known = || deposits.get_or_init(|| Deposits::on(view, book));
+            let resolved = city.festivity.settle(wishes, &townsfolk, round, known);
+            report.asks_for = resolved.asks_for;
+            report.celebrates = resolved.celebrates;
         }
     }
 }

@@ -538,16 +538,19 @@ impl WorldDefinition {
             }
             let mut effects = Effects::default();
             for (index, id) in sources.iter().enumerate() {
-                effects
-                    .acquire(&rules.book.content, id, None, 1)
-                    .map_err(|problem| {
-                        let prefix = if seat == 0 {
-                            String::new()
-                        } else {
-                            format!("rivals[{}].", seat - 1)
-                        };
-                        invalid(format!("{prefix}sources[{index}]"), problem)
-                    })?;
+                let acquired = if effects.has(id) {
+                    Err(format!("{id:?} is listed twice"))
+                } else {
+                    effects.acquire(&rules.book.content, id, None, 1)
+                };
+                acquired.map_err(|problem| {
+                    let prefix = if seat == 0 {
+                        String::new()
+                    } else {
+                        format!("rivals[{}].", seat - 1)
+                    };
+                    invalid(format!("{prefix}sources[{index}]"), problem)
+                })?;
             }
             starts.push((Exploration::new(actor, rules.size), effects));
         }

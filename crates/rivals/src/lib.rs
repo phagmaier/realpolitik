@@ -20,6 +20,10 @@ pub use memory::Memory;
 pub use scouting::where_to_look;
 pub use trace::{Choice, Decision, Goal};
 
+fn needs_research(observation: &Observation) -> bool {
+    !observation.cities.is_empty() && observation.research.queue.is_empty()
+}
+
 pub struct Turn<'a> {
     memory: &'a mut Memory,
     finished_units: BTreeSet<UnitId>,
@@ -37,9 +41,15 @@ impl<'a> Turn<'a> {
 
     pub fn next(&mut self, observation: &Observation, book: &Rulebook) -> Decision {
         self.memory.update(observation);
-        let outlook = Outlook::new(observation, book);
+        if !needs_research(observation)
+            && let Some(decision) = self.scout(observation)
+        {
+            return decision;
+        }
+        let usual = observation.outside_a_golden_age(book);
+        let outlook = Outlook::new(usual.as_ref().unwrap_or(observation), book);
         self.research(&outlook)
-            .or_else(|| self.scout(&outlook))
+            .or_else(|| self.scout(observation))
             .or_else(|| self.settle(&outlook))
             .or_else(|| self.produce(&outlook))
             .or_else(|| self.improve(&outlook))

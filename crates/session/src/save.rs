@@ -12,7 +12,7 @@ use sim::{ActorId, Hex, Position, UnitId, World, WorldDefinition, fingerprint};
 use crate::replay::Instructed;
 use crate::{Journal, Notice, Record, Session, Standing, content, standing};
 
-const FORMAT_VERSION: u32 = 14;
+const FORMAT_VERSION: u32 = 15;
 const RULES_VERSION: u32 = 1;
 
 #[derive(Serialize, Deserialize)]

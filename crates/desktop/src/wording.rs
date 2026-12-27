@@ -191,6 +191,9 @@ pub(crate) fn effect(effect: &Effect, converts: bool) -> String {
         (Kind::Stat(Stat::Happiness), Amount::Flat(n) | Amount::Percent(n)) => {
             format!("{n} more happy")
         }
+        (Kind::Stat(Stat::Growth), Amount::Flat(n) | Amount::Percent(n)) => {
+            format!("grows {n}% faster")
+        }
         (Kind::Stat(Stat::Ease(cause)), Amount::Flat(n) | Amount::Percent(n)) => {
             format!("{n} fewer unhappy from {}", self::cause(*cause))
         }

@@ -1,7 +1,7 @@
 use eframe::egui::{Button, Ui};
 use sim::{BALANCED_SCORE, Cause, CityView, Discontent, Happiness, Mood, Output, Quantity, Remedy};
 
-use super::parts;
+use super::{parts, rewards};
 use crate::app::{Action, App, Topic};
 use crate::decisions::Place;
 use crate::desk::View;
@@ -58,6 +58,7 @@ fn account(app: &App, ui: &mut Ui, happiness: Happiness, actions: &mut Vec<Actio
             }
         }
     }
+    rewards::meter(view, ui);
     ui.separator();
     expectations(view, ui, happiness);
 }
@@ -135,6 +136,10 @@ pub(super) fn city(app: &App, ui: &mut Ui, city: &CityView, actions: &mut Vec<Ac
             causes(app, ui, city, mood);
         });
     }
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        rewards::city(&app.view, ui, city);
+    });
 }
 
 fn comforts(mood: &Mood) -> String {

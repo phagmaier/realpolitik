@@ -93,7 +93,7 @@ impl<'a> Outlook<'a> {
             effects,
             Situation {
                 population,
-                ..city.situation(self.observation.round)
+                ..city.situation(self.observation.next_settlement())
             },
             &city.locked_tiles,
             land.iter().copied(),
@@ -218,7 +218,9 @@ impl<'a> Outlook<'a> {
             {
                 let mut cities = self.observation.cities.iter();
                 let home = cities.find(|city| city.city == job.city);
-                job.gain += home.map_or(0, |home| self.gain_from_a_luxury_in(home));
+                job.gain += home.map_or(0, |home| {
+                    self.gain_from_a_luxury_in(home) + self.gain_from_supplying(luxury, home)
+                });
             }
         }
     }
@@ -274,9 +276,10 @@ impl<'a> Outlook<'a> {
     ) -> NewCity {
         let situation = Situation {
             city: CityId(self.observation.cities.len() as u32 + 1),
-            round: self.observation.round,
+            round: self.observation.next_settlement(),
             population,
             connected: false,
+            celebrating: false,
         };
         let ledger = self.book.forecast(self.effects(), situation, &[], land);
         let eaten = Points::from(population) * Points::from(FOOD_PER_CITIZEN) * 100;

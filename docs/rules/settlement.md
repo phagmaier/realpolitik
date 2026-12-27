@@ -10,7 +10,7 @@ Settle one empire completely before the next actor acts.
 2. **Collect.** Compute every city's yields from the state before this settlement. Record each source in the ledger.
 3. **Pay.** Add income and subtract [upkeep](treasury.md#upkeep). If the treasury would fall below zero, apply the [shortfall rule](treasury.md#shortfall).
 4. **Resolve cities**, in stable city ID order: food and growth, then production, then border growth.
-5. **Resolve the empire:** research, culture, faith, great people, golden age progress and timers.
+5. **Resolve the empire:** research, culture, faith, great people, then the [golden age meter and celebrations](golden-ages.md) and timers.
 6. **Refresh units:** healing, then movement.
 
 Anything completed in steps 4 and 5 changes yields from the *next* settlement. It never adds a second payout to this one. A new citizen is assigned immediately and works from the next settlement. Completed units appear in the city, or on the nearest legal hex if it is full, and can act this turn. Queries, previews, saves and loads never settle anything.
@@ -19,7 +19,7 @@ Anything completed in steps 4 and 5 changes yields from the *next* settlement. I
 
 Count the center and worked tiles once. A bonus per worked improvement, such as production for each mine, counts only those with a citizen on them. Add flat bonuses to that base, then apply the sum of the percentages once. A loss to [unhappiness](happiness.md#what-the-score-changes) is one of those percentages. Keep hundredths through consumption, growth, queue changes, overflow and the treasury. See the [worked production example](../adr/0002-content-effects.md#worked-example).
 
-A building changes its own city. Technologies, policies and a golden age affect every city of the empire. An effect with several conditions needs all of them in the same snapshot. A golden age starting in round 1 lasts through round 10; the world step before round 11 ends it. A one-time grant belongs to the empire: a workshop grants one free worker on completion, not again when another workshop is built or the first is replaced. A preview can predict the worker but cannot claim it.
+A building changes its own city. Technologies, policies and a golden age affect every city of the empire. An effect with several conditions needs all of them in the same snapshot. A golden age that a scenario starts in round 1 lasts through round 10, and the settlement that opens round 11 is without it. One that the meter brings begins in step 5, after collection, so it raises the next ten settlements. Forecasts are for the next settlement and change with it at both ends. A one-time grant belongs to the empire: a workshop grants one free worker on completion, not again when another workshop is built or the first is replaced. A preview can predict the worker but cannot claim it.
 
 ## Growth
 

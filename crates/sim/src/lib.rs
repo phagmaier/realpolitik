@@ -1,3 +1,4 @@
+mod celebration;
 mod city;
 mod civilian;
 mod content;
@@ -5,6 +6,7 @@ mod definition;
 mod effects;
 mod exploration;
 mod finds;
+mod golden_age;
 mod happiness;
 mod hex;
 mod improvement;
@@ -24,6 +26,7 @@ mod site;
 mod treasury;
 mod world;
 
+pub use celebration::Occasion;
 pub use city::{
     Blocked, CITY_SPACING, CityId, CityReport, CityView, FOOD_PER_CITIZEN, PopulationChange,
     Prospect, WORK_RADIUS,
@@ -38,6 +41,7 @@ pub use definition::{
 pub use effects::{Effects, Ledger, LedgerLine, Output, Situation};
 pub use exploration::{ActorId, MapView, Observation, SeenTile, Unit, UnitDefinition, UnitKind};
 pub use finds::{FEWEST_DEPOSITS, Habitat, Landmark, NaturalWonder, Occurrence};
+pub use golden_age::{AgeReport, GoldenAge};
 pub use happiness::{
     BALANCED_SCORE, Cause, Census, Circumstances, Discontent, Happiness, LOW_SCORE, Mood,
     PerCitizen, Tally, score,

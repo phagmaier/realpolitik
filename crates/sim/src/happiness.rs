@@ -6,7 +6,7 @@ use crate::content::{Expectations, Stat};
 use crate::passage::CITIZENS_PER_UNHAPPY;
 use crate::{
     CityView, Effects, FOOD_PER_CITIZEN, Observation, Output, ProductKind, Quantity, Resource,
-    ResourceKind, Rulebook, Situation, Stocks, UnitKind,
+    Rulebook, Situation, Stocks, UnitKind,
 };
 
 pub const BALANCED_SCORE: u32 = 50;
@@ -212,6 +212,10 @@ impl Happiness {
         }
     }
 
+    pub fn surplus(&self) -> u32 {
+        self.happy.saturating_sub(self.unhappy)
+    }
+
     pub fn needed(&self, need: Cause, population: u32) -> Option<Quantity> {
         let each = self.expected.of(need)?;
         Some(Quantity(each.0 * i128::from(population)))
@@ -223,11 +227,16 @@ impl Discontent {
         *self == Self::default()
     }
 
-    pub fn slowed(&self, each_turn: Quantity) -> Quantity {
+    fn slowed(&self, each_turn: Quantity) -> Quantity {
+        self.kept(each_turn, 0)
+    }
+
+    pub(crate) fn kept(&self, each_turn: Quantity, percent_more: u32) -> Quantity {
         if each_turn <= Quantity::ZERO {
             return each_turn;
         }
-        Quantity(each_turn.0 * i128::from(100 - self.slowdown) / 100)
+        let percent = 100 + i128::from(percent_more) - i128::from(self.slowdown);
+        Quantity(each_turn.0 * percent / 100)
     }
 
     pub(crate) fn on_work(&self, production: Quantity, product: ProductKind) -> Quantity {
@@ -301,9 +310,9 @@ impl Rulebook {
         &'a self,
         resources: &'a Stocks,
     ) -> impl Iterator<Item = Resource> + 'a {
-        let is_luxury = |it: &Resource| self.resource_kind(*it) == Some(ResourceKind::Luxury);
         let held = resources.iter().filter(|(_, stock)| stock.supply > 0);
-        held.map(|(&resource, _)| resource).filter(is_luxury)
+        let held = held.map(|(&resource, _)| resource);
+        held.filter(|&it| self.is_luxury(it))
     }
 
     fn unhappy(
@@ -349,7 +358,7 @@ impl Rulebook {
         let stats = effects.stats(&self.content, about.situation);
         let stats = stats.filter_map(|(id, stat, amount)| match stat {
             Stat::Happiness => Some((id, amount)),
-            Stat::Ease(_) => None,
+            Stat::Ease(_) | Stat::Growth => None,
         });
         capital.into_iter().chain(stats)
     }
@@ -425,6 +434,10 @@ impl CityView {
 }
 
 impl Observation {
+    pub fn next_settlement(&self) -> u32 {
+        self.round + 1
+    }
+
     pub fn happiness_with(&self, changed: &[CityView]) -> Option<Happiness> {
         let expected = self.happiness?.expected;
         let is_changed = |city: &CityView| changed.iter().any(|other| other.city == city.city);

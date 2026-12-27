@@ -21,6 +21,7 @@ const LAST_ROUND: u32 = 100;
 const RESUMED_FROM: u32 = 90;
 const LONGEST_WAIT: u32 = 10;
 const WAITS_PER_SEED: u32 = 4;
+const ROUNDS_BETWEEN_LOADS: u32 = 5;
 
 struct Waiting {
     at: Hex,
@@ -154,6 +155,18 @@ impl Campaign {
         }
         Ok(())
     }
+
+    fn play_and_load_until(&mut self, last_round: u32, path: &Path) -> Result<(), String> {
+        while self.game.world().round() < last_round {
+            self.play_round()?;
+            let round = self.game.world().round();
+            if round.is_multiple_of(ROUNDS_BETWEEN_LOADS) {
+                self.game.save(path).unwrap();
+                Session::load(path, SHIPPED).map_err(|it| format!("round {round}: {it}"))?;
+            }
+        }
+        Ok(())
+    }
 }
 
 #[test]
@@ -196,7 +209,8 @@ fn every_seat_plays_a_hundred_rounds_and_a_resumed_game_matches() {
     let play = |seed| {
         let mut campaign = Campaign::new(seed);
         let path = saved_as(seed);
-        let played = campaign.play_until(RESUMED_FROM).and_then(|()| {
+        let played = campaign.play_and_load_until(RESUMED_FROM, &path);
+        let played = played.and_then(|()| {
             campaign.game.save(&path).unwrap();
             let mut resumed = Session::load(&path, SHIPPED).unwrap();
             let mut human = campaign.human.clone();

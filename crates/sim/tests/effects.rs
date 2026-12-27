@@ -21,6 +21,7 @@ fn at(city: CityId, round: u32) -> Situation {
         round,
         population: 1,
         connected: false,
+        celebrating: false,
     }
 }
 

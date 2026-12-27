@@ -6,7 +6,7 @@ use sim::{
     RoadWay, Stock,
 };
 
-use super::parts;
+use super::{parts, rewards};
 use crate::app::{Action, App};
 use crate::camera::{SIDES, neighbor};
 use crate::changes::{self, Figure};
@@ -401,6 +401,12 @@ fn outcome(view: &View, before: &CityView, after: &CityView) -> Option<String> {
     for &resource in kinds {
         let of = |city: &CityView| city.resources.get(&resource).copied().unwrap_or(nothing);
         details.extend(supply_change(view, resource, &of(before), &of(after)));
+    }
+    if let Some(wish) = before.wish.filter(|wish| {
+        let [was, is] = [before, after].map(|city| rewards::supplies(city, wish.luxury));
+        is && !was
+    }) {
+        details.push(format!("celebrates {}", wording::title(wish.luxury.id())));
     }
     match (lead, details.is_empty()) {
         (None, true) => None,

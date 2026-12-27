@@ -3,13 +3,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::celebration::Festivity;
 use crate::definition::Rules;
 use crate::hex::{Hex, MapSize};
 use crate::treasury::Works;
 use crate::{
     Census, Circumstances, Connection, Discontent, Effects, Happiness, Ledger, LedgerLine, MapView,
-    Mood, Observation, Output, ProductKind, Quantity, Refusal, Rulebook, Situation, Stocks,
-    TileDefinition, UnitKind,
+    Mood, Observation, Occasion, Output, ProductKind, Quantity, Refusal, Resource, Rulebook,
+    Situation, Stocks, TileDefinition, UnitKind,
 };
 
 pub const WORK_RADIUS: u16 = 3;
@@ -56,6 +57,10 @@ pub struct CityReport {
     pub completed: Option<String>,
     pub claimed: Option<Hex>,
     pub culture_stored: Quantity,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asks_for: Option<Resource>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub celebrates: Option<Resource>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -75,6 +80,12 @@ pub struct CityView {
     pub mood: Option<Mood>,
     #[serde(skip_serializing_if = "Discontent::is_none")]
     pub discontent: Discontent,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wish: Option<Occasion>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub celebration: Option<Occasion>,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub percent_faster: u32,
     pub food_surplus: Quantity,
     pub food_stored: Quantity,
     pub food_to_grow: Quantity,
@@ -111,6 +122,8 @@ pub(crate) struct City {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     invested: BTreeMap<String, Quantity>,
     production_overflow: Quantity,
+    #[serde(default, skip_serializing_if = "Festivity::is_empty")]
+    pub(crate) festivity: Festivity,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,6 +138,7 @@ pub(crate) struct Account {
     pub(crate) worked: Vec<Hex>,
     pub(crate) full_output: Output,
     pub(crate) mood: Option<Mood>,
+    pub(crate) percent_faster: u32,
 }
 
 struct ProductionResult {
@@ -133,6 +147,10 @@ struct ProductionResult {
     stored: Quantity,
     completed: Option<String>,
     blocked: Option<Blocked>,
+}
+
+fn is_zero(percent: &u32) -> bool {
+    *percent == 0
 }
 
 fn unclaimed<'a>(
@@ -310,12 +328,19 @@ impl CityView {
         food_eaten(self.population)
     }
 
+    pub fn growth_changes(&self) -> (Quantity, Quantity) {
+        let surplus = self.output.food - self.food_eaten();
+        let at_full_speed = Discontent::default().kept(surplus, self.percent_faster);
+        (at_full_speed - surplus, at_full_speed - self.food_surplus)
+    }
+
     pub fn situation(&self, round: u32) -> Situation {
         Situation {
             city: self.city,
             round,
             population: self.population,
             connected: self.connection.pays(),
+            celebrating: self.celebration.is_some_and(|it| it.lasts(round)),
         }
     }
 
@@ -433,15 +458,11 @@ impl Observation {
             let land = land.filter_map(|at| self.map.tiles.get(at));
             let land = land.map(|seen| seen.tile);
             let worked = assign_citizens(land, &city.locked_tiles, city.population);
-            let ledger = ledger_of(
-                book,
-                effects,
-                city.situation(self.round),
-                &worked,
-                &city.queue,
-            );
+            let situation = city.situation(self.next_settlement());
+            let ledger = ledger_of(book, effects, situation, &worked, &city.queue);
             let city = CityView {
                 full_output: ledger.total,
+                percent_faster: effects.growth(&book.content, situation),
                 food_to_grow: Quantity::whole(food_to_grow(city.population)),
                 worked_tiles: worked.iter().map(|tile| tile.at).collect(),
                 connection: city.connection.for_population(city.population),
@@ -456,10 +477,11 @@ impl Observation {
         let accounts = cities.into_iter().zip(ledgers);
         let settled = accounts.map(|(city, ledger)| {
             let ledger = book.lowered(ledger, &city.queue, discontent);
+            let surplus = food_surplus(ledger.total, city.population);
             CityView {
                 output: ledger.total,
                 sources: ledger.lines,
-                food_surplus: discontent.slowed(food_surplus(ledger.total, city.population)),
+                food_surplus: discontent.kept(surplus, city.percent_faster),
                 discontent,
                 ..city
             }
@@ -479,7 +501,7 @@ impl Observation {
         let expected = book.expected(self.census.as_ref(), self.cities.len() + founded);
         let mood_of = |city: &CityView| {
             let is_capital = self.is_capital(city.city);
-            let about = city.circumstances(book, self.round, is_capital);
+            let about = city.circumstances(book, self.next_settlement(), is_capital);
             book.mood(effects, &about, &city.resources, &expected)
         };
         for city in changed.iter_mut() {
@@ -532,6 +554,7 @@ impl City {
             progress: BTreeMap::new(),
             invested: BTreeMap::new(),
             production_overflow: Quantity::ZERO,
+            festivity: Festivity::default(),
         }
     }
 
@@ -611,6 +634,7 @@ impl City {
             round,
             population: self.population,
             connected,
+            celebrating: self.festivity.lasts(round),
         }
     }
 
@@ -634,6 +658,7 @@ impl City {
             ledger,
             worked: worked.iter().map(|tile| tile.at).collect(),
             mood: None,
+            percent_faster: effects.growth(&rules.book.content, situation),
         }
     }
 
@@ -646,8 +671,14 @@ impl City {
         resources: Stocks,
         discontent: Discontent,
     ) -> CityReport {
-        let Account { ledger, mood, .. } = account;
-        let food_surplus = discontent.slowed(food_surplus(ledger.total, self.population));
+        let Account {
+            ledger,
+            mood,
+            percent_faster,
+            ..
+        } = account;
+        let food_surplus = food_surplus(ledger.total, self.population);
+        let food_surplus = discontent.kept(food_surplus, percent_faster);
         let population_change = self.feed(food_surplus);
         let production = ledger.total.production;
         let production = self.produce(production, &rules.book, &resources, discontent);
@@ -674,6 +705,8 @@ impl City {
             production_lost: production.lost,
             production_stored: production.stored,
             completed: production.completed,
+            asks_for: None,
+            celebrates: None,
         }
     }
 
@@ -690,7 +723,9 @@ impl City {
             worked,
             full_output,
             mood,
+            percent_faster,
         } = account;
+        let surplus = food_surplus(ledger.total, self.population);
         CityView {
             city: self.id,
             name: self.name.clone(),
@@ -703,7 +738,10 @@ impl City {
             sources: ledger.lines,
             mood,
             discontent,
-            food_surplus: discontent.slowed(food_surplus(ledger.total, self.population)),
+            wish: self.festivity.wish,
+            celebration: self.festivity.celebration,
+            percent_faster,
+            food_surplus: discontent.kept(surplus, percent_faster),
             food_stored: self.food_stored,
             food_to_grow: Quantity::whole(food_to_grow(self.population)),
             worked_tiles: worked,

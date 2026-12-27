@@ -157,14 +157,16 @@ impl Outlook<'_> {
         let claimable = self.observation.claimable(city);
         let offers = claimable.filter_map(|at| {
             let tile = self.book.with_deposit(self.tile(at)?);
-            let is_new = !self.luxuries([tile]).is_subset(known_luxuries);
+            let luxury = self.luxuries([tile]).into_iter().next();
+            let luxury = luxury.filter(|luxury| !known_luxuries.contains(luxury));
             land.push(tile);
             let after = self.next_size(city, self.effects(), &land);
             land.pop();
             let mut gain = self.worth(after) - before;
             gain += self.mood_gain(mood, self.next_mood(city, self.effects(), after));
-            if is_new {
+            if let Some(luxury) = luxury {
                 gain += *from_a_luxury.get_or_insert_with(|| self.gain_from_a_luxury_in(city));
+                gain += self.gain_from_supplying(luxury, city);
             }
             self.offer(Wish::Land(at, city.city), gain * HORIZON, cost)
         });

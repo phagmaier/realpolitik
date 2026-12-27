@@ -6,7 +6,7 @@ use sim::{CityView, Hex, Improvement, Order, Product, ProductKind, Quantity, Uni
 
 use crate::outlook::{FOOD, HORIZON, Job, Outlook, PRODUCTION, SCIENCE, price};
 use crate::trace::{Candidate, Decision, Goal, Points, ranked, resume_plan};
-use crate::{Memory, Turn};
+use crate::{Memory, Turn, needs_research};
 
 const OPENING_JOBS: usize = 3;
 
@@ -153,7 +153,7 @@ impl Outlook<'_> {
 impl Turn<'_> {
     pub(crate) fn research(&mut self, outlook: &Outlook) -> Option<Decision> {
         let seen = outlook.observation;
-        if seen.cities.is_empty() || !seen.research.queue.is_empty() {
+        if !needs_research(seen) {
             return None;
         }
         let unknown = || {

@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::content::{Amount, Condition, Content, Count, Effect, Kind, Source, Stat, Yield};
+use crate::content::{Age, Amount, Condition, Content, Count, Effect, Kind, Source, Stat, Yield};
 use crate::{Bill, CityId, Improvement, Quantity, Refusal, Yields};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +29,7 @@ pub struct Situation {
     pub round: u32,
     pub population: u32,
     pub connected: bool,
+    pub celebrating: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -101,6 +102,7 @@ impl Effects {
                         | Source::Connection
                         | Source::Upkeep(_)
                         | Source::Happiness(_)
+                        | Source::Celebration(_)
                         | Source::Civilization(_)
                 )
             {
@@ -173,6 +175,7 @@ impl Effects {
                 | Source::Connection
                 | Source::Upkeep(_)
                 | Source::Happiness(_)
+                | Source::Celebration(_)
                 | Source::Civilization(_)
                 | Source::CityState(_),
                 _,
@@ -180,6 +183,12 @@ impl Effects {
                 return Err(format!("{id:?} cannot be acquired"));
             }
             (_, Some(_)) => return Err(format!("{id:?} is not a building")),
+            (Source::GoldenAge(age), None) => {
+                let earlier = self.state.acquired.get(id);
+                let follows_on = earlier.map(|start| start.saturating_add(age.length()));
+                let start = follows_on.map_or(round, |next| next.max(round));
+                self.state.acquired.insert(id.to_owned(), start);
+            }
             (_, None) => {
                 self.state.acquired.insert(id.to_owned(), round);
             }
@@ -290,6 +299,7 @@ impl Effects {
         let Situation { city, round, .. } = situation;
         match source {
             Source::Connection => situation.connected,
+            Source::Celebration(_) => situation.celebrating,
             Source::Training { .. }
             | Source::Improvement { .. }
             | Source::Road { .. }
@@ -307,19 +317,43 @@ impl Effects {
                 .acquired
                 .get(id)
                 .is_some_and(|&start| round >= start),
-            Source::GoldenAge { rounds } => self
-                .state
-                .acquired
-                .get(id)
-                .is_some_and(|&start| round >= start && round - start < u32::from(rounds.get())),
+            Source::GoldenAge(age) => self.settlements_left(id, age, round) > 0,
         }
+    }
+
+    fn settlements_left(&self, golden_age: &str, age: &Age, next: u32) -> u32 {
+        let start = self.state.acquired.get(golden_age);
+        start.map_or(0, |start| {
+            start.saturating_add(age.length()).saturating_sub(next)
+        })
+    }
+
+    pub(crate) fn golden_settlements_left(&self, content: &Content, next: u32) -> u32 {
+        let golden_age = content.golden_age.as_ref();
+        golden_age.map_or(0, |(id, age)| self.settlements_left(id, age, next))
+    }
+
+    pub fn outside_golden_ages(&self, content: &Content) -> Self {
+        let mut usual = self.clone();
+        if let Some((id, _)) = &content.golden_age {
+            usual.lose(id, None);
+        }
+        usual
+    }
+
+    pub fn in_a_golden_age(&self, content: &Content, round: u32) -> Self {
+        let mut golden = self.clone();
+        if let Some((id, _)) = &content.golden_age {
+            golden.state.acquired.insert(id.clone(), round);
+        }
+        golden
     }
 
     fn holds(&self, content: &Content, effect: &Effect, situation: Situation) -> bool {
         effect.conditions.iter().all(|condition| match condition {
             Condition::Building(id) => self.is_open(situation.city, id),
             Condition::GoldenAge => content.entries.iter().any(|(id, entry)| {
-                matches!(entry.source, Source::GoldenAge { .. })
+                matches!(entry.source, Source::GoldenAge(_))
                     && self.active(id, &entry.source, situation)
             }),
         })
@@ -335,9 +369,10 @@ impl Effects {
         let active = entries.filter(move |(id, entry)| self.active(id, &entry.source, situation));
         active.flat_map(move |(id, entry)| {
             entry.effects.iter().filter_map(move |effect| {
-                let (Kind::Stat(stat), Amount::Flat(amount)) = (&effect.kind, effect.amount) else {
+                let Kind::Stat(stat) = &effect.kind else {
                     return None;
                 };
+                let (Amount::Flat(amount) | Amount::Percent(amount)) = effect.amount;
                 let count = match effect.per {
                     Some(Count::Citizens(group)) => situation.population / u32::from(group.get()),
                     _ => 1,
@@ -346,6 +381,12 @@ impl Effects {
                 holds.then_some((id, *stat, u32::from(amount) * count))
             })
         })
+    }
+
+    pub(crate) fn growth(&self, content: &Content, situation: Situation) -> u32 {
+        let stats = self.stats(content, situation);
+        let faster = stats.filter(|(_, stat, _)| *stat == Stat::Growth);
+        faster.map(|(.., percent)| percent).sum()
     }
 
     pub fn ledger(

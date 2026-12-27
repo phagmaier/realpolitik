@@ -183,6 +183,7 @@ fn marks() -> impl Iterator<Item = (Picture, String)> {
         (symbols::CITIZEN, "Citizen"),
         (symbols::HAPPY, "Happy"),
         (symbols::UNHAPPY, "Unhappy"),
+        (symbols::GOLDEN_AGE, "Golden age"),
         (symbols::CITY, "Good city site"),
         (symbols::LINKED, "Connected"),
         (symbols::BROKEN, "Cut off, damaged"),

@@ -9,6 +9,8 @@ use super::World;
 pub struct Checkpoint {
     gold: u64,
     cities: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    golden_age_meter: Option<u64>,
     effects: u64,
     research: u64,
     civilians: u64,
@@ -31,6 +33,7 @@ impl World {
         Checkpoint {
             gold: fingerprint(&empire.gold),
             cities: fingerprint(&empire.cities),
+            golden_age_meter: (!empire.meter.is_empty()).then(|| fingerprint(&empire.meter)),
             effects: fingerprint(&empire.effects),
             research: fingerprint(&empire.research),
             civilians: fingerprint(&empire.civilians),

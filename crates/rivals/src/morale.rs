@@ -1,8 +1,9 @@
 use sim::{
-    Circumstances, CityView, Effects, Observation, Output, PerCitizen, Rulebook, Situation, Tally,
+    Circumstances, CityView, Effects, FOOD_PER_CITIZEN, Observation, Output, PerCitizen, Resource,
+    Rulebook, Situation, Tally,
 };
 
-use crate::outlook::{NewCity, Outlook};
+use crate::outlook::{FOOD, HORIZON, NewCity, Outlook};
 use crate::trace::Points;
 
 const PERCENT: Points = 100;
@@ -19,6 +20,12 @@ pub(crate) struct Morale {
     soon_unhappy: u32,
     everything_made: Points,
     citizens: u32,
+    next_age: Option<NextAge>,
+}
+
+struct NextAge {
+    cost: Points,
+    worth: Points,
 }
 
 impl Morale {
@@ -30,7 +37,11 @@ impl Morale {
         } else {
             BEYOND_BALANCE
         };
-        self.made_by_one() * more_happy * share / PERCENT
+        let filling_the_meter = self
+            .next_age
+            .as_ref()
+            .map_or(0, |age| age.worth * more_happy.max(0) / age.cost.max(1));
+        self.made_by_one() * more_happy * share / PERCENT + filling_the_meter
     }
 
     fn made_by_one(&self) -> Points {
@@ -49,6 +60,10 @@ impl Outlook<'_> {
             soon_unhappy: observation.cities.len().max(1) as u32,
             everything_made: 0,
             citizens: 0,
+            next_age: observation.golden_age.map(|age| NextAge {
+                cost: age.cost.into(),
+                worth: 0,
+            }),
         })
     }
 
@@ -56,20 +71,33 @@ impl Outlook<'_> {
         let Some(mut morale) = self.morale.take() else {
             return;
         };
+        let content = self.book.content();
+        let next = self.observation.next_settlement();
+        let golden = self.effects().in_a_golden_age(content, next);
+        let turns = Points::from(self.book.rounds_in_a_golden_age().unwrap_or_default());
         for city in &self.observation.cities {
-            let output = self.next_size(city, self.effects(), &self.land(city));
+            let land = self.land(city);
+            let output = self.next_size(city, self.effects(), &land);
             let about = self.circumstances(city, city.population + 1, output);
             let tally = self.book.tally(self.effects(), &about, &morale.expected);
             morale.empire = morale.empire.plus(tally);
             morale.everything_made += self.worth(output);
             morale.citizens += city.population + 1;
+            if let Some(age) = &mut morale.next_age {
+                let in_it = self.next_size(city, &golden, &land);
+                age.worth += (self.worth(in_it) - self.worth(output)) * turns;
+            }
         }
         self.morale = Some(morale);
     }
 
     fn circumstances(&self, city: &CityView, population: u32, output: Output) -> Circumstances {
         let seen = self.observation;
-        let now = city.circumstances(self.book, seen.round, seen.is_capital(city.city));
+        let now = city.circumstances(
+            self.book,
+            seen.next_settlement(),
+            seen.is_capital(city.city),
+        );
         Circumstances {
             situation: Situation {
                 population,
@@ -131,14 +159,47 @@ impl Outlook<'_> {
         morale.made_by_one() * gained * FOR_AS_LONG_AS_A_ROAD_LASTS / PERCENT
     }
 
+    fn cities_supplied_from<'b>(
+        &'b self,
+        home: &'b CityView,
+    ) -> impl Iterator<Item = &'b CityView> {
+        self.observation.cities.iter().filter(|city| {
+            city.city == home.city
+                || !home.connection.is_isolated() && !city.connection.is_isolated()
+        })
+    }
+
+    pub(crate) fn gain_from_a_celebration(&self, city: &CityView) -> Points {
+        let turns = self.book.rounds_in_a_celebration().unwrap_or_default();
+        let percent = self
+            .book
+            .percent_faster_in_a_celebration(self.effects(), city);
+        let eaten = Points::from(city.population) * Points::from(FOOD_PER_CITIZEN) * 100;
+        let surplus = (city.full_output.food.hundredths() - eaten).max(0);
+        surplus * FOOD * Points::from(percent) * Points::from(turns) / PERCENT / HORIZON
+    }
+
+    pub(crate) fn gain_from_a_wish<'b>(
+        &self,
+        luxury: Resource,
+        cities: impl Iterator<Item = &'b CityView>,
+    ) -> Points {
+        let asks = |city: &&CityView| city.wish.is_some_and(|wish| wish.luxury == luxury);
+        cities
+            .filter(asks)
+            .map(|city| self.gain_from_a_celebration(city))
+            .sum()
+    }
+
+    pub(crate) fn gain_from_supplying(&self, luxury: Resource, home: &CityView) -> Points {
+        self.gain_from_a_wish(luxury, self.cities_supplied_from(home))
+    }
+
     pub(crate) fn gain_from_a_luxury_in(&self, home: &CityView) -> Points {
         if self.morale.is_none() {
             return 0;
         }
-        let cities = self.observation.cities.iter().filter(|city| {
-            city.city == home.city
-                || !home.connection.is_isolated() && !city.connection.is_isolated()
-        });
+        let cities = self.cities_supplied_from(home);
         let (mut before, mut after) = (Tally::default(), Tally::default());
         for city in cities {
             let output = self.next_size(city, self.effects(), &self.land(city));

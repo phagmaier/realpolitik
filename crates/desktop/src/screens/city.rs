@@ -54,11 +54,15 @@ fn yields(app: &App, ui: &mut Ui, city: &CityView, actions: &mut Vec<Action>) {
         parts::ledger(ui, &city.sources, kind, total);
         if kind == Yield::Food {
             let eaten = city.food_eaten();
-            let slowed = city.output.food - eaten - city.food_surplus;
-            for (what, lost) in [("Eaten by citizens", eaten), ("Unhappiness", slowed)] {
-                if lost > Quantity::default() {
-                    parts::row(ui, what, format!("−{}", wording::amount(lost)));
-                }
+            let (faster, slowed) = city.growth_changes();
+            let nothing = Quantity::default();
+            let changes = [
+                ("Eaten by citizens", nothing - eaten),
+                ("Faster growth", faster),
+                ("Unhappiness", nothing - slowed),
+            ];
+            for (what, change) in changes.into_iter().filter(|it| it.1 != nothing) {
+                parts::row(ui, what, wording::signed(change));
             }
             parts::row(
                 ui,

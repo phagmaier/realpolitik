@@ -36,7 +36,7 @@ A **yield** is what a city makes each settlement: food, production, gold, scienc
 
 ## Happy, content and unhappy
 
-Every citizen is one of three. An **unhappy** citizen has a **cause**, such as poverty, and every cause has a **remedy**. A **content** one has none, and is **happy** if something in the city also pleases it. Only happy and unhappy citizens count in the **score**. A **census** takes the world's middle city every few rounds; what citizens **expect** follows from it.
+Every citizen is one of three. An **unhappy** citizen has a **cause**, such as poverty, and every cause has a **remedy**. A **content** one has none, and is **happy** if something in the city also pleases it. Only happy and unhappy citizens count in the **score**. A **census** takes the world's middle city every few rounds; what citizens **expect** follows from it. Happy citizens beyond the unhappy ones are the **surplus**, which fills the **meter** of the next **golden age**, an empire's time of higher yields. A city **asks for** a luxury and **celebrates** when it arrives; a celebration is one city's and only speeds growth.
 
 ## Terrain, climate and feature
 

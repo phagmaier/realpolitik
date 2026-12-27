@@ -41,7 +41,7 @@ It is taken as an empire's turn opens, from all its cities together, and holds f
 
 - **Each point below 50** slows growth and the training of settlers by 2%, up to 80%. Only a food surplus shrinks: a shortage stays as it is. Settlers bought with gold arrive as usual.
 - **At 35 or less** every city also makes 10% less production, gold, science and culture. The loss is a line of its own in each ledger and adds up with the other percentages there. Food is spared, because growth is already slowed and the loss could starve a city.
-- **Surplus** above 50 has no use until [golden ages](../SPEC.md#golden-ages-and-great-people) arrive. The combat penalty and rebels come with war.
+- **Surplus:** happy citizens beyond the unhappy ones fill the meter of the next [golden age](golden-ages.md#golden-ages). The combat penalty and rebels come with war.
 
 **Example.** The middle city makes 2.57 gold for each citizen. An empire with two cities expects 76% of that, 1.95. Both its cities make 8 gold and enough of everything else, and no road joins them.
 

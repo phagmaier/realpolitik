@@ -4,6 +4,7 @@ use sim::Hex;
 use crate::decisions::Place;
 use crate::desk::View;
 use crate::screens::mood::costs;
+use crate::screens::rewards::what_an_age_does;
 use crate::wording;
 
 #[derive(Default)]
@@ -230,6 +231,34 @@ impl Alert {
                 format!("Found {name}, a city of {}", view.name_of(*owner)),
                 here,
             ),
+            News::GoldenAge { turns } => {
+                let turns = wording::turns(*turns);
+                let effects = what_an_age_does(view);
+                Self::note(format!("Golden age for {turns}: {effects}"), here)
+            }
+            News::GoldenAgeEnded => Self::note("The golden age is over".into(), here),
+            News::AsksFor { city, luxury } => {
+                let luxury = wording::title(luxury.id());
+                Self::note(
+                    format!("{} asks for {luxury}", name(*city)),
+                    Place::City(*city),
+                )
+            }
+            News::Celebrates {
+                city,
+                luxury,
+                turns,
+            } => {
+                let luxury = wording::title(luxury.id());
+                let turns = wording::turns(*turns);
+                Self::note(
+                    format!(
+                        "{} celebrates {luxury}: faster growth for {turns}",
+                        name(*city)
+                    ),
+                    Place::City(*city),
+                )
+            }
             News::SearchedRuins(id) => {
                 let effects = view.book.effects(id).iter();
                 let gifts: Vec<_> = effects.map(|it| wording::effect(it, false)).collect();

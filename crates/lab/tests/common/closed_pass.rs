@@ -89,14 +89,25 @@ pub fn with_bypass() -> Value {
 }
 
 pub fn edited(game: &Session, change: impl FnOnce(&mut Value)) -> Session {
+    edited_under(RULES, game, change).unwrap()
+}
+
+pub fn edited_under(
+    rules: &str,
+    game: &Session,
+    change: impl FnOnce(&mut Value),
+) -> Result<Session, String> {
     static SAVES: AtomicU32 = AtomicU32::new(0);
-    let save = path(&format!("edited-{}", SAVES.fetch_add(1, Ordering::Relaxed)));
+    let number = SAVES.fetch_add(1, Ordering::Relaxed);
+    let save = path(&format!("edited-{}-{number}", std::process::id()));
     game.save(&save).unwrap();
     let mut data: Value = serde_json::from_slice(&fs::read(&save).unwrap()).unwrap();
     change(&mut data["payload"]["position"]);
     data["checksum"] = json!(sim::fingerprint(&data["payload"]));
     fs::write(&save, data.to_string()).unwrap();
-    Session::load(&save, RULES).unwrap()
+    let loaded = Session::load(&save, rules);
+    fs::remove_file(&save).unwrap();
+    loaded
 }
 
 pub fn with_road(game: &Session, at: Hex, condition: &str) -> Session {

@@ -65,6 +65,13 @@ impl Outlook<'_> {
             let mut cities = self.observation.cities.iter();
             if let Some(before) = cities.find(|city| city.city == after.city) {
                 joined.gain += self.worth(after.full_output) - self.worth(before.full_output);
+                let arrives = |wish: &sim::Occasion| {
+                    let stock = after.resources.get(&wish.luxury);
+                    stock.is_some_and(|stock| stock.supply > 0)
+                };
+                if before.wish.as_ref().is_some_and(arrives) {
+                    joined.gain += self.gain_from_a_celebration(&after);
+                }
                 let gold = after.full_output.gold - before.full_output.gold;
                 joined.costs_each_turn -= gold.hundredths();
                 for (mood, city) in moods.iter_mut().zip([before, &after]) {

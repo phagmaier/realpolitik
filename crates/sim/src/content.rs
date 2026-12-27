@@ -21,6 +21,8 @@ pub struct Content {
     pub(crate) expectations: Option<Expectations>,
     pub(crate) with_stats: Vec<String>,
     pub(crate) unhappiness: Option<String>,
+    pub(crate) golden_age: Option<(String, Age)>,
+    pub(crate) celebration: Option<Wishes>,
     needs: Vec<(UnitKind, Resource)>,
 }
 
@@ -67,9 +69,8 @@ pub(crate) enum Source {
     Connection,
     Upkeep(Rates),
     Happiness(Expectations),
-    GoldenAge {
-        rounds: NonZeroU16,
-    },
+    GoldenAge(Age),
+    Celebration(Wishes),
     Civilization(Civilization),
     CityState(CityState),
 }
@@ -94,6 +95,29 @@ pub(crate) struct Expectations {
     pub slowdown_per_point: u16,
     pub most_slowdown: u16,
     pub yield_loss: u16,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Age {
+    pub rounds: NonZeroU16,
+    pub cost: Option<AgeCost>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AgeCost {
+    pub first: NonZeroU16,
+    pub more_each_time: u16,
+    pub percent_per_city: u16,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Wishes {
+    pub rounds: NonZeroU16,
+    pub smallest_city: NonZeroU16,
+    pub patience: NonZeroU16,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -181,6 +205,7 @@ pub enum Kind {
 pub enum Stat {
     Happiness,
     Ease(Cause),
+    Growth,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -219,6 +244,12 @@ pub enum Count {
 pub enum Condition {
     Building(String),
     GoldenAge,
+}
+
+impl Age {
+    pub(crate) fn length(&self) -> u32 {
+        self.rounds.get().into()
+    }
 }
 
 impl Entry {
@@ -284,6 +315,14 @@ impl Content {
             Source::Happiness(expectations) => Some((id.clone(), *expectations)),
             _ => None,
         });
+        let golden_age = sources().find_map(|(id, source)| match source {
+            Source::GoldenAge(age) => Some((id.clone(), *age)),
+            _ => None,
+        });
+        let celebration = sources().find_map(|(_, source)| match source {
+            Source::Celebration(wishes) => Some(*wishes),
+            _ => None,
+        });
         let has_stats = |entry: &Entry| {
             let mut effects = entry.effects.iter();
             effects.any(|effect| matches!(effect.kind, Kind::Stat(_)))
@@ -297,6 +336,8 @@ impl Content {
             rates,
             expectations: happiness.as_ref().map(|(_, expectations)| *expectations),
             unhappiness: happiness.map(|(id, _)| id),
+            golden_age,
+            celebration,
             with_stats,
             needs,
             entries: file.entries,
@@ -375,6 +416,15 @@ impl Content {
                 {
                     return Err(format!("{}: a connection only changes yields", path()));
                 }
+                if matches!(entry.source, Source::Celebration(_))
+                    && (!matches!(effect.kind, Kind::Stat(Stat::Growth))
+                        || !effect.conditions.is_empty())
+                {
+                    return Err(format!(
+                        "{}: a celebration only speeds growth, without conditions",
+                        path()
+                    ));
+                }
                 if matches!(effect.kind, Kind::Grant(_))
                     && (!matches!(effect.amount, Amount::Flat(1..)) || !unconditional)
                 {
@@ -416,10 +466,18 @@ impl Content {
             Source::Building { .. }
                 | Source::Technology(_)
                 | Source::Policy
-                | Source::GoldenAge { .. }
+                | Source::GoldenAge(_)
+                | Source::Celebration(_)
         );
+        let speeds_growth = matches!(effect.kind, Kind::Stat(Stat::Growth));
         if !holds_a_stat {
-            Err("only buildings, technologies, policies and golden ages change happiness")
+            Err("only buildings, technologies, policies, golden ages and celebrations change this")
+        } else if speeds_growth && !matches!(effect.amount, Amount::Percent(1..)) {
+            Err("growth changes by a percentage")
+        } else if speeds_growth && effect.per.is_some() {
+            Err("a change in growth does not depend on a count")
+        } else if speeds_growth {
+            Ok(())
         } else if self.expectations.is_none() {
             Err("these rules have no happiness to change")
         } else if !matches!(effect.amount, Amount::Flat(1..)) {
@@ -566,8 +624,33 @@ impl Content {
         let mut road = None;
         let mut rates = None;
         let mut happiness = None;
+        let mut golden_age = None;
+        let mut celebration = None;
         for (id, entry) in &self.entries {
             match &entry.source {
+                Source::GoldenAge(age) => {
+                    if let Some(earlier) = golden_age.replace(id) {
+                        return Err(format!(
+                            "entries.{id}.source.golden_age: {earlier:?} is the golden age already"
+                        ));
+                    }
+                    if age.cost.is_some() && self.expectations.is_none() {
+                        return Err(format!(
+                            "entries.{id}.source.golden_age.cost: these rules have no happiness \
+                             to pay it"
+                        ));
+                    }
+                }
+                Source::Celebration(_) => {
+                    if let Some(earlier) = celebration.replace(id) {
+                        return Err(format!(
+                            "entries.{id}.source.celebration: {earlier:?} is the celebration already"
+                        ));
+                    }
+                    if entry.effects.is_empty() {
+                        return Err(format!("entries.{id}.effects: a celebration needs one"));
+                    }
+                }
                 Source::Happiness(expectations) => {
                     if !entry.effects.is_empty() {
                         return Err(format!("entries.{id}.effects: happiness has no effects"));

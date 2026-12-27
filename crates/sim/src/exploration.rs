@@ -9,8 +9,8 @@ use crate::network::{Network, Paved};
 use crate::passage::Rights;
 use crate::research::Discoveries;
 use crate::{
-    Census, CityId, CityView, Delivery, Effects, Happiness, Hex, KnownLink, KnownRight, MapSize,
-    Moves, Project, Quantity, ResearchView, TileDefinition, UnitId, Upkeep,
+    Census, CityId, CityView, Delivery, Effects, GoldenAge, Happiness, Hex, KnownLink, KnownRight,
+    MapSize, Moves, Project, Quantity, ResearchView, TileDefinition, UnitId, Upkeep,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -154,6 +154,8 @@ pub struct Observation {
     pub census: Option<Census>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub happiness: Option<Happiness>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub golden_age: Option<GoldenAge>,
     pub cities: Vec<CityView>,
     pub links: Arc<[KnownLink]>,
     pub passage_rights: Vec<KnownRight>,

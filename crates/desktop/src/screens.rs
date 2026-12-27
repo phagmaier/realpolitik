@@ -7,6 +7,7 @@ mod network;
 mod overview;
 mod parts;
 pub(crate) mod research;
+pub(crate) mod rewards;
 pub(crate) mod saves;
 pub(crate) mod settings;
 pub(crate) mod setup;
@@ -43,12 +44,12 @@ pub(crate) fn top_bar(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
                 empire_yield(app, ui, Yield::Science, actions);
                 empire_yield(app, ui, Yield::Culture, actions);
                 mood::empire(app, ui, actions);
+                rewards::age_under_way(&app.view, ui);
                 ui.separator();
-                let research = ui.add(Button::new(research_summary(app)));
-                if research.on_hover_text("Technology tree (T)").clicked() {
-                    actions.push(Action::Show(Screen::Research));
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let menu = Id::unique("width of the menu");
+                let menu_width = ui.data(|data| data.get_temp(menu)).unwrap_or_default();
+                research_button(app, ui, menu_width, actions);
+                let menu_layout = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let guide = match app.screen {
                         Screen::Guide(page) => page,
                         _ => Page::Controls,
@@ -87,9 +88,23 @@ pub(crate) fn top_bar(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
                         "Round {}",
                         app.view.observation.round
                     )));
+                    ui.min_rect().width() + 2.0 * ui.spacing().item_spacing.x
                 });
+                ui.data_mut(|data| data.insert_temp(menu, menu_layout.inner));
             });
         });
+}
+
+fn research_button(app: &App, ui: &mut Ui, menu_width: f32, actions: &mut Vec<Action>) {
+    let summary = research_summary(app);
+    ui.scope(|ui| {
+        ui.set_max_width((ui.available_width() - menu_width).max(0.0));
+        let research = ui.add(Button::new(&summary).truncate());
+        let hint = format!("{summary}\nTechnology tree (T)");
+        if research.on_hover_text(hint).clicked() {
+            actions.push(Action::Show(Screen::Research));
+        }
+    });
 }
 
 fn research_summary(app: &App) -> String {

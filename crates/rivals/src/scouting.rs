@@ -1,7 +1,6 @@
 use sim::{Hex, Journeys, Observation, Unit, UnitKind};
 
 use crate::Turn;
-use crate::outlook::Outlook;
 use crate::trace::{Candidate, Decision, Goal, Points, ranked};
 
 const PATROL_RADIUS: u32 = 6;
@@ -56,10 +55,10 @@ fn places_to_look(seen: &Observation, unit: Unit, journeys: &Journeys) -> Vec<Ca
 }
 
 impl Turn<'_> {
-    pub(crate) fn scout(&mut self, outlook: &Outlook) -> Option<Decision> {
-        for unit in self.waiting(outlook.observation, &UnitKind::EXPLORERS) {
-            let journeys = self.memory.journeys(&outlook.observation.map, unit);
-            let decision = self.explore(outlook, unit, &journeys);
+    pub(crate) fn scout(&mut self, observation: &Observation) -> Option<Decision> {
+        for unit in self.waiting(observation, &UnitKind::EXPLORERS) {
+            let journeys = self.memory.journeys(&observation.map, unit);
+            let decision = self.explore(observation, unit, &journeys);
             if decision.is_some() {
                 return decision;
             }
@@ -70,13 +69,13 @@ impl Turn<'_> {
 
     pub(crate) fn explore(
         &mut self,
-        outlook: &Outlook,
+        observation: &Observation,
         unit: Unit,
         journeys: &Journeys,
     ) -> Option<Decision> {
-        let options = places_to_look(outlook.observation, unit, journeys);
+        let options = places_to_look(observation, unit, journeys);
         let best = options.first()?.item;
-        let order = self.march(outlook.observation, unit, journeys, best)?;
+        let order = self.march(observation, unit, journeys, best)?;
         Some(Decision::new(Goal::Explore, order, &options))
     }
 }

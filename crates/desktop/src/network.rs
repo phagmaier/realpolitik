@@ -186,7 +186,7 @@ pub(crate) fn gold_from_connection(view: &View, city: &CityView) -> Quantity {
     let gold_while = |connected| {
         let situation = Situation {
             connected,
-            ..city.situation(seen.round)
+            ..city.situation(seen.next_settlement())
         };
         let land = land.clone().map(|seen| seen.tile);
         let ledger = view
