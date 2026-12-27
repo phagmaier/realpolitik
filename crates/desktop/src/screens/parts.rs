@@ -1,9 +1,16 @@
-use eframe::egui::{Align, Button, Color32, Label, Layout, Response, Sense, Ui, WidgetText, vec2};
+use std::sync::Arc;
+
+use eframe::egui::{
+    Align, Button, Color32, Galley, Label, Layout, Response, Sense, TextStyle, TextWrapMode, Ui,
+    WidgetText, vec2,
+};
 use sim::{Amount, CityView, LedgerLine, Quantity, Resource, ResourceKind, Stock, Yield};
 
 use crate::desk::View;
 use crate::symbols::{self, Symbol};
 use crate::{theme, wording};
+
+const STOCK: f32 = 6.0;
 
 pub(super) fn icon(ui: &mut Ui, symbol: Symbol, radius: f32, color: Color32) {
     let (rect, _) = ui.allocate_exact_size(vec2(radius * 2.0 + 2.0, radius * 2.0), Sense::hover());
@@ -33,6 +40,20 @@ fn is_strategic(view: &View, resource: Resource) -> bool {
     view.book.resource_kind(resource) == Some(ResourceKind::Strategic)
 }
 
+pub(super) fn whole(ui: &Ui, text: impl Into<WidgetText>) -> Arc<Galley> {
+    let whole = Some(TextWrapMode::Extend);
+    text.into()
+        .into_galley(ui, whole, f32::INFINITY, TextStyle::Body)
+}
+
+pub(super) fn next_in_row(ui: &mut Ui, gap: f32, width: f32) {
+    if ui.available_size_before_wrap().x < gap + width {
+        ui.end_row();
+    } else {
+        ui.add_space(gap);
+    }
+}
+
 fn stock(ui: &mut Ui, view: &View, resource: Resource, stock: &Stock, is_occupied: bool) {
     let name = wording::name(resource.id());
     let text = match stock.short {
@@ -40,13 +61,14 @@ fn stock(ui: &mut Ui, view: &View, resource: Resource, stock: &Stock, is_occupie
         0 => format!("{} of {} {name} spare", stock.spare, stock.supply).into(),
         short => theme::warning(format!("{short} {name} too few")).into(),
     };
-    icon(
-        ui,
-        symbols::of_resource(&view.book, resource),
-        6.0,
-        theme::INK,
-    );
-    ui.add(Label::new(text).extend());
+    let text = whole(ui, text);
+    if ui.layout().main_wrap() {
+        let width = 2.0 * STOCK + 2.0 + ui.spacing().item_spacing.x + text.size().x;
+        next_in_row(ui, 8.0, width);
+    }
+    let symbol = symbols::of_resource(&view.book, resource);
+    icon(ui, symbol, STOCK, theme::INK);
+    ui.label(text);
 }
 
 pub(super) fn empire_stocks(view: &View, ui: &mut Ui) {
@@ -66,7 +88,6 @@ pub(super) fn empire_stocks(view: &View, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             ui.add(Label::new(theme::quiet(pool)).extend());
             for (&resource, amounts) in held {
-                ui.add_space(8.0);
                 stock(ui, view, resource, amounts, is_strategic(view, resource));
             }
         });

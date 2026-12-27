@@ -1,4 +1,6 @@
-use desktop::Selection;
+use std::fs;
+
+use desktop::{SHIPPED_RULES, Selection};
 use eframe::egui::epaint::CircleShape;
 use eframe::egui::{Color32, Key, Shape};
 use serde_json::{Value, json};
@@ -7,9 +9,9 @@ use sim::{CityId, Hex, Order, UnitId};
 
 use crate::improvements::{darkness, disc_on, symbol_on};
 use crate::measure::{Pair, measure, open_both_under};
-use crate::table::{Hands, RULES, Table};
+use crate::table::{Hands, RULES, Table, fresh_folder};
 use crate::window::LAPTOP as LAPTOP_SCREEN;
-use crate::{HUMAN, LAPTOP, opened};
+use crate::{HUMAN, LAPTOP, MONITOR, opened};
 
 const PASS: &str = include_str!("../../../../scenarios/closed-pass.json");
 const WORKER: UnitId = UnitId(2);
@@ -22,6 +24,7 @@ const MINE: Hex = hex(4, 1);
 const INK: Color32 = Color32::from_rgb(0x1c, 0x28, 0x33);
 const PAPER: Color32 = Color32::from_rgb(0xf0, 0xf2, 0xea);
 const DIFFERENT: f32 = 0.15;
+const PANEL_WIDTH: f32 = 320.0;
 
 const fn hex(column: u16, row: u16) -> Hex {
     Hex { column, row }
@@ -150,6 +153,52 @@ fn the_empire_panel_tells_shared_resources_from_those_of_a_city_cut_off() {
     let tiles = json!([mine(hex(1, 1), "iron"), mine(hex(6, 3), "silver")]);
     let table = opened("shared-pool", &two_cities(tiles, json!([])), LAPTOP);
     assert!(table.reads("Shared") && table.reads("Only in"));
+}
+
+#[test]
+fn a_long_list_of_resources_stays_inside_the_panel() {
+    let rules: Value = serde_json::from_str(SHIPPED_RULES).unwrap();
+    let entries = rules["entries"].as_object().unwrap();
+    let improved = entries.iter().filter_map(|(id, entry)| {
+        let improvement = entry["source"].get("resource")?["improvement"].clone();
+        let on = &entries[improvement.as_str()?]["source"]["improvement"]["terrain"];
+        Some(json!({"terrain": on, "improvement": improvement, "resource": id}))
+    });
+    let capital = hex(4, 3);
+    let spots = (0..9 * 7).map(|index| hex(index % 9, index / 9));
+    let near = spots.filter(|at| (1..=3).contains(&at.distance(capital)));
+    let (land, tiles): (Vec<_>, Vec<_>) = near.zip(improved).unzip();
+    let tiles = land.iter().zip(tiles).map(|(at, mut tile)| {
+        tile["at"] = json!(at);
+        tile
+    });
+    let tiles: Vec<_> = tiles.collect();
+    let extra = land.iter().filter(|at| at.distance(capital) > 1);
+    let world = json!({
+        "map": {"columns": 9, "rows": 7, "tiles": tiles},
+        "city_center": {}, "buildings": [], "settler": {"id": 1, "at": hex(8, 6)},
+        "cities": [{"owner": 1, "at": capital, "land": extra.collect::<Vec<_>>()}]
+    });
+    let game = Session::new(serde_json::from_value(world).unwrap(), SHIPPED_RULES).unwrap();
+    for (name, size) in [("laptop", LAPTOP), ("monitor", MONITOR)] {
+        let folder = fresh_folder(&format!("many-resources-{name}"));
+        fs::create_dir_all(&folder).unwrap();
+        game.save(&folder.join("quicksave.json")).unwrap();
+        let mut table = Table::open_under(SHIPPED_RULES, folder, size);
+        table.key(Key::F9);
+        let held = table.app().view().observation.cities[0].resources.len();
+        assert!(held > 20, "{held} resources");
+        let panel = table.app().projection().area.right();
+        assert_eq!(panel, size.x - PANEL_WIDTH, "{name}");
+        let shapes = table.shapes().into_iter();
+        let inside = shapes.filter(|(shape, clip)| {
+            clip.left() >= panel && matches!(shape, Shape::Text(_) | Shape::Path(_))
+        });
+        for (shape, _) in inside {
+            let bounds = shape.visual_bounding_rect();
+            assert!(bounds.right() <= size.x, "{name}: {bounds}");
+        }
+    }
 }
 
 #[test]
