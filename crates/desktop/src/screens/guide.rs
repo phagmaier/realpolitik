@@ -137,7 +137,8 @@ fn legend(book: &Rulebook, ui: &mut Ui) {
     ];
     let connections = connections.map(|(symbol, name)| (symbol, name.into()));
     let land = terrain.into_iter().chain(improvements);
-    let people = units.into_iter().chain([citizen]);
+    let site = (symbols::CITY, "Good city site".into());
+    let people = units.into_iter().chain([citizen, site]);
     let goods = yields.into_iter().chain(strategic).chain(finds);
     entries(ui, land.chain(people).chain(goods).chain(connections));
 }

@@ -15,6 +15,7 @@ mod pacing;
 mod saves;
 mod screens;
 mod settings;
+mod sites;
 mod symbols;
 mod theme;
 mod wording;

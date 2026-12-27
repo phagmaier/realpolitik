@@ -4,13 +4,14 @@
 
 ## Pickup
 
-- **Next: RP-048.** RP-027, RP-031 and RP-049 are also unblocked. IDs name tasks; the order on this page is the order of work.
-- **Last done: RP-047** on 2026-12-26. The map has a [minimap](SPEC.md#interface) that jumps anywhere by pointer or keyboard. The [evidence](evidence/rp-047.md) has the figures. Before it, RP-026 made the game open on [setup](SPEC.md#how-a-campaign-runs) and start a [generated campaign](evidence/rp-026.md).
-- **What would invalidate it:** a change to the generator, to who sits where, or to how rivals plan. Rerun `campaign` after one, and `generate` and `discovery` after a change to the generator or to what finds yield. Rivals now go around units they remember, so all 20 opening fingerprints differ from those before RP-026.
-- **Last measured:** panning [in RP-047](evidence/rp-047.md#speed), p95 26 ms with the minimap open, and the [turn wait at round 100](evidence/rp-026.md#speed) of five generated worlds in RP-026, p95 261 ms, both on AC power. The late-game wait was last measured [in RP-025](evidence/rp-025.md#speed), on a synthetic world.
+- **Next: RP-049.** RP-027 and RP-031 are also unblocked. IDs name tasks; the order on this page is the order of work.
+- **Last done: RP-048** on 2026-12-26. A selected settler marks good city sites, and the panel [weighs the hex pointed at](SPEC.md#weighing-a-city-site). The [evidence](evidence/rp-048.md) has the figures. Before it, RP-047 added the [minimap](evidence/rp-047.md).
+- **What would invalidate it:** a change to the generator, to who sits where, or to how rivals plan. Rerun `campaign` after one, and `generate` and `discovery` after a change to the generator or to what finds yield. Rerun `sites` after a change to what founding, a deposit or a connection gives. Rivals now go around units they remember, so all 20 opening fingerprints differ from those before RP-026.
+- **Last measured:** panning [in RP-048](evidence/rp-048.md#speed), p95 24 ms with the minimap open, and the [turn wait at round 100](evidence/rp-026.md#speed) of five generated worlds in RP-026, p95 261 ms, both on AC power. The late-game wait was last measured [in RP-025](evidence/rp-025.md#speed), on a synthetic world.
 - **Owner build 1 is answered.** The [record](evidence/owner-build-1.md) traces every point to a task. Turn rhythm, city management and the map are the owner's high priorities; the atlas stays, but the world in it should come alive. The owner noticed nothing wrong.
 - **Known limit from RP-014:** a wider probe of seeds 200 to 299 passed the same checks except seed 206. There the other seat held 20 cities, and the rival stopped at two: its settler spent rounds 77 to 99 walking to better sites that proved taken, and never tried the one poor hill still open. Judge this with the rival's later strategy work, not by tuning to one seed.
 - **Known limits from RP-026:** some rivals [stay at one or two cities](evidence/rp-026.md#what-the-campaigns-look-like) because others take each site before their settler arrives. A foreign unit that stands in the only pass closes it for good, for the player too, until there is war. Judge both with the rival's later strategy work, not by tuning to one seed.
+- **Known limit from RP-048:** the rivals' ranking [can overlook a foreign city they have seen](evidence/rp-048.md#a-gap-in-the-rivals-ranking), and then walk a settler to a site it bars. The player's marks leave such sites out. Closing it changes rival decisions, so judge it with their later strategy work.
 - **Saves are format 12.** Older saves are refused.
 - **Tests use frozen rules.** Tune [the shipped rules](../content/rules.json) freely; [the copy](../scenarios/rules/first-cities.json) keeps M1's examples as they were. A task that adds a rule extends the copy only if its tests need it there.
 - **Retired unstarted:** RP-001 to RP-008 on 2026-12-25, when the owner redirected the game toward Vox Populi. Their route fixture became RP-020. Do not reuse those IDs.
@@ -52,10 +53,6 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
 **A second look at build 1.** The owner played [the opening after RP-046](evidence/rp-046.md#the-opening). Everything seemed to work as intended, but it was too early to judge repeated decisions or how the map felt. No new tasks came out of this playtest. The [original feedback](evidence/owner-build-1.md) also names the work that needs a generated world first.
 
 ### The world
-
-- [ ] **RP-048 — Weigh a city site.** Depends on RP-026. [City sites](SPEC.md#interface).
-  - Mark possible sites while a settler is selected, with the reasons for and against: known yields and resources, spacing, what a road could join, and what is still unknown. The rivals' site score is a starting point, and `best_known_site` in `crates/rivals` returns its favorite, but show the reasons rather than a bare score.
-  - Check `cargo test -p desktop --test sites`: every reason agrees with what founding there then gives. Two worlds that differ only out of sight mark the same sites, and advice never uses the refusal of a hidden neighbor.
 
 - [ ] **RP-049 — Bring the land to life.** Depends on RP-025. [Atlas style](SPEC.md#interface).
   - Draw land that joins up: [climates and features](rules/world.md#climate), varied woods and hills, coasts, roads, improvements in the landscape, cities that grow with their population, and better unexplored land. Until then only the hex panel tells a desert from a meadow or wine from silk. Begin with two or three rendered samples and let the owner choose. Final art stays in M8.

@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use eframe::egui::Ui;
 use sim::{
     ActorId, CityView, Connection, KnownLink, LinkChange, Resource, ResourceKind, RoadCondition,
-    Stock,
+    RoadWay, Stock,
 };
 
 use super::parts;
@@ -226,7 +226,7 @@ fn way_to_join(view: &View, city: &CityView, way: &WayToJoin) -> String {
     let mut obstacles = city.connection.obstacles(&seen.links);
     let goes_round = obstacles.any(|known| !known.permitted);
     let (way, uncertain) = match way {
-        WayToJoin::Road { way, uncertain } => (way, *uncertain),
+        WayToJoin::Road { way, uncertain, .. } => (way, *uncertain),
         WayToJoin::Needs(id) => {
             return format!("Building a road needs {} first.", wording::title(id));
         }
@@ -238,11 +238,20 @@ fn way_to_join(view: &View, city: &CityView, way: &WayToJoin) -> String {
     } else {
         "To connect it"
     };
+    let doubt = if uncertain {
+        " Part of the way is out of sight, so it may not work."
+    } else {
+        ""
+    };
+    format!("{lead}: {}.{doubt}", road_work(view, way))
+}
+
+pub(super) fn road_work(view: &View, way: &RoadWay) -> String {
     let work = match way.unpaved[..] {
         [at] => format!("1 more hex of road, {at}"),
         _ => format!("{} more hexes of road", way.unpaved.len()),
     };
-    let projects = seen.projects.iter();
+    let projects = view.observation.projects.iter();
     let underway = projects.filter(|project| way.unpaved.contains(&project.at));
     let left: Vec<_> = underway.map(|project| project.remaining).collect();
     let time = if left.len() == way.unpaved.len() {
@@ -251,12 +260,7 @@ fn way_to_join(view: &View, city: &CityView, way: &WayToJoin) -> String {
     } else {
         format!("about {} for one worker", wording::turns(way.rounds))
     };
-    let doubt = if uncertain {
-        " Part of the way is out of sight, so it may not work."
-    } else {
-        ""
-    };
-    format!("{lead}: {work}, {time}.{doubt}")
+    format!("{work}, {time}")
 }
 
 pub(super) fn stretches(app: &App, ui: &mut Ui) {

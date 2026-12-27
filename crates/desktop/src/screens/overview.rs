@@ -7,7 +7,7 @@ use crate::atlas::yield_groups;
 use crate::decisions::Place;
 use crate::{symbols, theme, wording};
 
-const TIGHT_ROW: f32 = 18.0;
+pub(super) const TIGHT_ROW: f32 = 18.0;
 
 pub(super) fn show(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
     let observation = &app.view.observation;

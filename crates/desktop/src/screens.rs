@@ -9,6 +9,7 @@ pub(crate) mod research;
 pub(crate) mod saves;
 pub(crate) mod settings;
 pub(crate) mod setup;
+mod site;
 mod unit;
 
 use eframe::egui::{

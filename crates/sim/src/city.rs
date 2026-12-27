@@ -117,7 +117,8 @@ fn unclaimed<'a>(
     view: &MapView,
     mut owned: impl Iterator<Item = &'a BTreeSet<Hex>>,
 ) -> bool {
-    !view.borders.iter().any(|&(at, _)| at == tile)
+    let seen = view.tiles.get(&tile);
+    seen.is_none_or(|seen| seen.foreign_owner.is_none())
         && !owned.any(|territory| territory.contains(&tile))
 }
 
@@ -132,6 +133,24 @@ fn claimable<'a>(
         && center.distance(tile) <= u32::from(WORK_RADIUS)
         && unclaimed(tile, view, owned)
         && view.size.neighbors(tile).any(|at| territory.contains(&at))
+}
+
+pub(crate) fn first_land<'a>(
+    center: Hex,
+    view: &MapView,
+    owned: impl Iterator<Item = &'a BTreeSet<Hex>> + Clone,
+) -> BTreeSet<Hex> {
+    let land = view.size.hexes_within(center, 1);
+    land.filter(|&tile| unclaimed(tile, view, owned.clone()))
+        .collect()
+}
+
+pub(crate) fn claim_cost(claims: u32) -> Quantity {
+    Quantity::whole(8 + 4 * i64::from(claims))
+}
+
+pub(crate) fn purchase_cost(claims: u32) -> Quantity {
+    Quantity::whole(16 + 4 * i64::from(claims))
 }
 
 pub(crate) fn check_purchase(
@@ -330,7 +349,7 @@ impl Observation {
         })
     }
 
-    fn recounted(&self, book: &Rulebook, effects: &Effects, city: CityView) -> CityView {
+    pub(crate) fn recounted(&self, book: &Rulebook, effects: &Effects, city: CityView) -> CityView {
         let land = city.territory.iter().filter(|&&at| at != city.at);
         let land = land.filter_map(|at| self.map.tiles.get(at));
         let worked = assign_citizens(
@@ -364,11 +383,7 @@ impl Observation {
 
 impl City {
     pub(crate) fn new(id: CityId, name: String, at: Hex, view: &MapView, cities: &[City]) -> Self {
-        let territory = view
-            .size
-            .hexes_within(at, 1)
-            .filter(|tile| unclaimed(*tile, view, cities.iter().map(|city| &city.territory)))
-            .collect();
+        let territory = first_land(at, view, cities.iter().map(|city| &city.territory));
         City {
             id,
             at,
@@ -399,11 +414,11 @@ impl City {
     }
 
     fn claim_cost(&self) -> Quantity {
-        Quantity::whole(8 + 4 * i64::from(self.claims))
+        claim_cost(self.claims)
     }
 
     pub(crate) fn purchase_cost(&self) -> Quantity {
-        Quantity::whole(16 + 4 * i64::from(self.claims))
+        purchase_cost(self.claims)
     }
 
     pub(crate) fn receive_culture(&mut self, culture: Quantity) {

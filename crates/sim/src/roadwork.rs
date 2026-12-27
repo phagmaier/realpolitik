@@ -14,6 +14,7 @@ pub struct RoadWay {
 
 pub struct RoadWays<'a> {
     observation: &'a Observation,
+    survey: Survey<'a>,
     capital: Hex,
     ways: BTreeMap<Hex, (Labor, Hex)>,
 }
@@ -115,15 +116,27 @@ impl Observation {
             let (_, rounds) = book.improve(tile, road, effects).ok()?;
             Some(rounds)
         };
+        let survey = Survey::new(self, road);
         Some(RoadWays {
             observation: self,
             capital,
-            ways: Survey::new(self, road).cheapest_ways(capital, lay),
+            ways: survey.cheapest_ways(capital, lay),
+            survey,
         })
     }
 }
 
 impl RoadWays<'_> {
+    pub fn from_new_city(&self, at: Hex) -> Option<RoadWay> {
+        let beside = self.observation.map.size.neighbors(at);
+        let joined = beside.filter(|&next| self.survey.may_cross(at, next));
+        let mut way = joined
+            .filter_map(|next| self.from(next))
+            .min_by_key(|way| (way.rounds, way.path.len()))?;
+        way.path.insert(0, at);
+        Some(way)
+    }
+
     pub fn from(&self, city: Hex) -> Option<RoadWay> {
         let (labor, _) = self.ways.get(&city)?;
         let mut path = vec![city];

@@ -436,12 +436,18 @@ impl Observation {
     }
 
     pub fn preview_roads(&self, book: &Rulebook, hexes: &[Hex]) -> Vec<CityView> {
+        self.with_links(book, &self.links_with(hexes, None))
+    }
+
+    pub(crate) fn links_with(&self, hexes: &[Hex], founded: Option<&CityView>) -> Vec<KnownLink> {
         let mut network = Network::clone(&self.network);
+        let hexes: BTreeSet<_> = hexes.iter().chain(founded.map(|city| &city.at)).collect();
         let informed = self.links.iter().filter(|known| known.informed);
         let informed = informed.flat_map(|known| known.link.hexes.iter());
-        let mut informed: BTreeSet<_> = informed.chain(hexes).copied().collect();
+        let mut informed: BTreeSet<_> = informed.chain(hexes.iter().copied()).copied().collect();
         for &at in hexes {
-            let own = self.cities.iter().any(|city| city.territory.contains(&at));
+            let mut cities = self.cities.iter().chain(founded);
+            let own = cities.any(|city| city.territory.contains(&at));
             let seen = self.map.tiles.get(&at);
             let owner = if own {
                 Some(self.map.actor)
@@ -450,10 +456,17 @@ impl Observation {
             };
             let road = Paved {
                 owner,
-                is_center: network.road(at).is_some_and(|road| road.is_center),
+                is_center: network.road(at).is_some_and(|road| road.is_center)
+                    || founded.is_some_and(|city| city.at == at),
                 condition: RoadCondition::Complete,
             };
             network.set(at, Some(road));
+        }
+        for &at in founded.iter().flat_map(|city| &city.territory) {
+            if let Some(road) = network.road(at) {
+                let owner = Some(self.map.actor);
+                network.set(at, Some(Paved { owner, ..road }));
+            }
         }
         informed.extend(self.rights.hexes_open_to(self.map.actor, self.round));
         let access = Access {
@@ -462,14 +475,14 @@ impl Observation {
             round: self.round,
             city_states: &self.city_states.keys().copied().collect(),
         };
-        self.with_links(book, &access.known_links(&network, &informed))
+        access.known_links(&network, &informed)
     }
 
     fn with_links(&self, book: &Rulebook, links: &[KnownLink]) -> Vec<CityView> {
         let is_certain = |known: &KnownLink| self.map.is_certain(known);
         let cities = self.cities.iter().map(|city| (city.at, city.population));
         let connections = connections(links, is_certain, cities);
-        let resources = self.stocks(book, &connections);
+        let resources = self.stocks(book, &self.cities, &connections);
         let after = connections.into_iter().zip(resources);
         self.cities
             .iter()

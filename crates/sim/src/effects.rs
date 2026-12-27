@@ -28,7 +28,7 @@ pub struct Situation {
     pub connected: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Output {
     pub food: Quantity,
     pub production: Quantity,

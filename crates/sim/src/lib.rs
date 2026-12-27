@@ -18,6 +18,7 @@ mod research;
 mod resource;
 mod roadwork;
 mod rulebook;
+mod site;
 mod world;
 
 pub use city::{
@@ -45,6 +46,7 @@ pub use research::{Discoveries, ResearchReport, ResearchView};
 pub use resource::{Resource, ResourceKind, Stock, Stocks};
 pub use roadwork::{RoadWay, RoadWays};
 pub use rulebook::{Product, ProductKind, Rulebook, Unlocked};
+pub use site::Barred;
 pub use world::{
     Checkpoint, Event, Order, Position, Refusal, Settlement, Unresolved, World, fingerprint,
 };

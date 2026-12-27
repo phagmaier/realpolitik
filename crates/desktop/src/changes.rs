@@ -40,6 +40,21 @@ fn left_over(city: &CityView, kind: Yield) -> Quantity {
     }
 }
 
+fn figure(kind: Yield, amount: Quantity) -> Figure {
+    Figure {
+        amount: wording::signed(amount),
+        symbol: symbols::of_yield(kind),
+        name: wording::yield_name(kind).into(),
+    }
+}
+
+pub(crate) fn left_over_in(city: &CityView) -> Vec<Figure> {
+    let amounts = YIELDS.map(|kind| (kind, left_over(city, kind)));
+    let matters = |&(kind, amount): &_| kind == Yield::Food || amount != Quantity::default();
+    let amounts = amounts.into_iter().filter(matters);
+    amounts.map(|(kind, amount)| figure(kind, amount)).collect()
+}
+
 pub(crate) fn yields(before: &CityView, after: &CityView) -> Vec<Figure> {
     let changes = YIELDS.into_iter().map(|kind| {
         let change = left_over(after, kind) - left_over(before, kind);
@@ -47,11 +62,7 @@ pub(crate) fn yields(before: &CityView, after: &CityView) -> Vec<Figure> {
     });
     changes
         .filter(|&(_, change)| change != Quantity::default())
-        .map(|(kind, change)| Figure {
-            amount: wording::signed(change),
-            symbol: symbols::of_yield(kind),
-            name: wording::yield_name(kind).into(),
-        })
+        .map(|(kind, change)| figure(kind, change))
         .collect()
 }
 

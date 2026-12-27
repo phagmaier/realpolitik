@@ -2,7 +2,7 @@ use eframe::egui::Ui;
 use session::Standing;
 use sim::{Moves, Refusal, RoadCondition, Unit, UnitKind};
 
-use super::{overview, parts};
+use super::{overview, parts, site};
 use crate::app::{Action, App};
 use crate::{symbols, theme, wording};
 
@@ -65,6 +65,7 @@ pub(super) fn show(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
     ));
     ui.separator();
     journey(app, ui, unit);
+    site::show(app, ui);
     overview::hex(app, ui);
 }
 

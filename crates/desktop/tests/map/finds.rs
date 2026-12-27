@@ -171,6 +171,7 @@ fn the_guide_explains_every_mark_without_scrolling() {
             "Ruins",
             "Farm",
             "Mine",
+            "Good city site",
         ] {
             let shown: Vec<_> = texts.iter().filter(|(text, _)| text == title).collect();
             assert_eq!(shown.len(), 1, "{name}: {title}");

@@ -4,8 +4,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::interned::interned;
 use crate::{
-    CityId, Climate, Connection, Delivery, Effects, Feature, Hex, Improvement, Observation,
-    Rulebook, TileDefinition, Unit,
+    CityId, CityView, Climate, Connection, Delivery, Effects, Feature, Hex, Improvement,
+    Observation, Rulebook, TileDefinition, Unit,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -195,8 +195,13 @@ fn divided(cities: &[Holder], homeless: Share, own: &[Share]) -> Vec<Stock> {
 }
 
 impl Observation {
-    pub(crate) fn stocks(&self, book: &Rulebook, connections: &[Connection]) -> Vec<Stocks> {
-        let cities = self.cities.iter().zip(connections);
+    pub(crate) fn stocks<'a>(
+        &self,
+        book: &Rulebook,
+        cities: impl IntoIterator<Item = &'a CityView>,
+        connections: &[Connection],
+    ) -> Vec<Stocks> {
+        let cities = cities.into_iter().zip(connections);
         let holders = cities.map(|(city, connection)| Holder {
             city: city.city,
             at: city.at,

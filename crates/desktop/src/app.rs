@@ -10,7 +10,7 @@ use eframe::egui::{
 use session::{Committed, Instruction, Notice, Standing};
 use sim::{
     CityId, CityView, Event, Hex, Improvement, Journeys, MapSize, Moves, Order, Refusal,
-    TileDefinition, Unit, UnitId, Yield,
+    TileDefinition, Unit, UnitId, UnitKind, Yield,
 };
 
 use crate::alerts::{Alert, Log};
@@ -23,6 +23,7 @@ use crate::minimap::Minimap;
 use crate::network::{self, Stretch, WayToJoin};
 use crate::saves::{self, Saves};
 use crate::settings::{Choices, Settings};
+use crate::sites::{self, Weighed};
 use crate::{screens, wording};
 
 const PAN_STEP: f32 = 60.0;
@@ -159,6 +160,8 @@ pub struct App {
     pub(crate) hover: Option<Hex>,
     pub(crate) journeys: Option<Journeys>,
     pub(crate) walk: Option<Walk>,
+    pub(crate) sites: Vec<Hex>,
+    pub(crate) weighed: Option<Weighed>,
     minimap: Minimap,
     camera: Camera,
     map_area: Rect,
@@ -216,6 +219,8 @@ impl App {
             hover: None,
             journeys: None,
             walk: None,
+            sites: Vec::new(),
+            weighed: None,
             minimap: Minimap::default(),
             camera: Camera::at(start),
             map_area: Rect::ZERO,
@@ -519,10 +524,35 @@ impl App {
             .selected_unit()
             .map(|unit| self.view.observation.map.journeys(*unit));
         self.walk = self.selected_walk();
+        self.sites = self.sites_to_mark();
+        self.weighed = None;
         let isolated = self
             .selected_city()
             .filter(|city| city.connection.is_isolated());
         self.way_to_join = isolated.map(|city| WayToJoin::find(&self.view, city));
+    }
+
+    fn selected_settler(&self) -> Option<UnitId> {
+        let unit = self.selected_unit()?;
+        (unit.kind == UnitKind::Settler).then_some(unit.id)
+    }
+
+    fn sites_to_mark(&self) -> Vec<Hex> {
+        let sites = self
+            .selected_settler()
+            .zip(self.journeys.as_ref())
+            .map(|(settler, journeys)| sites::marked(&self.view, settler, journeys));
+        sites.unwrap_or_default()
+    }
+
+    fn weigh_the_site(&mut self) {
+        let settler = self.selected_settler();
+        let at = settler.map(|_| self.target());
+        if self.weighed.as_ref().map(|weighed| weighed.at) != at {
+            self.weighed = settler
+                .zip(at)
+                .map(|(settler, at)| sites::weigh(&self.view, settler, at));
+        }
     }
 
     fn follow_the_roads(&mut self) {
@@ -1120,6 +1150,7 @@ impl App {
             citizen: self.citizen_change().and_then(|change| change.moves),
             skipped: &self.skipped,
             walk: self.walk.as_ref(),
+            sites: &self.sites,
             show_yields: self.show_yields,
             show_connections: self.show_connections,
         };
@@ -1219,6 +1250,7 @@ impl App {
         self.keyboard(&ctx);
         self.move_on(&ctx);
         self.follow_the_roads();
+        self.weigh_the_site();
         let mut actions = Vec::new();
         screens::top_bar(self, ui, &mut actions);
         screens::side_panel(self, ui, &mut actions);

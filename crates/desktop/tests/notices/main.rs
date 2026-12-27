@@ -11,7 +11,7 @@ mod window;
 use std::fs;
 
 use desktop::{Command, Selection};
-use eframe::egui::{Key, Modifiers, Pos2, Rect, Shape, Vec2, vec2};
+use eframe::egui::{Color32, Key, Modifiers, Pos2, Rect, Shape, Vec2, vec2};
 use serde_json::{Value, json};
 use session::Session;
 use sim::{ActorId, CityId, Hex, Order, UnitId};
@@ -19,6 +19,7 @@ use table::{Hands, RULES, Table, fresh_folder, overlapping, settings_beside};
 
 const LAPTOP: Vec2 = vec2(1128.0, 752.0);
 const FRAME: f32 = 1.0 / 60.0;
+const OWN: Color32 = Color32::from_rgb(0x1d, 0x4f, 0x91);
 const HUMAN: ActorId = ActorId(1);
 const RIVAL: ActorId = ActorId(2);
 const CAPITAL: Hex = Hex { column: 4, row: 3 };
@@ -306,9 +307,7 @@ fn token(table: &Table) -> Pos2 {
         .shapes()
         .into_iter()
         .find_map(|(shape, _)| match shape {
-            Shape::Circle(circle)
-                if circle.radius > place.radius * 0.25 && circle.fill.a() != 0 =>
-            {
+            Shape::Circle(circle) if circle.radius > place.radius * 0.25 && circle.fill == OWN => {
                 Some(circle.center)
             }
             _ => None,

@@ -45,6 +45,7 @@ enum Token {
     Placed,
     Leaves,
     Comes,
+    Site,
 }
 
 pub(crate) struct Scene<'a> {
@@ -58,6 +59,7 @@ pub(crate) struct Scene<'a> {
     pub(crate) citizen: Option<Move>,
     pub(crate) skipped: &'a BTreeSet<UnitId>,
     pub(crate) walk: Option<&'a Walk>,
+    pub(crate) sites: &'a [Hex],
     pub(crate) show_yields: bool,
     pub(crate) show_connections: bool,
 }
@@ -115,7 +117,10 @@ pub(crate) fn paint(
     }
     match scene.city {
         Some(city) => atlas.citizens(city, &plates),
-        None => atlas.reach(),
+        None => {
+            atlas.reach();
+            atlas.sites(&plates);
+        }
     }
     for (at, progress) in scene.motion.marks() {
         let ink = theme::MARKED.gamma_multiply(1.0 - progress);
@@ -337,12 +342,39 @@ impl<'a> Atlas<'a> {
         }
     }
 
+    fn sites(&self, plates: &[Rect]) {
+        for &site in self.scene.sites {
+            if let Some(column) = self.column_beside_units(site) {
+                self.token_in(site, column, Token::Site, plates);
+            }
+        }
+    }
+
+    fn column_beside_units(&self, hex: Hex) -> Option<f32> {
+        let own = self.map().units.iter().map(|unit| (unit.at, unit.kind));
+        let foreign = self.map().contacts.iter().map(|unit| (unit.at, unit.kind));
+        let here = own.chain(foreign).filter(|&(at, _)| at == hex);
+        let (civilians, soldiers): (Vec<_>, Vec<_>) =
+            here.partition(|(_, kind)| kind.same_slot(UnitKind::Settler));
+        match (civilians.is_empty(), soldiers.is_empty()) {
+            (true, true) => Some(0.0),
+            (false, true) => Some(-UNIT_COLUMN),
+            (true, false) => Some(UNIT_COLUMN),
+            (false, false) => None,
+        }
+    }
+
     fn token(&self, tile: Hex, token: Token, plates: &[Rect]) {
+        self.token_in(tile, 0.0, token, plates);
+    }
+
+    fn token_in(&self, tile: Hex, column: f32, token: Token, plates: &[Rect]) {
         let (symbol, fill, ink): (Symbol, _, _) = match token {
             Token::Governed => (symbols::CITIZEN, theme::PAPER, theme::OWN),
             Token::Placed => (symbols::CITIZEN, theme::MARKED, theme::INK),
             Token::Leaves => (symbols::LEAVES, theme::OWN, Color32::WHITE),
             Token::Comes => (symbols::COMES, theme::OWN, Color32::WHITE),
+            Token::Site => (symbols::CITY, theme::PAPER, theme::OWN),
         };
         let row = if self.shows_glyphs() {
             MIDDLE_ROW
@@ -350,7 +382,7 @@ impl<'a> Atlas<'a> {
             MIDDLE_ROW_AFAR
         };
         let reach = (self.place.radius * 0.324).max(SMALLEST_TOKEN);
-        let at = self.beside_plates(self.place.offset(tile, 0.0, row), reach, plates);
+        let at = self.beside_plates(self.place.offset(tile, column, row), reach, plates);
         let edge = Stroke::new(1.5, theme::OWN);
         if token == Token::Placed {
             let square = Rect::from_center_size(at, Vec2::splat(reach * 1.8));

@@ -69,6 +69,34 @@ pub fn best_known_site(observation: &Observation, book: &Rulebook, memory: &Memo
     sites.first().map(|site| site.item)
 }
 
+pub fn sites_worth_settling(
+    observation: &Observation,
+    book: &Rulebook,
+    journeys: &Journeys,
+    reserved: &BTreeSet<Hex>,
+) -> Vec<Hex> {
+    let outlook = Outlook { observation, book };
+    let nothing_learned = Memory::default();
+    let caution = Caution::AvoidSuspected;
+    let mut sites = outlook.sites(journeys, &nothing_learned, reserved, None, caution);
+    sites.retain(|site| observation.bars_founding(site.item).is_none());
+    each_a_city_of_its_own(sites)
+        .map(|site| site.item)
+        .collect()
+}
+
+fn each_a_city_of_its_own(sites: Vec<Site>) -> impl Iterator<Item = Site> {
+    let mut chosen: Vec<Hex> = Vec::new();
+    sites.into_iter().filter(move |site| {
+        let mut others = chosen.iter();
+        let is_apart = others.all(|other| other.distance(site.item) >= CITY_SPACING);
+        if is_apart {
+            chosen.push(site.item);
+        }
+        is_apart
+    })
+}
+
 impl Outlook<'_> {
     pub(crate) fn sites(
         &self,
@@ -164,19 +192,10 @@ impl Outlook<'_> {
             return None;
         }
         let journeys = self.observation.map.journeys(future_settler(from));
-        let mut apart: Vec<Site> = Vec::new();
-        for site in self.sites(&journeys, memory, &reserved, None, Caution::AvoidSuspected) {
-            if apart
-                .iter()
-                .all(|other| other.item.distance(site.item) >= CITY_SPACING)
-            {
-                apart.push(site);
-            }
-            if apart.len() > already_coming {
-                break;
-            }
-        }
-        apart.get(already_coming).map(|site| site.score)
+        let sites = self.sites(&journeys, memory, &reserved, None, Caution::AvoidSuspected);
+        each_a_city_of_its_own(sites)
+            .nth(already_coming)
+            .map(|site| site.score)
     }
 }
 

@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use sim::{
-    CityId, CityView, Connection, Hex, KnownLink, LinkChange, LinkId, Place, Quantity,
+    ActorId, CityId, CityView, Connection, Hex, KnownLink, LinkChange, LinkId, Place, Quantity,
     RoadCondition, RoadWay, Situation,
 };
 
@@ -24,7 +24,11 @@ pub(crate) struct Stretch {
 }
 
 pub(crate) enum WayToJoin {
-    Road { way: RoadWay, uncertain: bool },
+    Road {
+        way: RoadWay,
+        uncertain: bool,
+        needs_passage: BTreeSet<ActorId>,
+    },
     Needs(String),
     Unknown,
 }
@@ -135,13 +139,39 @@ impl WayToJoin {
     pub(crate) fn find(view: &View, city: &CityView) -> Self {
         let seen = &view.observation;
         let ways = seen.road_ways(&view.book, &seen.effects);
-        if let Some(way) = ways.and_then(|ways| ways.from(city.at)) {
-            let after = seen.preview_roads(&view.book, &way.unpaved);
-            let joined = after.iter().find(|after| after.city == city.city);
-            if let Some(Connection::Connected(route)) = joined.map(|after| &after.connection) {
-                let uncertain = route.uncertain;
-                return Self::Road { way, uncertain };
-            }
+        let way = ways.and_then(|ways| ways.from(city.at));
+        Self::if_it_joins(view, way, |roads| {
+            let after = seen.preview_roads(&view.book, roads);
+            after.into_iter().find(|after| after.city == city.city)
+        })
+    }
+
+    pub(crate) fn for_new_city(view: &View, at: Hex) -> Self {
+        let seen = &view.observation;
+        let ways = seen.road_ways(&view.book, &seen.effects);
+        let way = ways.and_then(|ways| ways.from_new_city(at));
+        Self::if_it_joins(view, way, |roads| {
+            seen.preview_founding(&view.book, at, roads).ok()
+        })
+    }
+
+    fn if_it_joins(
+        view: &View,
+        way: Option<RoadWay>,
+        city_with: impl Fn(&[Hex]) -> Option<CityView>,
+    ) -> Self {
+        let seen = &view.observation;
+        if let Some(way) = way
+            && let Some(city) = city_with(&way.unpaved)
+            && let Connection::Connected(route) = &city.connection
+        {
+            let owner = |link: &LinkId| seen.map.tiles.get(&link.from)?.foreign_owner;
+            let owners = route.links.iter().filter_map(owner);
+            return Self::Road {
+                way,
+                uncertain: route.uncertain,
+                needs_passage: owners.filter(|&it| seen.may_close(it)).collect(),
+            };
         }
         let road = view.book.road();
         let missing = road.and_then(|road| view.book.technology_missing_for(road, &seen.effects));
