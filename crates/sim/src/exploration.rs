@@ -9,8 +9,8 @@ use crate::network::{Network, Paved};
 use crate::passage::Rights;
 use crate::research::Discoveries;
 use crate::{
-    CityId, CityView, Delivery, Effects, Hex, KnownLink, KnownRight, MapSize, Moves, Project,
-    Quantity, ResearchView, TileDefinition, UnitId, Upkeep,
+    Census, CityId, CityView, Delivery, Effects, Happiness, Hex, KnownLink, KnownRight, MapSize,
+    Moves, Project, Quantity, ResearchView, TileDefinition, UnitId, Upkeep,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -150,6 +150,10 @@ pub struct Observation {
     pub city_states: BTreeMap<ActorId, String>,
     pub projects: Vec<Project>,
     pub pending: VecDeque<Delivery>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub census: Option<Census>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub happiness: Option<Happiness>,
     pub cities: Vec<CityView>,
     pub links: Arc<[KnownLink]>,
     pub passage_rights: Vec<KnownRight>,

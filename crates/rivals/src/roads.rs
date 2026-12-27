@@ -1,12 +1,9 @@
 use std::collections::BTreeSet;
 
-use sim::{CityView, Connection, Effects, Hex, Improvement};
+use sim::{Effects, Hex, Improvement, Tally};
 
 use crate::outlook::Outlook;
 use crate::trace::Points;
-
-const CONTENT_CITIZEN: Points = 4_500;
-const UNHAPPY_SOON_AFTER_FOUNDING: u32 = 1;
 
 pub(crate) struct RoadPlan {
     pub(crate) road: Improvement,
@@ -21,14 +18,6 @@ struct Joined {
 }
 
 impl Outlook<'_> {
-    fn standing(&self, city: &CityView) -> Points {
-        let unhappy = match city.connection {
-            Connection::Isolated { unhappy, .. } => unhappy.max(UNHAPPY_SOON_AFTER_FOUNDING),
-            Connection::Connected(_) => 0,
-        };
-        self.worth(city.output) - Points::from(unhappy) * CONTENT_CITIZEN
-    }
-
     pub(crate) fn road_plans(&self, effects: &Effects) -> Vec<RoadPlan> {
         let cities = self.observation.cities.iter();
         let mut isolated = cities
@@ -71,13 +60,20 @@ impl Outlook<'_> {
             gain: -upkeep * self.gold,
             costs_each_turn: upkeep,
         };
+        let mut moods = [Tally::default(); 2];
         for after in self.observation.preview_roads(self.book, hexes) {
             let mut cities = self.observation.cities.iter();
             if let Some(before) = cities.find(|city| city.city == after.city) {
-                joined.gain += self.standing(&after) - self.standing(before);
-                joined.costs_each_turn -= (after.output.gold - before.output.gold).hundredths();
+                joined.gain += self.worth(after.full_output) - self.worth(before.full_output);
+                let gold = after.full_output.gold - before.full_output.gold;
+                joined.costs_each_turn -= gold.hundredths();
+                for (mood, city) in moods.iter_mut().zip([before, &after]) {
+                    *mood = mood.plus(self.mood_a_road_serves(city));
+                }
             }
         }
+        let [before, after] = moods;
+        joined.gain += self.gain_from_a_road(before, after);
         joined
     }
 

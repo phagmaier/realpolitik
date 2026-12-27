@@ -354,7 +354,15 @@ fn forecast(view: &View, stretch: &Stretch) -> Vec<String> {
         lines.push(format!("{more} more of your cities change."));
     }
     lines[0] = format!("{condition}, {}", lines[0]);
+    lines.extend(score_change(view, &stretch.after));
     lines
+}
+
+fn score_change(view: &View, after: &[CityView]) -> Option<String> {
+    let seen = &view.observation;
+    let was = seen.happiness?.score;
+    let score = seen.happiness_with(after)?.score;
+    (score != was).then(|| format!("Happiness: {score}, was {was}."))
 }
 
 fn outcome(view: &View, before: &CityView, after: &CityView) -> Option<String> {
@@ -382,6 +390,7 @@ fn outcome(view: &View, before: &CityView, after: &CityView) -> Option<String> {
     let mut details: Vec<_> = yields.iter().map(Figure::words).collect();
     if let Connection::Isolated { unhappy, .. } = after.connection
         && !before.connection.is_isolated()
+        && after.mood.is_none()
         && unhappy > 0
     {
         details.push(format!("{unhappy} unhappy"));

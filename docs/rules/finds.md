@@ -83,8 +83,8 @@ A tile takes `"wonder": "mount_etna"` or `"ruins": true`. As with everything els
 
 A rival judges finds by what it has seen, never by what the generator knows.
 
-- **Sites.** A deposit counts with the yields it will add, and a wonder with those it has. Each kind of luxury the empire has no land with yet adds a fixed 10 for each round until [happiness](../SPEC.md#happiness) gives it a real value.
-- **Workers and research.** Connecting a new kind of luxury is worth the same 10, so an empire among vineyards learns to plant them earlier.
+- **Sites.** A deposit counts with the yields it will add, and a wonder with those it has. A kind of luxury the empire has no land with yet adds [the citizens it would please](happiness.md#computer-rivals).
+- **Workers and research.** Connecting a new kind of luxury is worth the same, so an empire among vineyards learns to plant them earlier.
 - **Explorers** treat known ruins like 20 hexes of unknown land, about as many as a scout sees at once. With ten, a scout beside ruins still walked away from them. The player's exploring units use the same rule.
 
 ## In the window

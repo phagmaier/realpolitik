@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    Align, Button, Color32, Galley, Label, Layout, Response, Sense, TextStyle, TextWrapMode, Ui,
-    WidgetText, vec2,
+    Align, Button, Color32, Galley, Label, Layout, Popup, Response, ScrollArea, Sense, TextStyle,
+    TextWrapMode, Ui, WidgetText, vec2,
 };
 use sim::{Amount, CityView, LedgerLine, Quantity, Resource, ResourceKind, Stock, Yield};
 
@@ -11,6 +11,8 @@ use crate::symbols::{self, Symbol};
 use crate::{theme, wording};
 
 const STOCK: f32 = 6.0;
+const POPUP_WIDTH: f32 = 260.0;
+const POPUP_MARGIN: f32 = 24.0;
 
 pub(super) fn icon(ui: &mut Ui, symbol: Symbol, radius: f32, color: Color32) {
     let (rect, _) = ui.allocate_exact_size(vec2(radius * 2.0 + 2.0, radius * 2.0), Sense::hover());
@@ -19,6 +21,20 @@ pub(super) fn icon(ui: &mut Ui, symbol: Symbol, radius: f32, color: Color32) {
 
 pub(super) fn named(response: Response, name: &str) -> Response {
     response.on_hover_text(name).accessible_name(name)
+}
+
+pub(super) fn opens_below(ui: &Ui, button: &Response, contents: impl FnOnce(&mut Ui)) {
+    let height = ui.ctx().content_rect().bottom() - button.rect.bottom() - POPUP_MARGIN;
+    Popup::from_toggle_button_response(button)
+        .width(POPUP_WIDTH)
+        .show(|ui| {
+            ui.set_width(POPUP_WIDTH);
+            ScrollArea::vertical()
+                .id_salt(("below", button.id))
+                .max_height(height)
+                .min_scrolled_height(height)
+                .show(ui, contents);
+        });
 }
 
 pub(super) fn command(ui: &mut Ui, enabled: bool, label: &str, key: &str) -> Response {
@@ -119,6 +135,7 @@ pub(super) fn ledger(ui: &mut Ui, lines: &[LedgerLine], kind: Yield, total: Quan
         let amount = match (line.amount, line.from) {
             (Amount::Flat(n), _) if n < 0 => format!("−{}", n.unsigned_abs()),
             (Amount::Flat(n), _) => format!("+{n}"),
+            (Amount::Percent(n), None) if n < 0 => format!("−{}%", n.unsigned_abs()),
             (Amount::Percent(n), None) => format!("+{n}%"),
             (Amount::Percent(n), Some(from)) => format!("{n}% of {}", wording::yield_name(from)),
         };

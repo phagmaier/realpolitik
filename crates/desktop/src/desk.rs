@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::{Arc, OnceLock};
 
 use session::{Committed, Instruction, Notice, Session, Standing};
 use sim::{
-    ActorId, CityId, CityView, Hex, Observation, Order, Payment, Refusal, Rulebook, Unit, UnitId,
-    Unresolved,
+    ActorId, Cause, CityId, CityView, Hex, Observation, Order, Payment, Refusal, Remedy, Rulebook,
+    Unit, UnitId, Unresolved,
 };
 
 use crate::saves::{self, AutosaveSlot};
@@ -39,6 +39,8 @@ pub(crate) struct Reply {
     pub(crate) notices: Vec<Notice>,
 }
 
+type Remedies = BTreeMap<Cause, Vec<Remedy>>;
+
 pub struct View {
     pub observation: Observation,
     pub next_payment: Box<Payment>,
@@ -47,12 +49,16 @@ pub struct View {
     pub detours: BTreeMap<UnitId, BTreeSet<Hex>>,
     pub book: Arc<Rulebook>,
     pub seed: u64,
+    remedies: BTreeMap<CityId, OnceLock<Remedies>>,
 }
 
 impl View {
     fn of(Game { session, book }: &Game) -> Arc<Self> {
+        let observation = session.world().observe();
+        let cities = observation.cities.iter();
         Arc::new(Self {
-            observation: session.world().observe(),
+            remedies: cities.map(|city| (city.city, OnceLock::new())).collect(),
+            observation,
             next_payment: session.world().preview_settlement().payment,
             unresolved: session.unresolved_decisions(),
             standing: session.standing().clone(),
@@ -64,6 +70,10 @@ impl View {
 
     pub fn city(&self, id: CityId) -> Option<&CityView> {
         self.observation.cities.iter().find(|city| city.city == id)
+    }
+
+    pub(crate) fn remedies(&self, city: &CityView) -> &Remedies {
+        self.remedies[&city.city].get_or_init(|| self.observation.remedies(&self.book, city))
     }
 
     pub fn is_city_state(&self, id: ActorId) -> bool {

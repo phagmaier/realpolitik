@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::content::{Amount, Condition, Content, Count, Effect, Kind, Source, Yield};
+use crate::content::{Amount, Condition, Content, Count, Effect, Kind, Source, Stat, Yield};
 use crate::{Bill, CityId, Improvement, Quantity, Refusal, Yields};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,6 +100,7 @@ impl Effects {
                         | Source::Process
                         | Source::Connection
                         | Source::Upkeep(_)
+                        | Source::Happiness(_)
                         | Source::Civilization(_)
                 )
             {
@@ -171,6 +172,7 @@ impl Effects {
                 | Source::Process
                 | Source::Connection
                 | Source::Upkeep(_)
+                | Source::Happiness(_)
                 | Source::Civilization(_)
                 | Source::CityState(_),
                 _,
@@ -256,6 +258,14 @@ impl Effects {
         }
     }
 
+    pub(crate) fn upkeep_in(&self, content: &Content, city: CityId) -> Quantity {
+        let open = self
+            .buildings(city)
+            .iter()
+            .filter(|id| self.is_open(city, id));
+        Quantity::whole(open.map(|id| i64::from(content.upkeep(id))).sum())
+    }
+
     pub(crate) fn bills(&self, content: &Content) -> Vec<Bill> {
         let standing = self.state.buildings.iter();
         let standing = standing.flat_map(|(&city, ids)| ids.iter().map(move |id| (city, id)));
@@ -288,6 +298,7 @@ impl Effects {
             | Source::Ruins
             | Source::Process
             | Source::Upkeep(_)
+            | Source::Happiness(_)
             | Source::Civilization(_)
             | Source::CityState(_) => false,
             Source::Building { .. } => self.is_open(city, id),
@@ -302,6 +313,39 @@ impl Effects {
                 .get(id)
                 .is_some_and(|&start| round >= start && round - start < u32::from(rounds.get())),
         }
+    }
+
+    fn holds(&self, content: &Content, effect: &Effect, situation: Situation) -> bool {
+        effect.conditions.iter().all(|condition| match condition {
+            Condition::Building(id) => self.is_open(situation.city, id),
+            Condition::GoldenAge => content.entries.iter().any(|(id, entry)| {
+                matches!(entry.source, Source::GoldenAge { .. })
+                    && self.active(id, &entry.source, situation)
+            }),
+        })
+    }
+
+    pub(crate) fn stats<'a>(
+        &'a self,
+        content: &'a Content,
+        situation: Situation,
+    ) -> impl Iterator<Item = (&'a str, Stat, u32)> {
+        let entries = content.with_stats.iter();
+        let entries = entries.map(|id| (id.as_str(), &content.entries[id]));
+        let active = entries.filter(move |(id, entry)| self.active(id, &entry.source, situation));
+        active.flat_map(move |(id, entry)| {
+            entry.effects.iter().filter_map(move |effect| {
+                let (Kind::Stat(stat), Amount::Flat(amount)) = (&effect.kind, effect.amount) else {
+                    return None;
+                };
+                let count = match effect.per {
+                    Some(Count::Citizens(group)) => situation.population / u32::from(group.get()),
+                    _ => 1,
+                };
+                let holds = self.holds(content, effect, situation);
+                holds.then_some((id, *stat, u32::from(amount) * count))
+            })
+        })
     }
 
     pub fn ledger(
@@ -344,13 +388,6 @@ impl Effects {
                 });
             }
         }
-        let holds = |condition: &Condition| match condition {
-            Condition::Building(id) => self.is_open(situation.city, id),
-            Condition::GoldenAge => content.entries.iter().any(|(id, entry)| {
-                matches!(entry.source, Source::GoldenAge { .. })
-                    && self.active(id, &entry.source, situation)
-            }),
-        };
         for (id, entry) in &content.entries {
             if !self.active(id, &entry.source, situation) {
                 continue;
@@ -368,7 +405,7 @@ impl Effects {
                         i64::from(situation.population / u32::from(group.get()))
                     }
                 };
-                if count == 0 || !effect.conditions.iter().all(holds) {
+                if count == 0 || !self.holds(content, effect, situation) {
                     continue;
                 }
                 let amount = match effect.amount {
@@ -425,6 +462,31 @@ impl Ledger {
             culture: yield_of(Yield::Culture),
         };
         Self { total, lines }
+    }
+
+    pub(crate) fn lowered(mut self, source: &str, percent: u32) -> Self {
+        self.lines.retain(|line| line.from.is_none());
+        for of in [
+            Yield::Production,
+            Yield::Gold,
+            Yield::Science,
+            Yield::Culture,
+        ] {
+            let mut lines = self.lines.iter();
+            let is_made = lines.any(|line| {
+                line.of == of && !line.upkeep && matches!(line.amount, Amount::Flat(1..))
+            });
+            if is_made {
+                self.lines.push(LedgerLine {
+                    source: source.to_owned(),
+                    of,
+                    amount: Amount::Percent(-i64::from(percent)),
+                    from: None,
+                    upkeep: false,
+                });
+            }
+        }
+        Self::from_lines(self.lines)
     }
 
     pub(crate) fn converting(mut self, process: &str, effects: &[Effect]) -> Self {

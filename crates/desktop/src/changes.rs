@@ -1,4 +1,4 @@
-use sim::{CityView, Output, ProductKind, Prospect, Quantity, UnitKind, Yield};
+use sim::{CityView, Mood, Output, ProductKind, Prospect, Quantity, UnitKind, Yield};
 
 use crate::desk::View;
 use crate::symbols::{self, Symbol};
@@ -61,17 +61,38 @@ pub(crate) fn yields(before: &CityView, after: &CityView) -> Vec<Figure> {
 }
 
 fn yields_less(upkeep: Quantity, before: &CityView, after: &CityView) -> Vec<Figure> {
-    let changes = YIELDS.into_iter().map(|kind| {
+    let yields = YIELDS.into_iter().map(|kind| {
         let change = left_over(after, kind) - left_over(before, kind);
         match kind {
             Yield::Gold => (kind, change - upkeep),
             _ => (kind, change),
         }
     });
-    changes
+    yields
         .filter(|&(_, change)| change != Quantity::default())
         .map(|(kind, change)| figure(kind, change))
+        .chain(moods(before, after))
         .collect()
+}
+
+fn moods(before: &CityView, after: &CityView) -> impl Iterator<Item = Figure> {
+    let tally = |city: &CityView| city.mood.as_ref().map(Mood::tally).unwrap_or_default();
+    let (before, after) = (tally(before), tally(after));
+    let changes = [
+        (before.happy, after.happy, symbols::HAPPY, "happy"),
+        (before.unhappy, after.unhappy, symbols::UNHAPPY, "unhappy"),
+    ];
+    let changes = changes
+        .into_iter()
+        .filter(|(before, after, ..)| before != after);
+    changes.map(|(before, after, symbol, name)| {
+        let sign = if after > before { "+" } else { "−" };
+        Figure {
+            amount: format!("{sign}{}", before.abs_diff(after)),
+            symbol,
+            name: name.into(),
+        }
+    })
 }
 
 pub(crate) fn upkeep_of_units(view: &View, more: usize) -> Quantity {

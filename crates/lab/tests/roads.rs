@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use common::closed_pass::*;
 use common::frontier::{self, HUMAN, frontier, play_human, whole_map};
-use common::{RULES, printed};
+use common::{RULES, printed, with_happiness};
 use rivals::Memory;
 use serde_json::{Value, json};
 use session::{News, Session};
@@ -329,7 +329,7 @@ fn land_joins(definition: &WorldDefinition, owned: &BTreeSet<Hex>, from: Hex, to
 
 fn unjoined_cities(seed: u64) -> Vec<String> {
     let definition = frontier(seed);
-    let mut game = Session::new(definition.clone(), RULES).unwrap();
+    let mut game = Session::new(definition.clone(), &with_happiness(RULES)).unwrap();
     let mut memory = Memory::default();
     let mut cut_off_since = BTreeMap::<Hex, u32>::new();
     let seen = |game: &Session| {

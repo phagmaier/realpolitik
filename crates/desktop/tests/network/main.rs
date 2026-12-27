@@ -18,7 +18,7 @@ use std::sync::Arc;
 use closed_pass::{A, B, HIDDEN};
 use desktop::Selection;
 use eframe::egui::{Color32, Key, Mesh, Modifiers, Pos2, Rect, Shape, Vec2, vec2};
-use serde_json::json;
+use serde_json::{Value, json};
 use session::Session;
 use sim::{Hex, Order, UnitId};
 use table::{Hands, RULES, Table, fresh_folder, overlapping};
@@ -299,6 +299,53 @@ fn cut_off() -> Session {
     closed_pass::next_round(&mut game, &[]);
     closed_pass::next_round(&mut game, &[closed_pass::withdraw()]);
     game
+}
+
+fn uneasy_rules() -> String {
+    let mut rules: Value = serde_json::from_str(RULES).unwrap();
+    rules["entries"]["unhappiness"] = json!({
+        "source": {"happiness": {
+            "rounds_between_censuses": 5, "smallest_city": 100,
+            "percent_of_median": 75, "percent_per_city": 1,
+            "happy_in_capital": 1, "happy_per_luxury": 1,
+            "slowdown_per_point": 2, "most_slowdown": 80, "yield_loss": 10
+        }},
+        "effects": []
+    });
+    rules.to_string()
+}
+
+#[test]
+fn a_closure_counts_each_unhappy_citizen_once_and_says_what_it_does_to_the_score() {
+    let rules = uneasy_rules();
+    let opened = |name: &str, game: &Session| {
+        let folder = fresh_folder(name);
+        fs::create_dir_all(&folder).unwrap();
+        let mut table = Table::open_under(&rules, folder, LAPTOP);
+        load(&mut table, game);
+        table
+    };
+    let world = closed_pass::fixture()["world"].clone();
+    let world = serde_json::from_value(world).unwrap();
+    let mut game = Session::new(world, &rules).unwrap();
+    closed_pass::next_round(&mut game, &[]);
+    let far = Names::of(&game).far;
+    let mut table = opened("uneasy-open", &game);
+    table.key(Key::N);
+    table.point(Hands::Keyboard, PASS);
+    let lost = format!(
+        "If Phoenicia closes it, {far} is cut off: −0.30 production, −4 gold, −0.20 science, \
+         +2 unhappy, no spare iron (was 2)."
+    );
+    assert_shows(&table, &[lost.as_str(), "Happiness: 25, was 100."]);
+
+    closed_pass::next_round(&mut game, &[closed_pass::withdraw()]);
+    let mut table = opened("uneasy-closed", &game);
+    table.select(Hands::Keyboard, FAR, Selection::City(B));
+    assert_shows(
+        &table,
+        &["Stopped: 3.60 gold each turn, the shared iron (2 spare). 2 citizens unhappy."],
+    );
 }
 
 #[test]

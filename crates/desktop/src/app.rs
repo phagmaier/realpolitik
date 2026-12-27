@@ -99,7 +99,7 @@ pub(crate) enum Action {
     Start(Option<u64>),
     QuickSave,
     QuickLoad,
-    Explain(Yield),
+    Explain(Topic),
     Choose(Choices),
     ToggleYields,
     ToggleConnections,
@@ -108,6 +108,12 @@ pub(crate) enum Action {
     Center,
     Pan(Vec2),
     Zoom(f32),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Topic {
+    Yield(Yield),
+    Mood,
 }
 
 impl Action {
@@ -161,7 +167,7 @@ pub struct App {
     pub(crate) settings: Settings,
     pub(crate) save_name: String,
     pub(crate) seed: String,
-    pub(crate) explained: Option<Yield>,
+    pub(crate) explained: Option<Topic>,
     pub(crate) show_yields: bool,
     pub(crate) show_connections: bool,
     pub(crate) stretches: Vec<Stretch>,
@@ -1053,8 +1059,8 @@ impl App {
             }
             Action::QuickSave => self.file(self.saves.quick(), Command::Save),
             Action::QuickLoad => self.file(self.saves.quick(), Command::Load),
-            Action::Explain(kind) => {
-                self.explained = (self.explained != Some(kind)).then_some(kind);
+            Action::Explain(topic) => {
+                self.explained = (self.explained != Some(topic)).then_some(topic);
             }
             Action::Choose(choices) => {
                 if choices.motion != self.settings.choices().motion {

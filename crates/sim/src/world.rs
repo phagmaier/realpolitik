@@ -10,7 +10,9 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::city::{CITY_SPACING, City, CityId, CityReport, CityView, WORK_RADIUS, check_purchase};
+use crate::city::{
+    CITY_SPACING, City, CityId, CityReport, CityView, WORK_RADIUS, accounts, check_purchase,
+};
 use crate::civilian::Civilians;
 use crate::definition::{InvalidDefinition, Rules, UnitId, WorldDefinition, invalid};
 use crate::exploration::{Exploration, MapView, Observation, UnitKind};
@@ -22,9 +24,10 @@ use crate::research::{Discoveries, Research};
 use crate::resource::Holder;
 use crate::treasury::Customer;
 use crate::{
-    ActorId, Connection, Content, Effects, Improved, Improvement, KnownLink, Ledger, Link, LinkId,
-    Moves, PassageRight, Payment, ProductKind, Project, Quantity, ResearchReport, Resource,
-    RoadCondition, Rulebook, SeenTile, Stocks, TileDefinition, Unit, UnitDefinition, Upkeep,
+    ActorId, Census, Connection, Content, Effects, Happiness, Improved, Improvement, KnownLink,
+    Ledger, Link, LinkId, Moves, PassageRight, Payment, ProductKind, Project, Quantity,
+    ResearchReport, Resource, RoadCondition, Rulebook, SeenTile, Stocks, TileDefinition, Unit,
+    UnitDefinition, Upkeep,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,6 +159,8 @@ pub struct Settlement {
     pub gold_added: Quantity,
     pub gold: Quantity,
     pub payment: Box<Payment>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub happiness: Option<Box<Happiness>>,
     pub workers: u32,
     pub research: ResearchReport,
     pub spawned: Vec<Unit>,
@@ -320,6 +325,7 @@ pub struct World {
     seat: usize,
     actors: Vec<Actor>,
     rights: Rights,
+    census: Option<Census>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -335,6 +341,8 @@ pub struct Position<'a> {
     roads: Vec<Road>,
     #[serde(default, skip_serializing_if = "Rights::is_empty")]
     passage_rights: Cow<'a, Rights>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    census: Option<Census>,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -367,12 +375,6 @@ struct Empire {
     cities: Vec<City>,
     research: Research,
     civilians: Civilians,
-}
-
-struct ConnectedCity<'a> {
-    city: &'a City,
-    connection: Connection,
-    resources: Stocks,
 }
 
 impl World {
@@ -433,6 +435,7 @@ impl World {
             round: 1,
             seat: 0,
             actors,
+            census: None,
         };
         for city in &definition.cities {
             world.rules.set_road(city.at, Some(RoadCondition::Complete));
@@ -540,6 +543,7 @@ impl World {
                 .map(|(at, condition)| Road { at, condition })
                 .collect(),
             passage_rights: Cow::Borrowed(&self.rights),
+            census: self.census,
         }
     }
 
@@ -561,6 +565,8 @@ impl World {
         {
             return Err("invalid saved round or seats".into());
         }
+        let census = position.census.as_ref();
+        rules.book.check_census(census, position.round)?;
         let initial: Vec<_> = rules.roads().map(|(at, _)| at).collect();
         for &at in &initial {
             rules.set_road(at, None);
@@ -740,6 +746,7 @@ impl World {
             seat: position.seat,
             actors,
             rights: position.passage_rights.into_owned(),
+            census: position.census,
         };
         let owner = |at| {
             let has_road = world.rules.tile(at).road.is_some();
@@ -981,7 +988,7 @@ impl World {
                 Ok(vec![Event::CityFounded { city, at }])
             }
             Order::SetProduction { city, queue } => {
-                let resources = self.connected_city(*city)?.resources;
+                let resources = self.supplied_city(*city)?.1;
                 let actor = &mut self.actors[self.seat];
                 actor.set_production(*city, queue, &self.rules.book, &resources)
             }
@@ -1059,9 +1066,7 @@ impl World {
     }
 
     fn buy_unit(&mut self, id: CityId, product: &str) -> Result<Vec<Event>, Refusal> {
-        let ConnectedCity {
-            city, resources, ..
-        } = self.connected_city(id)?;
+        let (city, resources) = self.supplied_city(id)?;
         let Actor {
             empire,
             exploration,
@@ -1153,23 +1158,7 @@ impl World {
         } = &self.actors[self.seat];
         let actor = exploration.view.actor;
         let discoveries = self.discoveries();
-        let connections = self.connections();
-        let resources = empire.stocks(&self.rules, &self.map().units, &connections);
-        let cities: Vec<_> = empire
-            .cities
-            .iter()
-            .zip(connections)
-            .zip(resources)
-            .map(|((city, connection), resources)| {
-                city.view(
-                    &self.rules,
-                    &empire.effects,
-                    connection,
-                    resources,
-                    self.round,
-                )
-            })
-            .collect();
+        let (cities, happiness) = self.city_views();
         let science = cities
             .iter()
             .fold(Quantity::ZERO, |sum, city| sum + city.output.science);
@@ -1192,6 +1181,8 @@ impl World {
             city_states,
             projects: empire.civilians.projects.values().copied().collect(),
             pending: empire.civilians.pending.clone(),
+            census: self.census,
+            happiness,
             cities,
             passage_rights: self.rights.concerning(actor, &routes.links, self.round),
             links: routes.links.clone(),
@@ -1205,41 +1196,73 @@ impl World {
         &self.actors[self.seat].empire.effects
     }
 
-    fn connected_city(&self, id: CityId) -> Result<ConnectedCity<'_>, Refusal> {
+    fn supplied_city(&self, id: CityId) -> Result<(&City, Stocks), Refusal> {
         let empire = &self.actors[self.seat].empire;
-        let mut connections = self.connections();
+        let connections = self.connections();
         let mut resources = empire.stocks(&self.rules, &self.map().units, &connections);
         let index = empire.cities.iter().position(|city| city.id == id);
         let index = index.ok_or(Refusal::NoSuchCity(id))?;
-        Ok(ConnectedCity {
-            city: &empire.cities[index],
-            connection: connections.swap_remove(index),
-            resources: resources.swap_remove(index),
-        })
+        Ok((&empire.cities[index], resources.swap_remove(index)))
+    }
+
+    fn city_views(&self) -> (Vec<CityView>, Option<Happiness>) {
+        let empire = &self.actors[self.seat].empire;
+        let connections = self.connections();
+        let resources = empire.stocks(&self.rules, &self.map().units, &connections);
+        let (accounts, happiness) = accounts(
+            &self.rules,
+            &empire.effects,
+            &empire.cities,
+            &connections,
+            &resources,
+            self.round,
+            self.census.as_ref(),
+        );
+        let score = happiness.map(|it| it.score);
+        let discontent = score.map(|score| self.rules.book.discontent(score));
+        let discontent = discontent.unwrap_or_default();
+        let around = connections.into_iter().zip(resources);
+        let cities = empire.cities.iter().zip(accounts).zip(around);
+        let views = cities.map(|((city, account), (connection, resources))| {
+            city.view(&empire.effects, account, connection, resources, discontent)
+        });
+        (views.collect(), happiness)
     }
 
     pub fn inspect_city(&self, id: CityId) -> Result<CityView, Refusal> {
-        let ConnectedCity {
-            city,
-            connection,
-            resources,
-        } = self.connected_city(id)?;
-        Ok(city.view(
-            &self.rules,
-            self.effects(),
-            connection,
-            resources,
-            self.round,
-        ))
+        let mut cities = self.city_views().0.into_iter();
+        let city = cities.find(|city| city.city == id);
+        city.ok_or(Refusal::NoSuchCity(id))
     }
 
     pub fn explain_city(&self, id: CityId) -> Result<Ledger, Refusal> {
-        let ConnectedCity {
-            city, connection, ..
-        } = self.connected_city(id)?;
-        Ok(city
-            .output(&self.rules, self.effects(), &connection, self.round)
-            .0)
+        let city = self.inspect_city(id)?;
+        Ok(Ledger {
+            total: city.output,
+            lines: city.sources,
+        })
+    }
+
+    fn hold_census(&mut self) {
+        let book = &self.rules.book;
+        let Some(every) = book.rounds_between_censuses() else {
+            return;
+        };
+        if !self.round.is_multiple_of(every) {
+            return;
+        }
+        let empires = self.actors.iter().map(|actor| &actor.empire);
+        let empires = empires.filter(|empire| book.has_happiness(&empire.effects));
+        let cities = empires.flat_map(|empire| {
+            empire.cities.iter().map(|city| {
+                let account = city.account(&self.rules, &empire.effects, false, self.round);
+                let output = account.full_output;
+                let made = book.before_upkeep(&empire.effects, city.id, output);
+                (city.population(), made)
+            })
+        });
+        let smallest = book.citizens_counted().unwrap_or_default();
+        self.census = Some(Census::take(self.round, smallest, cities));
     }
 
     pub fn preview_settlement(&self) -> Settlement {
@@ -1249,12 +1272,16 @@ impl World {
             self.round + 1,
             &self.discoveries(),
             self.connections_next_round(),
+            self.census.as_ref(),
         )
     }
 
     pub fn begin_turn(&mut self, seat: usize, round: u32) -> Settlement {
         self.seat = seat;
         self.round = round;
+        if seat == 0 {
+            self.hold_census();
+        }
         self.reveal_and_find_routes();
         let discoveries = self.discoveries();
         let connections = self.connections();
@@ -1265,6 +1292,7 @@ impl World {
             round,
             &discoveries,
             connections,
+            self.census.as_ref(),
         );
         for &change in &settlement.improved {
             self.rules
@@ -1316,9 +1344,9 @@ impl World {
                 .iter()
                 .zip(self.connections())
                 .any(|(city, connection)| {
-                    let (ledger, _) =
-                        city.output(&self.rules, &empire.effects, &connection, self.round);
-                    ledger.total.science > Quantity::ZERO
+                    let connected = connection.pays();
+                    let account = city.account(&self.rules, &empire.effects, connected, self.round);
+                    account.full_output.science > Quantity::ZERO
                 })
     }
 }
@@ -1459,16 +1487,23 @@ impl Empire {
         round: u32,
         discoveries: &Discoveries,
         connections: Vec<Connection>,
+        census: Option<&Census>,
     ) -> Settlement {
-        let ledgers: Vec<_> = self
-            .cities
-            .iter()
-            .zip(&connections)
-            .map(|(city, connection)| city.output(rules, &self.effects, connection, round).0)
-            .collect();
-        let income = ledgers
-            .iter()
-            .fold(Quantity::ZERO, |sum, ledger| sum + ledger.total.gold);
+        let mut resources = self.stocks(rules, &view.units, &connections);
+        let (accounts, happiness) = accounts(
+            rules,
+            &self.effects,
+            &self.cities,
+            &connections,
+            &resources,
+            round,
+            census,
+        );
+        let discontent = happiness.map(|it| rules.book.discontent(it.score));
+        let discontent = discontent.unwrap_or_default();
+        let income = accounts.iter().fold(Quantity::ZERO, |sum, account| {
+            sum + account.ledger.total.gold
+        });
         let gold_before = self.gold;
         let upkeep = self.upkeep(rules, view.units.len());
         let effects = &mut self.effects;
@@ -1485,17 +1520,17 @@ impl Empire {
         if let Some(gone) = payment.disbanded {
             units.retain(|unit| unit.id != gone.id);
             self.civilians.projects.remove(&gone.id);
+            resources = self.stocks(rules, &units, &connections);
         }
         let mut science = Quantity::ZERO;
         let mut cities = Vec::with_capacity(self.cities.len());
-        let resources = self.stocks(rules, &units, &connections);
-        let accounts = ledgers.into_iter().zip(connections).zip(resources);
-        for (index, ((ledger, connection), resources)) in accounts.enumerate() {
-            science = science + ledger.total.science;
-            let claim =
-                self.cities[index].next_claim(ledger.total.culture, rules, view, &self.cities);
+        let accounts = accounts.into_iter().zip(connections).zip(resources);
+        for (index, ((account, connection), resources)) in accounts.enumerate() {
+            let made = account.ledger.total;
+            science = science + made.science;
+            let claim = self.cities[index].next_claim(made.culture, rules, view, &self.cities);
             let city = &mut self.cities[index];
-            let report = city.settle(connection, ledger, rules, claim, resources);
+            let report = city.settle(connection, account, rules, claim, resources, discontent);
             if let Some(id) = &report.completed {
                 match rules.book.product(id).map(|product| product.kind) {
                     Some(ProductKind::Unit(unit)) => {
@@ -1534,6 +1569,7 @@ impl Empire {
             gold_added: self.gold - gold_before,
             gold: self.gold,
             payment: Box::new(payment),
+            happiness: happiness.map(Box::new),
             workers,
             research,
             spawned,

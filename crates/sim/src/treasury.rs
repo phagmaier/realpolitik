@@ -5,8 +5,8 @@ use serde::Serialize;
 
 use crate::civilian::nearest_place;
 use crate::{
-    CityId, CityView, Effects, Hex, MapView, Observation, Product, ProductKind, Quantity, Refusal,
-    Rulebook, Stocks, Unit, UnitKind,
+    CityId, CityView, Effects, Hex, MapView, Observation, Output, Product, ProductKind, Quantity,
+    Refusal, Rulebook, Stocks, Unit, UnitKind,
 };
 
 const GOLD_PER_PRODUCTION: i128 = 3;
@@ -129,6 +129,13 @@ impl Payment {
 impl Rulebook {
     pub fn building_upkeep(&self, id: &str) -> Quantity {
         Quantity::whole(self.content.upkeep(id).into())
+    }
+
+    pub fn before_upkeep(&self, effects: &Effects, city: CityId, output: Output) -> Output {
+        Output {
+            gold: output.gold + effects.upkeep_in(&self.content, city),
+            ..output
+        }
     }
 
     pub fn upkeep(&self, units: usize, road_hexes: usize) -> Upkeep {

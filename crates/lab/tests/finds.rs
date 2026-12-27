@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
-use common::{RULES, assert_rejected, run_text};
+use common::{RULES, assert_rejected, run_text, with_happiness};
 use rivals::{Decision, Goal};
 use serde_json::{Value, json};
 use session::{News, Session};
@@ -496,7 +496,8 @@ fn decisions(change: impl Fn(&mut Value), rounds: u32) -> Vec<Decision> {
         "units": []
     });
     change(&mut world);
-    let mut game = opened(&world);
+    let world = serde_json::from_value(world).unwrap();
+    let mut game = Session::new(world, &with_happiness(&rules())).unwrap();
     game.start_trace();
     for _ in 0..rounds {
         give(&mut game, 1, json!("end_turn")).unwrap();
@@ -526,14 +527,13 @@ fn a_rival_settles_by_a_luxury_it_sees_and_ignores_one_it_does_not() {
         );
         let settling = decisions.into_iter().find(|it| it.goal == Goal::Settle);
         let best = settling.unwrap().options.into_iter().next().unwrap();
-        (best.option, best.factors["new_luxuries"])
+        (best.option, best.factors["happiness"])
     };
     let ordinary = site(None);
-    assert_eq!(ordinary.1, 0);
     assert_eq!(site(Some(hex(20, 1))), ordinary);
     let seen = hex(9, 5);
     let (chosen, prize) = site(Some(seen));
-    assert_eq!(prize, 1_000, "{chosen}");
+    assert!(prize > ordinary.1, "{chosen}: {prize}");
 }
 
 #[test]

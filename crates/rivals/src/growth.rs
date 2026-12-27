@@ -36,8 +36,13 @@ impl Outlook<'_> {
             .iter()
             .map(|city| {
                 let land = self.land(city);
-                self.worth(self.next_size(city, &with, &land))
-                    - self.worth(self.next_size(city, self.effects(), &land))
+                let before = self.next_size(city, self.effects(), &land);
+                let after = self.next_size(city, &with, &land);
+                let mood = self.mood_gain(
+                    self.next_mood(city, self.effects(), before),
+                    self.next_mood(city, &with, after),
+                );
+                self.worth(after) - self.worth(before) + mood
             })
             .sum();
         let mut buildings = 0;
@@ -99,10 +104,13 @@ impl Outlook<'_> {
                 (gain * HORIZON, left(cost))
             }
             (ProductKind::Unit(UnitKind::Settler), Some(cost)) => {
-                let expected = self.expected(UnitKind::Settler);
-                let gain = self.settler_gain(city.at, memory, expected);
+                let is_this_one = city.queue.first().is_some_and(|id| id == product.id);
+                let others = self.expected(UnitKind::Settler) - usize::from(is_this_one);
+                let gain = self.settler_gain(city.at, memory, others);
                 let regrowth = price(city.food_to_grow, FOOD);
-                (gain.unwrap_or_default() * HORIZON, left(cost) + regrowth)
+                let share_kept = Points::from(100 - city.discontent.slowdown);
+                let training = left(cost) * 100 / share_kept;
+                (gain.unwrap_or_default() * HORIZON, training + regrowth)
             }
             (ProductKind::Unit(_), Some(cost)) => {
                 (self.worker_gain(self.effects()) * HORIZON, left(cost))
@@ -111,9 +119,13 @@ impl Outlook<'_> {
                 let land = self.land(city);
                 let usual = self.forecast(city, city.population, self.effects(), &land);
                 let spent = price(usual.total.production, PRODUCTION);
-                let before = self.worth(usual.total);
-                let after = self.worth(self.book.convert(usual, product.id).total);
-                (after - before, spent)
+                let before = usual.total;
+                let after = self.book.convert(usual, product.id).total;
+                let mood = self.mood_gain(
+                    self.next_mood(city, self.effects(), before),
+                    self.next_mood(city, self.effects(), after),
+                );
+                (self.worth(after) - self.worth(before) + mood, spent)
             }
         }
     }
@@ -124,6 +136,7 @@ impl Outlook<'_> {
         };
         match product.kind {
             ProductKind::Building => true,
+            ProductKind::Unit(UnitKind::Settler) if city.discontent.slowdown > 0 => false,
             ProductKind::Unit(UnitKind::Settler) => {
                 let others = self.expected(UnitKind::Settler) - 1;
                 self.book

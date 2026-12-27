@@ -1,6 +1,6 @@
 use sim::{
-    Amount, Climate, Condition, Count, Effect, Feature, Granted, Kind, Quantity, Refusal, Terrain,
-    TileDefinition, UnitKind, Yield,
+    Amount, Cause, Climate, Condition, Count, Effect, Feature, Granted, Kind, Quantity, Refusal,
+    Stat, Terrain, TileDefinition, UnitKind, Yield,
 };
 
 use crate::app::Walk;
@@ -151,6 +151,17 @@ pub(crate) fn yield_name(kind: Yield) -> &'static str {
     }
 }
 
+pub(crate) fn cause(cause: Cause) -> &'static str {
+    match cause {
+        Cause::Starvation => "starvation",
+        Cause::Isolation => "isolation",
+        Cause::Distress => "distress",
+        Cause::Poverty => "poverty",
+        Cause::Illiteracy => "illiteracy",
+        Cause::Boredom => "boredom",
+    }
+}
+
 pub(crate) fn effect(effect: &Effect, converts: bool) -> String {
     let main = match (&effect.kind, effect.amount) {
         (Kind::Yield(gain), Amount::Percent(share)) if converts => {
@@ -177,6 +188,12 @@ pub(crate) fn effect(effect: &Effect, converts: bool) -> String {
             format!("a map of the land within {n} hexes")
         }
         (Kind::Unlock(id), _) => format!("Allows {}", title(id)),
+        (Kind::Stat(Stat::Happiness), Amount::Flat(n) | Amount::Percent(n)) => {
+            format!("{n} more happy")
+        }
+        (Kind::Stat(Stat::Ease(cause)), Amount::Flat(n) | Amount::Percent(n)) => {
+            format!("{n} fewer unhappy from {}", self::cause(*cause))
+        }
     };
     let per = match effect.per {
         Some(Count::WorkedImprovement(counted)) => {

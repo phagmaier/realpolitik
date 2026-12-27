@@ -704,7 +704,10 @@
     },
     "ledger_house": {
       "source": { "building": { "cost": 30, "upkeep": 1, "requires_unlock": true } },
-      "effects": [{ "kind": { "yield": "science" }, "amount": { "flat": 2 } }]
+      "effects": [
+        { "kind": { "yield": "science" }, "amount": { "flat": 2 } },
+        { "kind": { "stat": { "ease": "illiteracy" } }, "amount": { "flat": 1 } }
+      ]
     },
     "bellows": {
       "source": { "building": { "cost": 36, "upkeep": 2, "requires_unlock": true } },
@@ -712,13 +715,17 @@
     },
     "weigh_house": {
       "source": { "building": { "cost": 38, "requires_unlock": true } },
-      "effects": [{ "kind": { "yield": "gold" }, "amount": { "flat": 4 } }]
+      "effects": [
+        { "kind": { "yield": "gold" }, "amount": { "flat": 4 } },
+        { "kind": { "stat": { "ease": "poverty" } }, "amount": { "flat": 1 } }
+      ]
     },
     "landing": {
       "source": { "building": { "cost": 42, "requires_unlock": true } },
       "effects": [
         { "kind": { "yield": "culture" }, "amount": { "flat": 2 } },
-        { "kind": { "yield": "gold" }, "amount": { "flat": 2 } }
+        { "kind": { "yield": "gold" }, "amount": { "flat": 2 } },
+        { "kind": { "stat": "happiness" }, "amount": { "flat": 1 } }
       ]
     },
     "survey_hall": {
@@ -732,6 +739,17 @@
     "upkeep": {
       "source": {
         "upkeep": { "free_units": 4, "gold_per_unit": 1, "road_hexes_per_gold": 2 }
+      },
+      "effects": []
+    },
+    "unhappiness": {
+      "source": {
+        "happiness": {
+          "rounds_between_censuses": 5, "smallest_city": 3,
+          "percent_of_median": 75, "percent_per_city": 1,
+          "happy_in_capital": 3, "happy_per_luxury": 1,
+          "slowdown_per_point": 2, "most_slowdown": 80, "yield_loss": 10
+        }
       },
       "effects": []
     },

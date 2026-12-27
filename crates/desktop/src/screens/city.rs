@@ -1,8 +1,8 @@
 use eframe::egui::{Align, Button, Layout, ProgressBar, Ui};
 use sim::{CityView, ProductKind, Purchase, Quantity, Refusal, Yield};
 
-use super::{choices, network, overview, parts};
-use crate::app::{Action, App};
+use super::{choices, mood, network, overview, parts};
+use crate::app::{Action, App, Topic};
 use crate::changes::{self, Figure, YIELDS, output_of};
 use crate::citizens::Change;
 use crate::desk::View;
@@ -19,6 +19,7 @@ pub(super) fn show(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
     });
     yields(app, ui, city, actions);
     growth(ui, city);
+    mood::city(app, ui, city, actions);
     closed(ui, city);
     network::city(app, ui, city);
     if app.show_connections {
@@ -37,27 +38,28 @@ fn yields(app: &App, ui: &mut Ui, city: &CityView, actions: &mut Vec<Action>) {
         for kind in YIELDS {
             parts::icon(ui, symbols::of_yield(kind), 7.0, theme::INK);
             let amount = wording::amount(output_of(&city.output, kind));
-            let open = app.explained == Some(kind);
+            let open = app.explained == Some(Topic::Yield(kind));
             let button = ui.add(Button::selectable(open, amount));
             let name = format!("City {}", wording::yield_name(kind));
             if parts::named(button, &name).clicked() {
-                actions.push(Action::Explain(kind));
+                actions.push(Action::Explain(Topic::Yield(kind)));
             }
         }
     });
-    if let Some(kind) = app.explained {
+    if let Some(Topic::Yield(kind)) = app.explained {
         ui.label(theme::strong(wording::capitalized(wording::yield_name(
             kind,
         ))));
         let total = output_of(&city.output, kind);
         parts::ledger(ui, &city.sources, kind, total);
         if kind == Yield::Food {
-            let eaten = city.output.food - city.food_surplus;
-            parts::row(
-                ui,
-                "Eaten by citizens",
-                format!("−{}", wording::amount(eaten)),
-            );
+            let eaten = city.food_eaten();
+            let slowed = city.output.food - eaten - city.food_surplus;
+            for (what, lost) in [("Eaten by citizens", eaten), ("Unhappiness", slowed)] {
+                if lost > Quantity::default() {
+                    parts::row(ui, what, format!("−{}", wording::amount(lost)));
+                }
+            }
             parts::row(
                 ui,
                 theme::strong("Surplus"),
@@ -289,12 +291,13 @@ fn consequences(view: &View, city: &CityView, change: &Change) -> Vec<String> {
     if after.food_surplus != city.food_surplus {
         compare("Growth", growth_time(city, ""), growth_time(after, ""));
     }
-    if after.output.production != city.output.production
-        && let Some(id) = city.queue.first()
+    if let Some(id) = city.queue.first()
         && !is_process(view, id)
     {
         let [now, then] = [city, after].map(|city| work_time(view, city, id, ""));
-        compare(&wording::title(id), now, then);
+        if now != then || after.output.production != city.output.production {
+            compare(&wording::title(id), now, then);
+        }
     }
     vec![format!("{verb} {other}."), effects.join(" ")]
 }

@@ -5,7 +5,7 @@ use sim::{
     UnitKind, WORK_RADIUS,
 };
 
-use crate::outlook::{HORIZON, NEW_LUXURY, Outlook};
+use crate::outlook::{HORIZON, Outlook};
 use crate::trace::{Candidate, Decision, Goal, Points, ranked, resume_plan};
 use crate::{Memory, Turn};
 
@@ -149,6 +149,7 @@ impl Outlook<'_> {
         nearest.sort();
         nearest.truncate(SITE_LIMIT);
         let known_luxuries = self.owned_luxuries();
+        let others = self.mood_with_another_city();
         let mut sites = ranked(nearest.into_iter().map(|(turns, at)| {
             let land = |radius| {
                 let owned = &owned;
@@ -161,22 +162,27 @@ impl Outlook<'_> {
             let early = self.new_city(EARLY_SIZE, land(1));
             let later = self.new_city(LATER_SIZE, land(WORK_RADIUS));
             let luxuries = self.luxuries(land(WORK_RADIUS).chain(self.tile(at)));
-            let luxuries = luxuries.difference(&known_luxuries).count() as Points * NEW_LUXURY;
+            let luxuries = luxuries.difference(&known_luxuries).count() as u32;
+            let mood = self.gain_from_founding(others, &early, luxuries);
             let bars = memory.barred_sites.iter();
             let bars = bars.filter(|bar| bar.distance(at) < CITY_SPACING).count() as Points;
             Site {
                 item: at,
-                score: walking_score((early + later) / 2 + luxuries, turns, patience, bars),
+                score: walking_score((early.gain + later.gain) / 2 + mood, turns, patience, bars),
                 factors: [
-                    ("early_yields", early),
-                    ("later_yields", later),
-                    ("new_luxuries", luxuries),
+                    ("early_yields", early.gain),
+                    ("later_yields", later.gain),
+                    ("happiness", mood),
                     ("bars_nearby", bars),
                     ("turns", Points::from(turns)),
                 ],
             }
         }));
-        sites.retain(|site| first || site.score > 0);
+        let is_paid_for = standing.is_some();
+        sites.retain(|site| {
+            let [(_, early), (_, later), ..] = site.factors;
+            first || site.score > 0 || is_paid_for && early + later > 0
+        });
         sites
     }
 

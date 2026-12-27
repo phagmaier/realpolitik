@@ -1,10 +1,9 @@
 use std::collections::BTreeMap;
 
 use crate::city::{claim_cost, first_land, purchase_cost};
-use crate::passage::connections;
 use crate::{
-    ActorId, CITY_SPACING, CityId, CityView, Connection, Hex, Observation, Output, Quantity,
-    Rulebook, Stocks,
+    ActorId, CITY_SPACING, CityId, CityView, Connection, Discontent, Hex, Observation, Output,
+    Quantity, Rulebook, Stocks,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,7 +48,7 @@ impl Observation {
             return Err(barred);
         }
         let owned = self.cities.iter().map(|city| &city.territory);
-        let mut city = CityView {
+        let city = CityView {
             city: CityId(self.cities.len() as u32 + 1),
             name: String::new(),
             at,
@@ -60,6 +59,9 @@ impl Observation {
             },
             resources: Stocks::new(),
             output: Output::default(),
+            full_output: Output::default(),
+            mood: None,
+            discontent: Discontent::default(),
             sources: Vec::new(),
             food_surplus: Quantity::ZERO,
             food_stored: Quantity::ZERO,
@@ -78,14 +80,9 @@ impl Observation {
             purchase_cost: purchase_cost(0),
         };
         let links = self.links_with(new_roads, Some(&city));
-        let is_certain = |known: &_| self.map.is_certain(known);
-        let cities = self.cities.iter().chain([&city]);
-        let places = cities.clone().map(|city| (city.at, city.population));
-        let mut connections = connections(&links, is_certain, places);
-        let resources = self.stocks(book, cities, &connections).pop();
-        city.resources = resources.unwrap_or_default();
-        city.connection = connections.pop().unwrap_or(city.connection);
-        Ok(self.recounted(book, &self.effects, city))
+        let changed = self.rejoined(book, &links, Some(&city));
+        let mut changed = self.all_recounted(book, &self.effects, changed);
+        Ok(changed.pop().unwrap_or(city))
     }
 
     pub fn preview_grown(&self, book: &Rulebook, city: &CityView, population: u32) -> CityView {

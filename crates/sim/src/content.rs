@@ -7,7 +7,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::naming::SECOND_CHOICE;
 use crate::resource::Deposit;
-use crate::{Climate, FEWEST_DEPOSITS, Improvement, Resource, ResourceKind, Terrain, UnitKind};
+use crate::{
+    Cause, Climate, FEWEST_DEPOSITS, Improvement, Resource, ResourceKind, Terrain, UnitKind,
+};
 
 #[derive(Clone, Debug)]
 pub struct Content {
@@ -16,6 +18,9 @@ pub struct Content {
     pub(crate) improvements: BTreeSet<Improvement>,
     pub(crate) resources: BTreeMap<Resource, Deposit>,
     pub(crate) rates: Option<Rates>,
+    pub(crate) expectations: Option<Expectations>,
+    pub(crate) with_stats: Vec<String>,
+    pub(crate) unhappiness: Option<String>,
     needs: Vec<(UnitKind, Resource)>,
 }
 
@@ -61,6 +66,7 @@ pub(crate) enum Source {
     Process,
     Connection,
     Upkeep(Rates),
+    Happiness(Expectations),
     GoldenAge {
         rounds: NonZeroU16,
     },
@@ -74,6 +80,20 @@ pub(crate) struct Rates {
     pub free_units: u16,
     pub gold_per_unit: u16,
     pub road_hexes_per_gold: NonZeroU16,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Expectations {
+    pub rounds_between_censuses: NonZeroU16,
+    pub smallest_city: NonZeroU16,
+    pub percent_of_median: u16,
+    pub percent_per_city: u16,
+    pub happy_in_capital: u16,
+    pub happy_per_luxury: u16,
+    pub slowdown_per_point: u16,
+    pub most_slowdown: u16,
+    pub yield_loss: u16,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -153,6 +173,14 @@ pub enum Kind {
     Unlock(String),
     Pay(Yield),
     Chart,
+    Stat(Stat),
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Stat {
+    Happiness,
+    Ease(Cause),
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -252,11 +280,24 @@ impl Content {
             Source::Upkeep(rates) => Some(*rates),
             _ => None,
         });
+        let happiness = sources().find_map(|(id, source)| match source {
+            Source::Happiness(expectations) => Some((id.clone(), *expectations)),
+            _ => None,
+        });
+        let has_stats = |entry: &Entry| {
+            let mut effects = entry.effects.iter();
+            effects.any(|effect| matches!(effect.kind, Kind::Stat(_)))
+        };
+        let with_stats = file.entries.iter().filter(|(_, entry)| has_stats(entry));
+        let with_stats = with_stats.map(|(id, _)| id.clone()).collect();
         let mut content = Self {
             unlocked_by: BTreeMap::new(),
             improvements,
             resources,
             rates,
+            expectations: happiness.as_ref().map(|(_, expectations)| *expectations),
+            unhappiness: happiness.map(|(id, _)| id),
+            with_stats,
             needs,
             entries: file.entries,
         };
@@ -324,6 +365,11 @@ impl Content {
                         path()
                     ));
                 }
+                if matches!(effect.kind, Kind::Stat(_)) {
+                    content
+                        .check_stat(entry, effect)
+                        .map_err(|problem| format!("{}: {problem}", path()))?;
+                }
                 if matches!(entry.source, Source::Connection)
                     && !matches!(effect.kind, Kind::Yield(_))
                 {
@@ -362,6 +408,27 @@ impl Content {
         content.check_ruins()?;
         content.validate_names()?;
         Ok(content)
+    }
+
+    fn check_stat(&self, entry: &Entry, effect: &Effect) -> Result<(), &'static str> {
+        let holds_a_stat = matches!(
+            entry.source,
+            Source::Building { .. }
+                | Source::Technology(_)
+                | Source::Policy
+                | Source::GoldenAge { .. }
+        );
+        if !holds_a_stat {
+            Err("only buildings, technologies, policies and golden ages change happiness")
+        } else if self.expectations.is_none() {
+            Err("these rules have no happiness to change")
+        } else if !matches!(effect.amount, Amount::Flat(1..)) {
+            Err("happiness counts whole citizens")
+        } else if matches!(effect.per, Some(Count::WorkedImprovement(_))) {
+            Err("happiness cannot depend on worked improvements")
+        } else {
+            Ok(())
+        }
     }
 
     pub(crate) fn trains(&self, kind: UnitKind) -> bool {
@@ -498,8 +565,29 @@ impl Content {
         let mut trained = BTreeSet::new();
         let mut road = None;
         let mut rates = None;
+        let mut happiness = None;
         for (id, entry) in &self.entries {
             match &entry.source {
+                Source::Happiness(expectations) => {
+                    if !entry.effects.is_empty() {
+                        return Err(format!("entries.{id}.effects: happiness has no effects"));
+                    }
+                    if let Some(earlier) = happiness.replace(id) {
+                        return Err(format!(
+                            "entries.{id}.source.happiness: {earlier:?} sets the rules already"
+                        ));
+                    }
+                    for (field, percent) in [
+                        ("most_slowdown", expectations.most_slowdown),
+                        ("yield_loss", expectations.yield_loss),
+                    ] {
+                        if percent >= 100 {
+                            return Err(format!(
+                                "entries.{id}.source.happiness.{field}: it must leave something"
+                            ));
+                        }
+                    }
+                }
                 Source::Upkeep(_) => {
                     if !entry.effects.is_empty() {
                         return Err(format!("entries.{id}.effects: upkeep has no effects"));

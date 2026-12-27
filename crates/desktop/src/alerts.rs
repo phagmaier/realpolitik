@@ -3,6 +3,7 @@ use sim::Hex;
 
 use crate::decisions::Place;
 use crate::desk::View;
+use crate::screens::mood::costs;
 use crate::wording;
 
 #[derive(Default)]
@@ -120,6 +121,19 @@ impl Alert {
                 ),
                 here,
             ),
+            News::Mood(score) => {
+                let costs = costs(view.book.discontent(*score));
+                let cities = &view.observation.cities;
+                let capital = cities.iter().find(|city| city.at == notice.at);
+                let place = capital.map_or(here, |city| Place::City(city.city));
+                if costs.is_empty() {
+                    let text = format!("Happiness is {score}: growth is back to full speed");
+                    Self::note(text, place)
+                } else {
+                    let costs = costs.join(" ");
+                    Self::urgent(format!("Happiness is {score}. {costs}"), place)
+                }
+            }
             News::Grew { city, population } => Self::note(
                 format!("{} grew to {}", name(*city), wording::citizens(*population)),
                 Place::City(*city),

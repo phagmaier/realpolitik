@@ -192,6 +192,7 @@ pub(crate) fn gold_from_connection(view: &View, city: &CityView) -> Quantity {
         let ledger = view
             .book
             .forecast(&seen.effects, situation, &city.locked_tiles, land);
+        let ledger = view.book.lowered(ledger, &[], city.discontent);
         ledger.total.gold
     };
     gold_while(true) - gold_while(false)

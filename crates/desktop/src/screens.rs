@@ -2,6 +2,7 @@ pub(crate) mod choices;
 pub(crate) mod city;
 pub(crate) mod guide;
 pub(crate) mod log;
+pub(crate) mod mood;
 mod network;
 mod overview;
 mod parts;
@@ -13,12 +14,12 @@ mod site;
 mod unit;
 
 use eframe::egui::{
-    Align, Area, Button, Frame, Id, Layout, Margin, Order as Layer, Panel, Popup, Rect, RichText,
+    Align, Area, Button, Frame, Id, Layout, Margin, Order as Layer, Panel, Rect, RichText,
     ScrollArea, Stroke, Ui, Vec2, pos2, vec2,
 };
 use sim::{Bill, Quantity, Yield};
 
-use crate::app::{Action, App, Page, Screen, Selection};
+use crate::app::{Action, App, Page, Screen, Selection, Topic};
 use crate::changes::output_of;
 use crate::decisions;
 use crate::desk::View;
@@ -28,7 +29,6 @@ const SIDE_WIDTH: f32 = 320.0;
 const TOP_HEIGHT: f32 = 40.0;
 const ALERT_WIDTH: f32 = 290.0;
 const ALERT_MARGIN: f32 = 10.0;
-const POPUP_MARGIN: f32 = 24.0;
 
 pub(crate) fn top_bar(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
     let frame = Frame::new()
@@ -42,6 +42,7 @@ pub(crate) fn top_bar(app: &App, ui: &mut Ui, actions: &mut Vec<Action>) {
                 empire_yield(app, ui, Yield::Gold, actions);
                 empire_yield(app, ui, Yield::Science, actions);
                 empire_yield(app, ui, Yield::Culture, actions);
+                mood::empire(app, ui, actions);
                 ui.separator();
                 let research = ui.add(Button::new(research_summary(app)));
                 if research.on_hover_text("Technology tree (T)").clicked() {
@@ -130,17 +131,7 @@ fn empire_yield(app: &App, ui: &mut Ui, kind: Yield, actions: &mut Vec<Action>) 
         theme::strong(text)
     };
     let total = parts::named(ui.add(Button::new(text)), &format!("Empire {name}"));
-    let height = ui.ctx().content_rect().bottom() - total.rect.bottom() - POPUP_MARGIN;
-    Popup::from_toggle_button_response(&total)
-        .width(260.0)
-        .show(|ui| {
-            ui.set_width(260.0);
-            ScrollArea::vertical()
-                .id_salt(("shares", name))
-                .max_height(height)
-                .min_scrolled_height(height)
-                .show(ui, |ui| shares(view, ui, kind, income, actions));
-        });
+    parts::opens_below(ui, &total, |ui| shares(view, ui, kind, income, actions));
 }
 
 fn shares(view: &View, ui: &mut Ui, kind: Yield, income: Quantity, actions: &mut Vec<Action>) {
@@ -155,7 +146,7 @@ fn shares(view: &View, ui: &mut Ui, kind: Yield, income: Quantity, actions: &mut
         let label = format!("{}  {amount}", city.name);
         if ui.button(label).clicked() {
             actions.push(Action::Visit(decisions::Place::City(city.city)));
-            actions.push(Action::Explain(kind));
+            actions.push(Action::Explain(Topic::Yield(kind)));
         }
     }
     if cities.is_empty() {

@@ -1,6 +1,7 @@
 mod expansion;
 mod growth;
 mod memory;
+mod morale;
 mod outlook;
 mod roads;
 mod scouting;

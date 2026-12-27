@@ -2,9 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use sim::{
-    ActorId, Bill, Blocked, CityId, CityReport, Connection, Event, Hex, Improvement, LinkId,
-    MapView, NaturalWonder, Order, Payment, PopulationChange, Quantity, Refusal, Settlement, Unit,
-    UnitId, UnitKind, World,
+    ActorId, BALANCED_SCORE, Bill, Blocked, CityId, CityReport, Connection, Event, Hex,
+    Improvement, LinkId, MapView, NaturalWonder, Order, Payment, PopulationChange, Quantity,
+    Refusal, Settlement, Unit, UnitId, UnitKind, World,
 };
 
 use crate::Session;
@@ -95,6 +95,7 @@ pub enum News {
         owner: ActorId,
         kind: UnitKind,
     },
+    Mood(u32),
     SearchedRuins(String),
     SawWonder(NaturalWonder),
 }
@@ -305,6 +306,12 @@ impl Journal {
         self.push(round, at, News::Turn);
         if let Some(accounts) = accounts {
             self.paid(world, round, &accounts.payment);
+            self.mood(
+                world,
+                round,
+                at,
+                accounts.happiness.as_ref().map(|it| it.score),
+            );
             for id in &accounts.research.completed {
                 self.push(round, at, News::Discovered(id.clone()));
             }
@@ -351,6 +358,27 @@ impl Journal {
         }
         if let Some(Unit { id, kind, at, .. }) = payment.disbanded {
             self.push(round, at, News::Disbanded { unit: id, kind });
+        }
+    }
+
+    fn mood(&mut self, world: &World, round: u32, at: Hex, score: Option<u32>) {
+        let Some(score) = score else {
+            return;
+        };
+        let consequences = |score| {
+            let discontent = world.rulebook().discontent(score);
+            (discontent.slowdown > 0, discontent.yield_loss > 0)
+        };
+        let earlier = self
+            .entries
+            .iter()
+            .rev()
+            .find_map(|entry| match entry.kind {
+                News::Mood(score) => Some(score),
+                _ => None,
+            });
+        if consequences(earlier.unwrap_or(BALANCED_SCORE)) != consequences(score) {
+            self.push(round, at, News::Mood(score));
         }
     }
 

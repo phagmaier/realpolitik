@@ -181,6 +181,8 @@ fn marks() -> impl Iterator<Item = (Picture, String)> {
     });
     let others = [
         (symbols::CITIZEN, "Citizen"),
+        (symbols::HAPPY, "Happy"),
+        (symbols::UNHAPPY, "Unhappy"),
         (symbols::CITY, "Good city site"),
         (symbols::LINKED, "Connected"),
         (symbols::BROKEN, "Cut off, damaged"),

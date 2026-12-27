@@ -6,7 +6,7 @@ What happens to an empire's accounts at the start of its turn, with a worked exa
 
 Settle one empire completely before the next actor acts.
 
-1. **Observe connections.** Recompute every city's [connection](passage.md) once. Use that answer for the whole settlement, and report it with the city.
+1. **Observe connections and happiness.** Recompute every city's [connection](passage.md) once, and from it the empire's [score](happiness.md). Use both for the whole settlement, and report them with the city.
 2. **Collect.** Compute every city's yields from the state before this settlement. Record each source in the ledger.
 3. **Pay.** Add income and subtract [upkeep](treasury.md#upkeep). If the treasury would fall below zero, apply the [shortfall rule](treasury.md#shortfall).
 4. **Resolve cities**, in stable city ID order: food and growth, then production, then border growth.
@@ -17,13 +17,13 @@ Anything completed in steps 4 and 5 changes yields from the *next* settlement. I
 
 ## Yield ledger
 
-Count the center and worked tiles once. A bonus per worked improvement, such as production for each mine, counts only those with a citizen on them. Add flat bonuses to that base, then apply the sum of the percentages once. Keep hundredths through consumption, growth, queue changes, overflow and the treasury. See the [worked production example](../adr/0002-content-effects.md#worked-example).
+Count the center and worked tiles once. A bonus per worked improvement, such as production for each mine, counts only those with a citizen on them. Add flat bonuses to that base, then apply the sum of the percentages once. A loss to [unhappiness](happiness.md#what-the-score-changes) is one of those percentages. Keep hundredths through consumption, growth, queue changes, overflow and the treasury. See the [worked production example](../adr/0002-content-effects.md#worked-example).
 
 A building changes its own city. Technologies, policies and a golden age affect every city of the empire. An effect with several conditions needs all of them in the same snapshot. A golden age starting in round 1 lasts through round 10; the world step before round 11 ends it. A one-time grant belongs to the empire: a workshop grants one free worker on completion, not again when another workshop is built or the first is replaced. A preview can predict the worker but cannot claim it.
 
 ## Growth
 
-Each citizen eats two food. The surplus fills a store. A city of population `p` grows when the store reaches
+Each citizen eats two food. The surplus, less what [unhappiness](happiness.md#what-the-score-changes) takes of it, fills a store. A city of population `p` grows when the store reaches
 
 `12 + 8 × (p − 1) + (p − 1)²`
 
@@ -47,7 +47,7 @@ A city needs four citizens to add a settler to its queue. One already queued may
 
 A **process** turns production into another yield instead of making something. It never finishes, so it can only be last in the queue. While it is first, each settlement collects a share of that settlement's production as the other yield, rounded down to a hundredth. The city ledger shows the share as its own line. Stored overflow is not converted; it waits for the next item. Day labor pays 25% in gold: a city making 10 production and 2 gold with 4 overflow collects 4.50 gold and still has 4 overflow.
 
-**What a choice would change.** Beside each choice stands the difference between two ledgers of this city, both worked out from what the player sees now: one without the item and one with it finished. Food counts what is left after the citizens eat.
+**What a choice would change.** Beside each choice stands the difference between two ledgers of this city, both worked out from what the player sees now: one without the item and one with it finished. Food counts what is left to grow on after the citizens eat. The change in happy and unhappy citizens stands with the yields.
 
 - A building is added to the city, with the governor free to move citizens. A free worker is promised only while the grant is unpaid.
 - A settler takes its citizen and releases surplus locks.

@@ -5,6 +5,7 @@ use sim::{
     ProductKind, Quantity, Resource, ResourceKind, Rulebook, Situation, TileDefinition, UnitKind,
 };
 
+use crate::morale::Morale;
 use crate::trace::Points;
 use crate::treasury::Finances;
 
@@ -14,7 +15,6 @@ pub(crate) const PRODUCTION: Points = 3;
 pub(crate) const GOLD: Points = 1;
 pub(crate) const SCIENCE: Points = 3;
 const CULTURE: Points = 2;
-pub(crate) const NEW_LUXURY: Points = 1_000;
 
 const JOBS_PER_WORKER: usize = 3;
 
@@ -23,12 +23,20 @@ pub(crate) struct Outlook<'a> {
     pub(crate) book: &'a Rulebook,
     pub(crate) finances: Finances,
     pub(crate) gold: Points,
+    pub(crate) morale: Option<Morale>,
 }
 
 pub(crate) struct Job {
+    city: CityId,
     pub(crate) at: Hex,
     pub(crate) improvement: Improvement,
     pub(crate) rounds: u16,
+    pub(crate) gain: Points,
+}
+
+pub(crate) struct NewCity {
+    pub(crate) situation: Situation,
+    pub(crate) output: Output,
     pub(crate) gain: Points,
 }
 
@@ -39,12 +47,15 @@ pub(crate) fn price(cost: Quantity, weight: Points) -> Points {
 impl<'a> Outlook<'a> {
     pub(crate) fn new(observation: &'a Observation, book: &'a Rulebook) -> Self {
         let finances = Self::finances(observation, book);
-        Self {
+        let mut outlook = Self {
             observation,
             book,
             gold: finances.weight_of_gold(),
             finances,
-        }
+            morale: Self::morale(observation, book),
+        };
+        outlook.take_stock();
+        outlook
     }
 
     pub(crate) fn worth(&self, output: Output) -> Points {
@@ -106,8 +117,13 @@ impl<'a> Outlook<'a> {
             return 0;
         };
         let land = self.land(city);
-        let gain = self.worth(self.next_size(city, &with, &land))
-            - self.worth(self.next_size(city, effects, &land));
+        let before = self.next_size(city, effects, &land);
+        let after = self.next_size(city, &with, &land);
+        let gain = self.worth(after) - self.worth(before)
+            + self.mood_gain(
+                self.next_mood(city, effects, before),
+                self.next_mood(city, &with, after),
+            );
         if workers == 0 {
             gain
         } else {
@@ -200,7 +216,9 @@ impl<'a> Outlook<'a> {
                 && let Some(luxury) = self.luxury_on(&tile)
                 && connected.insert(luxury)
             {
-                job.gain += NEW_LUXURY;
+                let mut cities = self.observation.cities.iter();
+                let home = cities.find(|city| city.city == job.city);
+                job.gain += home.map_or(0, |home| self.gain_from_a_luxury_in(home));
             }
         }
     }
@@ -215,7 +233,9 @@ impl<'a> Outlook<'a> {
         let mut jobs = Vec::new();
         for city in &self.observation.cities {
             let mut land = self.land(city);
-            let before = self.worth(self.next_size(city, effects, &land));
+            let before = self.next_size(city, effects, &land);
+            let mood = self.next_mood(city, effects, before);
+            let before = self.worth(before);
             for index in 0..land.len() {
                 let tile = land[index];
                 if busy.contains(&tile.at) {
@@ -227,9 +247,12 @@ impl<'a> Outlook<'a> {
                         continue;
                     };
                     land[index] = improved;
-                    let gain = self.worth(self.next_size(city, effects, &land)) - before;
+                    let after = self.next_size(city, effects, &land);
                     land[index] = tile;
+                    let gain = self.worth(after) - before
+                        + self.mood_gain(mood, self.next_mood(city, effects, after));
                     jobs.push(Job {
+                        city: city.city,
                         at: tile.at,
                         improvement,
                         rounds,
@@ -248,7 +271,7 @@ impl<'a> Outlook<'a> {
         &self,
         population: u32,
         land: impl IntoIterator<Item = TileDefinition>,
-    ) -> Points {
+    ) -> NewCity {
         let situation = Situation {
             city: CityId(self.observation.cities.len() as u32 + 1),
             round: self.observation.round,
@@ -257,7 +280,11 @@ impl<'a> Outlook<'a> {
         };
         let ledger = self.book.forecast(self.effects(), situation, &[], land);
         let eaten = Points::from(population) * Points::from(FOOD_PER_CITIZEN) * 100;
-        self.worth(ledger.total) - eaten * FOOD
+        NewCity {
+            situation,
+            output: ledger.total,
+            gain: self.worth(ledger.total) - eaten * FOOD,
+        }
     }
 }
 

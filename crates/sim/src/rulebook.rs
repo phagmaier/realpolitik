@@ -233,7 +233,11 @@ impl Rulebook {
             return None;
         }
         let paid = city.progress.get(id).copied().unwrap_or_default() + city.production_overflow;
-        paid.settlements_to(self.cost_in(city, id)?, city.output.production)
+        let product = self.product(id)?;
+        let each_turn = city
+            .discontent
+            .on_work(city.output.production, product.kind);
+        paid.settlements_to(self.cost_in(city, id)?, each_turn)
     }
 
     pub fn effects(&self, id: &str) -> &[Effect] {

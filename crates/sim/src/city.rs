@@ -7,8 +7,9 @@ use crate::definition::Rules;
 use crate::hex::{Hex, MapSize};
 use crate::treasury::Works;
 use crate::{
-    Connection, Effects, Ledger, LedgerLine, MapView, Observation, Output, ProductKind, Quantity,
-    Refusal, Rulebook, Situation, Stocks, TileDefinition, UnitKind,
+    Census, Circumstances, Connection, Discontent, Effects, Happiness, Ledger, LedgerLine, MapView,
+    Mood, Observation, Output, ProductKind, Quantity, Refusal, Rulebook, Situation, Stocks,
+    TileDefinition, UnitKind,
 };
 
 pub const WORK_RADIUS: u16 = 3;
@@ -47,6 +48,8 @@ pub struct CityReport {
     pub food_surplus: Quantity,
     pub food_stored: Quantity,
     pub population: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mood: Option<Mood>,
     pub production_added: Quantity,
     pub production_lost: Quantity,
     pub production_stored: Quantity,
@@ -65,7 +68,13 @@ pub struct CityView {
     #[serde(skip_serializing_if = "Stocks::is_empty")]
     pub resources: Stocks,
     pub output: Output,
+    #[serde(skip)]
+    pub full_output: Output,
     pub sources: Vec<LedgerLine>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mood: Option<Mood>,
+    #[serde(skip_serializing_if = "Discontent::is_none")]
+    pub discontent: Discontent,
     pub food_surplus: Quantity,
     pub food_stored: Quantity,
     pub food_to_grow: Quantity,
@@ -109,6 +118,13 @@ pub struct Prospect {
     pub without: CityView,
     pub with: CityView,
     pub free_workers: u32,
+}
+
+pub(crate) struct Account {
+    pub(crate) ledger: Ledger,
+    pub(crate) worked: Vec<Hex>,
+    pub(crate) full_output: Output,
+    pub(crate) mood: Option<Mood>,
 }
 
 struct ProductionResult {
@@ -222,18 +238,78 @@ fn ledger_of(
     worked: &[TileDefinition],
     queue: &[String],
 ) -> Ledger {
-    let ledger = book.ledger(effects, situation, worked);
+    converted(book, book.ledger(effects, situation, worked), queue)
+}
+
+fn converted(book: &Rulebook, ledger: Ledger, queue: &[String]) -> Ledger {
     match queue.first() {
         Some(product) => book.convert(ledger, product),
         None => ledger,
     }
 }
 
+impl Rulebook {
+    pub fn lowered(&self, ledger: Ledger, queue: &[String], discontent: Discontent) -> Ledger {
+        if discontent.yield_loss == 0 {
+            return ledger;
+        }
+        let source = self.content.unhappiness.as_deref().unwrap_or_default();
+        converted(self, ledger.lowered(source, discontent.yield_loss), queue)
+    }
+}
+
+pub(crate) fn accounts(
+    rules: &Rules,
+    effects: &Effects,
+    cities: &[City],
+    connections: &[Connection],
+    resources: &[Stocks],
+    round: u32,
+    census: Option<&Census>,
+) -> (Vec<Account>, Option<Happiness>) {
+    let book = &rules.book;
+    let mut accounts: Vec<_> = cities
+        .iter()
+        .zip(connections)
+        .map(|(city, connection)| city.account(rules, effects, connection.pays(), round))
+        .collect();
+    if !book.has_happiness(effects) {
+        return (accounts, None);
+    }
+    let expected = book.expected(census, cities.len());
+    for (index, account) in accounts.iter_mut().enumerate() {
+        let about = Circumstances {
+            situation: cities[index].situation(connections[index].pays(), round),
+            is_capital: index == 0,
+            is_isolated: connections[index].is_isolated(),
+            output: account.full_output,
+            luxuries: book.luxuries(&resources[index]).count() as u32,
+        };
+        account.mood = Some(book.mood(effects, &about, &resources[index], &expected));
+    }
+    let moods = accounts.iter().filter_map(|account| account.mood.as_ref());
+    let happiness = Happiness::of(moods.map(Mood::tally), expected);
+    let discontent = book.discontent(happiness.score);
+    let accounts = cities.iter().zip(accounts).map(|(city, account)| Account {
+        ledger: book.lowered(account.ledger, &city.queue, discontent),
+        ..account
+    });
+    (accounts.collect(), Some(happiness))
+}
+
+fn food_eaten(population: u32) -> Quantity {
+    Quantity::whole(FOOD_PER_CITIZEN * i64::from(population))
+}
+
 fn food_surplus(output: Output, population: u32) -> Quantity {
-    output.food - Quantity::whole(FOOD_PER_CITIZEN * i64::from(population))
+    output.food - food_eaten(population)
 }
 
 impl CityView {
+    pub fn food_eaten(&self) -> Quantity {
+        food_eaten(self.population)
+    }
+
     pub fn situation(&self, round: u32) -> Situation {
         Situation {
             city: self.city,
@@ -298,21 +374,6 @@ impl Observation {
         self.recounted(book, &self.effects, city)
     }
 
-    pub(crate) fn with_connection(
-        &self,
-        book: &Rulebook,
-        city: &CityView,
-        connection: Connection,
-        resources: Stocks,
-    ) -> CityView {
-        let city = CityView {
-            connection,
-            resources,
-            ..city.clone()
-        };
-        self.recounted(book, &self.effects, city)
-    }
-
     pub fn preview_product(&self, book: &Rulebook, city: &CityView, id: &str) -> Option<Prospect> {
         let product = book.product(id)?;
         if book.obstacle(city, id).is_some() {
@@ -357,24 +418,90 @@ impl Observation {
     }
 
     pub(crate) fn recounted(&self, book: &Rulebook, effects: &Effects, city: CityView) -> CityView {
-        let land = city.territory.iter().filter(|&&at| at != city.at);
-        let land = land.filter_map(|at| self.map.tiles.get(at));
-        let worked = assign_citizens(
-            land.map(|seen| seen.tile),
-            &city.locked_tiles,
-            city.population,
-        );
-        let situation = city.situation(self.round);
-        let ledger = ledger_of(book, effects, situation, &worked, &city.queue);
-        CityView {
-            output: ledger.total,
-            sources: ledger.lines,
-            food_surplus: food_surplus(ledger.total, city.population),
-            food_to_grow: Quantity::whole(food_to_grow(city.population)),
-            worked_tiles: worked.iter().map(|tile| tile.at).collect(),
-            connection: city.connection.for_population(city.population),
-            ..city
+        let mut recounted = self.all_recounted(book, effects, vec![city]);
+        recounted.pop().expect("one city for each")
+    }
+
+    pub(crate) fn all_recounted(
+        &self,
+        book: &Rulebook,
+        effects: &Effects,
+        changed: Vec<CityView>,
+    ) -> Vec<CityView> {
+        let drafts = changed.into_iter().map(|city| {
+            let land = city.territory.iter().filter(|&&at| at != city.at);
+            let land = land.filter_map(|at| self.map.tiles.get(at));
+            let land = land.map(|seen| seen.tile);
+            let worked = assign_citizens(land, &city.locked_tiles, city.population);
+            let ledger = ledger_of(
+                book,
+                effects,
+                city.situation(self.round),
+                &worked,
+                &city.queue,
+            );
+            let city = CityView {
+                full_output: ledger.total,
+                food_to_grow: Quantity::whole(food_to_grow(city.population)),
+                worked_tiles: worked.iter().map(|tile| tile.at).collect(),
+                connection: city.connection.for_population(city.population),
+                ..city
+            };
+            (city, ledger)
+        });
+        let (mut cities, ledgers): (Vec<_>, Vec<_>) = drafts.unzip();
+        let happiness = self.moods_after(book, effects, &mut cities);
+        let discontent = happiness.map(|it| book.discontent(it.score));
+        let discontent = discontent.unwrap_or_default();
+        let accounts = cities.into_iter().zip(ledgers);
+        let settled = accounts.map(|(city, ledger)| {
+            let ledger = book.lowered(ledger, &city.queue, discontent);
+            CityView {
+                output: ledger.total,
+                sources: ledger.lines,
+                food_surplus: discontent.slowed(food_surplus(ledger.total, city.population)),
+                discontent,
+                ..city
+            }
+        });
+        settled.collect()
+    }
+
+    fn moods_after(
+        &self,
+        book: &Rulebook,
+        effects: &Effects,
+        changed: &mut [CityView],
+    ) -> Option<Happiness> {
+        let usual = self.happiness?;
+        let is_own = |city: &CityView| self.cities.iter().any(|own| own.city == city.city);
+        let founded = changed.iter().filter(|city| !is_own(city)).count();
+        let expected = book.expected(self.census.as_ref(), self.cities.len() + founded);
+        let mood_of = |city: &CityView| {
+            let is_capital = self.is_capital(city.city);
+            let about = city.circumstances(book, self.round, is_capital);
+            book.mood(effects, &about, &city.resources, &expected)
+        };
+        for city in changed.iter_mut() {
+            city.mood = Some(mood_of(city));
         }
+        let is_changed = |city: &CityView| changed.iter().any(|other| other.city == city.city);
+        let others = self.cities.iter().filter(|city| !is_changed(city));
+        let others = others.map(|city| match &city.mood {
+            Some(mood) if expected == usual.expected => mood.tally(),
+            _ => mood_of(city).tally(),
+        });
+        let moods = changed.iter().filter_map(|city| city.mood.as_ref());
+        Some(Happiness::of(
+            moods.map(Mood::tally).chain(others),
+            expected,
+        ))
+    }
+
+    pub fn is_capital(&self, city: CityId) -> bool {
+        self.cities
+            .first()
+            .is_none_or(|capital| capital.city == city)
     }
 
     pub fn claimable<'a>(&'a self, city: &'a CityView) -> impl Iterator<Item = Hex> + 'a {
@@ -478,40 +605,52 @@ impl City {
         release_tile(tile, &mut self.locked_tiles)
     }
 
-    pub(crate) fn output(
+    fn situation(&self, connected: bool, round: u32) -> Situation {
+        Situation {
+            city: self.id,
+            round,
+            population: self.population,
+            connected,
+        }
+    }
+
+    pub(crate) fn account(
         &self,
         rules: &Rules,
         effects: &Effects,
-        connection: &Connection,
+        connected: bool,
         round: u32,
-    ) -> (Ledger, Vec<Hex>) {
+    ) -> Account {
         let land = self
             .territory
             .iter()
             .filter(|&&tile| tile != self.at)
             .map(|&tile| rules.tile(tile));
         let worked = assign_citizens(land, &self.locked_tiles, self.population);
-        let situation = Situation {
-            city: self.id,
-            round,
-            population: self.population,
-            connected: connection.pays(),
-        };
+        let situation = self.situation(connected, round);
         let ledger = ledger_of(&rules.book, effects, situation, &worked, &self.queue);
-        (ledger, worked.iter().map(|tile| tile.at).collect())
+        Account {
+            full_output: ledger.total,
+            ledger,
+            worked: worked.iter().map(|tile| tile.at).collect(),
+            mood: None,
+        }
     }
 
     pub(crate) fn settle(
         &mut self,
         connection: Connection,
-        ledger: Ledger,
+        account: Account,
         rules: &Rules,
         claimed: Option<Hex>,
         resources: Stocks,
+        discontent: Discontent,
     ) -> CityReport {
-        let food_surplus = food_surplus(ledger.total, self.population);
+        let Account { ledger, mood, .. } = account;
+        let food_surplus = discontent.slowed(food_surplus(ledger.total, self.population));
         let population_change = self.feed(food_surplus);
-        let production = self.produce(ledger.total.production, &rules.book, &resources);
+        let production = ledger.total.production;
+        let production = self.produce(production, &rules.book, &resources, discontent);
         self.culture_stored = self.culture_stored + ledger.total.culture;
         if let Some(tile) = claimed {
             self.culture_stored = self.culture_stored - self.claim_cost();
@@ -530,6 +669,7 @@ impl City {
             food_surplus,
             food_stored: self.food_stored,
             population: self.population,
+            mood,
             production_added: production.added,
             production_lost: production.lost,
             production_stored: production.stored,
@@ -539,13 +679,18 @@ impl City {
 
     pub(crate) fn view(
         &self,
-        rules: &Rules,
         effects: &Effects,
+        account: Account,
         connection: Connection,
         resources: Stocks,
-        round: u32,
+        discontent: Discontent,
     ) -> CityView {
-        let (ledger, worked_tiles) = self.output(rules, effects, &connection, round);
+        let Account {
+            ledger,
+            worked,
+            full_output,
+            mood,
+        } = account;
         CityView {
             city: self.id,
             name: self.name.clone(),
@@ -554,11 +699,14 @@ impl City {
             connection,
             resources,
             output: ledger.total,
+            full_output,
             sources: ledger.lines,
-            food_surplus: food_surplus(ledger.total, self.population),
+            mood,
+            discontent,
+            food_surplus: discontent.slowed(food_surplus(ledger.total, self.population)),
             food_stored: self.food_stored,
             food_to_grow: Quantity::whole(food_to_grow(self.population)),
-            worked_tiles,
+            worked_tiles: worked,
             locked_tiles: self.locked_tiles.clone(),
             queue: self.queue.clone(),
             progress: self.progress.clone(),
@@ -632,6 +780,7 @@ impl City {
         production: Quantity,
         book: &Rulebook,
         resources: &Stocks,
+        discontent: Discontent,
     ) -> ProductionResult {
         let first = self.queue.first().and_then(|id| book.product(id));
         let blocked = first.and_then(|product| {
@@ -661,6 +810,7 @@ impl City {
             };
         };
 
+        let production = discontent.on_work(production, product.kind);
         let overflow = std::mem::take(&mut self.production_overflow);
         let progress = self.progress.entry(product.id.to_owned()).or_default();
         *progress = *progress + overflow + production;

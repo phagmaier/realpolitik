@@ -7,7 +7,7 @@ use sim::{
 };
 
 use crate::growth::is_soldier;
-use crate::outlook::{FOOD, GOLD, HORIZON, Job, NEW_LUXURY, Outlook, PRODUCTION, price};
+use crate::outlook::{FOOD, GOLD, HORIZON, Job, Outlook, PRODUCTION, price};
 use crate::trace::{Candidate, Decision, Goal, Points, ranked};
 use crate::{Memory, Turn};
 
@@ -130,7 +130,7 @@ impl Outlook<'_> {
         let ends_with_the_process = if is_process && product.kind != ProductKind::Process {
             let land = self.land(city);
             let usual = self.forecast(city, city.population, self.effects(), &land);
-            (city.output.gold - usual.total.gold).hundredths()
+            (city.full_output.gold - usual.total.gold).hundredths()
         } else {
             0
         };
@@ -149,16 +149,23 @@ impl Outlook<'_> {
 
     fn land_on_offer(&self, city: &CityView, known_luxuries: &BTreeSet<Resource>) -> Vec<Offer> {
         let mut land = self.land(city);
-        let before = self.worth(self.next_size(city, self.effects(), &land));
+        let before = self.next_size(city, self.effects(), &land);
+        let mood = self.next_mood(city, self.effects(), before);
+        let before = self.worth(before);
+        let mut from_a_luxury = None;
         let cost = price(city.purchase_cost, self.gold);
         let claimable = self.observation.claimable(city);
         let offers = claimable.filter_map(|at| {
             let tile = self.book.with_deposit(self.tile(at)?);
             let is_new = !self.luxuries([tile]).is_subset(known_luxuries);
             land.push(tile);
-            let after = self.worth(self.next_size(city, self.effects(), &land));
+            let after = self.next_size(city, self.effects(), &land);
             land.pop();
-            let gain = after - before + Points::from(is_new) * NEW_LUXURY;
+            let mut gain = self.worth(after) - before;
+            gain += self.mood_gain(mood, self.next_mood(city, self.effects(), after));
+            if is_new {
+                gain += *from_a_luxury.get_or_insert_with(|| self.gain_from_a_luxury_in(city));
+            }
             self.offer(Wish::Land(at, city.city), gain * HORIZON, cost)
         });
         offers.collect()

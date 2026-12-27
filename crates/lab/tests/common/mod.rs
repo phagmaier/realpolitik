@@ -14,6 +14,20 @@ pub const RULES_FILE: &str = concat!(
     "/../../scenarios/rules/first-cities.json"
 );
 
+pub fn with_happiness(rules: &str) -> String {
+    let mut rules: serde_json::Value = serde_json::from_str(rules).unwrap();
+    rules["entries"]["unhappiness"] = serde_json::json!({
+        "source": {"happiness": {
+            "rounds_between_censuses": 5, "smallest_city": 3,
+            "percent_of_median": 75, "percent_per_city": 1,
+            "happy_in_capital": 3, "happy_per_luxury": 1,
+            "slowdown_per_point": 2, "most_slowdown": 80, "yield_loss": 10
+        }},
+        "effects": []
+    });
+    rules.to_string()
+}
+
 pub fn lab() -> Command {
     lab_with(Path::new(RULES_FILE))
 }

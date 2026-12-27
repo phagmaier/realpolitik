@@ -624,7 +624,7 @@ fn signed(hundredths: i128) -> String {
 
 fn left_over(city: &CityView) -> Vec<String> {
     let total = &city.output;
-    let food = total.food.hundredths() - 200 * i128::from(city.population);
+    let food = city.food_surplus.hundredths();
     let others = [
         ("production", total.production),
         ("gold", total.gold),

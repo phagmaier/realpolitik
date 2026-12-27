@@ -34,6 +34,10 @@ A **yield** is what a city makes each settlement: food, production, gold, scienc
 
 **Upkeep** is the gold an empire owes at each settlement for its units, roads and buildings. A **closed** building is one it could not pay for: it still stands but does nothing. An **investment** is gold that lowers what a building in the queue still needs. It is not a purchase, because the city has to finish the building itself. Only units and land are **bought**. A rival's **reserve** is the gold it will not spend.
 
+## Happy, content and unhappy
+
+Every citizen is one of three. An **unhappy** citizen has a **cause**, such as poverty, and every cause has a **remedy**. A **content** one has none, and is **happy** if something in the city also pleases it. Only happy and unhappy citizens count in the **score**. A **census** takes the world's middle city every few rounds; what citizens **expect** follows from it.
+
 ## Terrain, climate and feature
 
 The **terrain** of a hex decides who can enter it and what can be built there: plain, hill, woodland, mountain or coast. Its **climate** and an optional **feature**, such as an oasis, only decide what the land yields. A **homeland** is a start together with the three further city sites the [generator](rules/world.md#starts) keeps clear for it.

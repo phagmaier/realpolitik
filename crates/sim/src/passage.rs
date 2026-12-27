@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::network::{Link, LinkId, Network, Paved, Place, RoadCondition};
 use crate::{ActorId, CityView, Hex, MapView, Observation, Refusal, Rulebook};
 
-const CITIZENS_PER_UNHAPPY: u32 = 3;
+pub(crate) const CITIZENS_PER_UNHAPPY: u32 = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -479,21 +479,32 @@ impl Observation {
     }
 
     fn with_links(&self, book: &Rulebook, links: &[KnownLink]) -> Vec<CityView> {
+        let changed = self.rejoined(book, links, None);
+        self.all_recounted(book, &self.effects, changed)
+    }
+
+    pub(crate) fn rejoined(
+        &self,
+        book: &Rulebook,
+        links: &[KnownLink],
+        founded: Option<&CityView>,
+    ) -> Vec<CityView> {
         let is_certain = |known: &KnownLink| self.map.is_certain(known);
-        let cities = self.cities.iter().map(|city| (city.at, city.population));
-        let connections = connections(links, is_certain, cities);
-        let resources = self.stocks(book, &self.cities, &connections);
+        let is_founded = |city: &CityView| founded.is_some_and(|it| it.city == city.city);
+        let cities = self.cities.iter().chain(founded);
+        let places = cities.clone().map(|city| (city.at, city.population));
+        let connections = connections(links, is_certain, places);
+        let resources = self.stocks(book, cities.clone(), &connections);
         let after = connections.into_iter().zip(resources);
-        self.cities
-            .iter()
-            .zip(after)
-            .filter(|(city, (connection, resources))| {
-                city.connection != *connection || city.resources != *resources
-            })
-            .map(|(city, (connection, resources))| {
-                self.with_connection(book, city, connection, resources)
-            })
-            .collect()
+        let changed = cities.zip(after).filter(|(city, (connection, resources))| {
+            is_founded(city) || city.connection != *connection || city.resources != *resources
+        });
+        let changed = changed.map(|(city, (connection, resources))| CityView {
+            connection,
+            resources,
+            ..city.clone()
+        });
+        changed.collect()
     }
 }
 

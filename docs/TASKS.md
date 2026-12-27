@@ -4,16 +4,17 @@
 
 ## Pickup
 
-- **Next: RP-028.** RP-031 is also unblocked. IDs name tasks; the order on this page is the order of work.
-- **Last done: RP-027** on 2026-12-27. Units, roads and buildings [cost gold every turn](rules/treasury.md), an empire that cannot pay sees its buildings close, and gold buys units and invests in buildings. The [evidence](evidence/rp-027.md) has what it did to five campaigns. Before it, RP-049 [drew the land](evidence/rp-049.md) in the style the owner chose.
-- **What would invalidate it:** a change to the generator, to who sits where, or to how rivals plan. Rerun `campaign` after one, and `generate` and `discovery` after a change to the generator or to what finds yield. Rerun `sites` after a change to what founding, a deposit or a connection gives, and the real windows of `map`, then `full_size`, after a change to how the land is drawn. Rerun `treasury` after a change to what anything costs or yields: its planner test counts closures on eight worlds. Rivals spend gold differently now, so all 20 opening fingerprints differ from those before RP-027.
-- **Last measured:** in [RP-027](evidence/rp-027.md#speed), on AC power: panning, p95 26 ms zoomed out; the turn wait at round 100 of five generated worlds, p95 391 ms; and the late-game wait on a synthetic world, p95 2.9 s.
+- **Next: RP-029.** RP-030 and RP-031 are also unblocked. IDs name tasks; the order on this page is the order of work.
+- **Last done: RP-028** on 2026-12-27. Citizens [compare their city with the world](rules/happiness.md) and grow unhappy where it falls behind, is cut off or starves. One score slows growth and lowers yields, and every cause comes with a remedy. Rivals weigh it in all they do. The [evidence](evidence/rp-028.md) has what it did to ten campaigns. Before it, RP-027 [made gold scarce](evidence/rp-027.md).
+- **What would invalidate it:** a change to the generator, to who sits where, or to how rivals plan. Rerun `campaign` after one, and `generate` and `discovery` after a change to the generator or to what finds yield. Rerun `happiness` and `roads` after a change to what cities make or how a rival values it: the medians move with every yield. Rerun `treasury` after a change to what anything costs or yields: its planner test counts closures on eight worlds. Rerun `sites` after a change to what founding, a deposit or a connection gives, and the real windows of `map`, then `full_size`, after a change to how the land is drawn.
+- **Last measured:** in [RP-028](evidence/rp-028.md#speed), on AC power: panning, p95 27 ms zoomed out; the turn wait at round 100 of five generated worlds, p95 336 ms; and the late-game wait on a synthetic world, p95 2.7 s.
 - **Owner build 1 is answered.** The [record](evidence/owner-build-1.md) traces every point to a task. Turn rhythm, city management and the map are the owner's high priorities; the atlas stays, but the world in it should come alive. The owner noticed nothing wrong.
 - **Known limit from RP-014:** a wider probe of seeds 200 to 299 passed the same checks except seed 206. There the other seat held 20 cities, and the rival stopped at two: its settler spent rounds 77 to 99 walking to better sites that proved taken, and never tried the one poor hill still open. Judge this with the rival's later strategy work, not by tuning to one seed.
 - **Known limits from RP-026:** some rivals [stay at one or two cities](evidence/rp-026.md#what-the-campaigns-look-like) because others take each site before their settler arrives. A foreign unit that stands in the only pass closes it for good, for the player too, until there is war. Judge both with the rival's later strategy work, not by tuning to one seed.
 - **Known limit from RP-048:** the rivals' ranking [can overlook a foreign city they have seen](evidence/rp-048.md#a-gap-in-the-rivals-ranking), and then walk a settler to a site it bars. The player's marks leave such sites out. Closing it changes rival decisions, so judge it with their later strategy work.
 - **Known limit from RP-027:** a number key pressed right after a click on another city, while an earlier order is still unanswered, queues what the first city's list showed, but in the second city. Gold goes to the city that was shown. Settle it with RP-050, which changes production in place.
-- **Saves are format 13.** Older saves are refused.
+- **Known limit from RP-028:** on [one of 80 two-seat worlds](evidence/rp-028.md#known-limit) a rival left one city without a road that land allowed.
+- **Saves are format 14.** Older saves are refused.
 - **Tests use frozen rules.** Tune [the shipped rules](../content/rules.json) freely; [the copy](../scenarios/rules/first-cities.json) keeps M1's examples as they were. A task that adds a rule extends the copy only if its tests need it there.
 - **Retired unstarted:** RP-001 to RP-008 on 2026-12-25, when the owner redirected the game toward Vox Populi. Their route fixture became RP-020. Do not reuse those IDs.
 - **Review boundary:** M1 is reviewed through `898a8b6a3c65b79e55914a251210dd4fbbca8aff`. M2's review starts after it, so it also covers the RP-017 fixes. Review to a fixed end revision, never a moving branch.
@@ -55,15 +56,11 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
 
 ### The economy
 
-- [ ] **RP-028 — Give citizens reasons to be unhappy.** No dependency. [Happiness](SPEC.md#happiness).
-  - Compare each city with public world medians. Add isolation and starvation, and let luxuries and buildings answer them. Name a cause and a remedy for every unhappy citizen. Rivals then weigh unhappiness itself, in place of the fixed values that a [road](SPEC.md#opening-economy) and a [new luxury](rules/finds.md#computer-rivals) give it now. `discovery` reports what that does to where they settle. Rebels and defecting cities wait for combat in M3.
-  - Check `cargo test -p lab --test happiness`: every row of the spec's table; each need and local cause alone; and the closed pass, which moves the score only while it is closed. All seats see the same medians. A rival below 50 changes what it builds or where it settles.
-
-- [ ] **RP-029 — Celebrate.** Depends on RP-028. [Golden ages](SPEC.md#golden-ages-and-great-people).
+- [ ] **RP-029 — Celebrate.** No dependency. [Golden ages](SPEC.md#golden-ages-and-great-people).
   - Surplus happiness fills the golden age meter, and each age makes the next cost more. A city asks for a luxury and celebrates when it arrives through the shared pool.
   - Check `cargo test -p lab --test celebration`: an age lasts ten rounds and pays in its last one, including when a second starts early. An isolated city does not celebrate what it cannot receive, and reopening the pass never pays twice.
 
-- [ ] **RP-030 — Let cities run themselves.** Depends on RP-028. [Citizens and workers](SPEC.md#cities).
+- [ ] **RP-030 — Let cities run themselves.** No dependency. [Citizens and workers](SPEC.md#cities).
   - Add governor focuses, and workers that [improve land by themselves](SPEC.md#standing-orders). Let choosing the city center release every placed citizen at once, as its [parity row](PARITY.md#playing-the-turn) says; RP-042 releases one tile at a time.
   - Check `cargo test -p lab --test governor`: each focus changes the right yield without starving the city and leaves locked tiles alone, and automation uses only the player's own observation. Report how often a 60-round game asks the player to reopen a city that has not changed.
 
