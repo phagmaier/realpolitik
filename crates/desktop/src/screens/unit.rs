@@ -120,9 +120,10 @@ fn improve(app: &App, ui: &mut Ui, unit: &Unit, actions: &mut Vec<Action>) {
         return;
     }
     let observation = &app.view.observation;
-    let is_damaged = observation.map.tiles[&unit.at].tile.road == Some(RoadCondition::Damaged);
+    let tile = &observation.map.tiles[&unit.at].tile;
+    let is_damaged = tile.road == Some(RoadCondition::Damaged);
     let mut next_key = "I";
-    for improvement in app.view.book.improvements() {
+    for improvement in app.improvements_on(tile) {
         let is_road = app.view.book.is_road(improvement);
         match observation.preview_improvement(&app.view.book, unit.id, improvement) {
             Ok(project) => {
@@ -143,13 +144,16 @@ fn improve(app: &App, ui: &mut Ui, unit: &Unit, actions: &mut Vec<Action>) {
                 if is_road {
                     ui.label(theme::quiet("Quicker steps, and a link between cities"));
                 }
+                if let Some(old) = tile.improvement.filter(|_| !is_road) {
+                    let old = wording::name(old.id());
+                    ui.label(theme::quiet(format!("Replaces the {old}")));
+                }
                 for effect in app.view.book.effects(improvement.id()) {
                     ui.label(theme::quiet(wording::effect(effect, false)));
                 }
                 let book = &app.view.book;
-                let deposit = observation.map.tiles[&unit.at].tile.resource;
-                if let Some(deposit) = deposit
-                    && book.connected_by(deposit) == Some(improvement)
+                if let Some(deposit) = tile.resource
+                    && book.connects(improvement, tile)
                 {
                     let from = wording::name(deposit.id());
                     for effect in book.effects(deposit.id()) {

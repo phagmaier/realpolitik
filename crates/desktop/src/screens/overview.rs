@@ -59,6 +59,9 @@ pub(super) fn hex(app: &App, ui: &mut Ui) {
         return;
     };
     let mut name = wording::land(&seen.tile);
+    if let Some(wonder) = seen.tile.wonder {
+        name = wording::place(wonder.id());
+    }
     if let Some(improvement) = seen.tile.improvement {
         name = format!("{name} with {}", wording::one(improvement.id()));
     }
@@ -77,13 +80,30 @@ pub(super) fn hex(app: &App, ui: &mut Ui) {
     });
     if let Some(resource) = seen.tile.resource {
         ui.horizontal(|ui| {
-            parts::icon(ui, symbols::of_resource(resource), 7.0, theme::INK);
+            parts::icon(
+                ui,
+                symbols::of_resource(&app.view.book, resource),
+                7.0,
+                theme::INK,
+            );
             let missing = missing_for(app, &seen.tile, seen.foreign_city.is_some());
             let name = wording::title(resource.id());
             ui.label(match missing {
                 Some(missing) => format!("{name}, needs {missing}"),
                 None => name,
             });
+        });
+    }
+    let find = if seen.tile.wonder.is_some() {
+        Some((symbols::NATURAL_WONDER, "Natural wonder, worked as it is"))
+    } else {
+        let ruins = (symbols::RUINS, "Ruins, for the first unit to enter");
+        seen.tile.ruins.then_some(ruins)
+    };
+    if let Some((symbol, text)) = find {
+        ui.horizontal(|ui| {
+            parts::icon(ui, symbol, 7.0, theme::INK);
+            ui.label(text);
         });
     }
     match seen.tile.terrain.land_cost() {

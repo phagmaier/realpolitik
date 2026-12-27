@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use sim::{
     CityId, CityView, Effects, FOOD_PER_CITIZEN, Hex, Improvement, Ledger, Observation, Output,
-    ProductKind, Quantity, Rulebook, Situation, TileDefinition, UnitKind,
+    ProductKind, Quantity, Resource, ResourceKind, Rulebook, Situation, TileDefinition, UnitKind,
 };
 
 use crate::trace::Points;
@@ -13,6 +13,7 @@ pub(crate) const PRODUCTION: Points = 3;
 pub(crate) const GOLD: Points = 1;
 pub(crate) const SCIENCE: Points = 3;
 const CULTURE: Points = 2;
+pub(crate) const NEW_LUXURY: Points = 1_000;
 
 const JOBS_PER_WORKER: usize = 3;
 
@@ -133,6 +134,62 @@ impl<'a> Outlook<'a> {
         pending.sum::<usize>() + training.count()
     }
 
+    fn luxury_on(&self, tile: &TileDefinition) -> Option<Resource> {
+        let is_luxury = |&it: &Resource| self.book.resource_kind(it) == Some(ResourceKind::Luxury);
+        tile.resource.filter(is_luxury)
+    }
+
+    pub(crate) fn luxuries(
+        &self,
+        land: impl IntoIterator<Item = TileDefinition>,
+    ) -> BTreeSet<Resource> {
+        let land = land.into_iter();
+        land.filter_map(|tile| self.luxury_on(&tile)).collect()
+    }
+
+    pub(crate) fn owned_luxuries(&self) -> BTreeSet<Resource> {
+        let cities = self.observation.cities.iter();
+        let land = cities.flat_map(|city| &city.territory);
+        self.luxuries(land.filter_map(|&at| self.tile(at)))
+    }
+
+    fn connected_luxuries(&self, effects: &Effects) -> BTreeSet<Resource> {
+        let seen = self.observation;
+        let connects = |tile: &TileDefinition, by| self.book.connects(by, tile);
+        let is_connected = |city: &CityView, tile: &TileDefinition| {
+            let underway = seen.projects.iter().filter(|project| project.at == tile.at);
+            if tile.at == city.at {
+                let luxury = tile.resource;
+                luxury.is_some_and(|it| self.book.missing_technology(it, effects).is_none())
+            } else {
+                let mut works = tile
+                    .improvement
+                    .into_iter()
+                    .chain(underway.map(|it| it.improvement));
+                works.any(|by| connects(tile, by))
+            }
+        };
+        let land = seen.cities.iter().flat_map(|city| {
+            let tiles = city.territory.iter().filter_map(|&at| self.tile(at));
+            tiles.filter(move |tile| is_connected(city, tile))
+        });
+        self.luxuries(land)
+    }
+
+    fn prize_new_luxuries(&self, jobs: &mut [Job], effects: &Effects) {
+        let mut connected = self.connected_luxuries(effects);
+        jobs.sort_by_key(|job| (-job.gain, job.at));
+        for job in jobs {
+            let tile = self.tile(job.at).expect("a job is on known land");
+            if self.book.connects(job.improvement, &tile)
+                && let Some(luxury) = self.luxury_on(&tile)
+                && connected.insert(luxury)
+            {
+                job.gain += NEW_LUXURY;
+            }
+        }
+    }
+
     pub(crate) fn jobs(&self, effects: &Effects) -> Vec<Job> {
         let busy: BTreeSet<_> = self
             .observation
@@ -157,17 +214,17 @@ impl<'a> Outlook<'a> {
                     land[index] = improved;
                     let gain = worth(self.next_size(city, effects, &land)) - before;
                     land[index] = tile;
-                    if gain > 0 {
-                        jobs.push(Job {
-                            at: tile.at,
-                            improvement,
-                            rounds,
-                            gain,
-                        });
-                    }
+                    jobs.push(Job {
+                        at: tile.at,
+                        improvement,
+                        rounds,
+                        gain,
+                    });
                 }
             }
         }
+        self.prize_new_luxuries(&mut jobs, effects);
+        jobs.retain(|job| job.gain > 0);
         jobs.sort_by_key(|job| (-job.gain, job.at));
         jobs
     }

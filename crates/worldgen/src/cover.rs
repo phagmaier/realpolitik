@@ -138,14 +138,11 @@ pub(crate) fn cover(
                 .neighbors(at)
                 .any(|beside| relief.terrain[beside] != Terrain::Coast);
             TileDefinition {
-                at,
                 terrain,
                 climate,
                 feature,
                 yields: yields(terrain, climate, feature, is_shore),
-                improvement: None,
-                resource: None,
-                road: None,
+                ..TileDefinition::plain(at)
             }
         })
         .collect()

@@ -3,7 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use sim::{
     ActorId, Blocked, CityId, CityReport, Connection, Event, Hex, Improvement, LinkId, MapView,
-    Order, PopulationChange, Quantity, Refusal, Settlement, Unit, UnitId, UnitKind, World,
+    NaturalWonder, Order, PopulationChange, Quantity, Refusal, Settlement, Unit, UnitId, UnitKind,
+    World,
 };
 
 use crate::Session;
@@ -72,6 +73,8 @@ pub enum News {
         owner: ActorId,
         kind: UnitKind,
     },
+    SearchedRuins(String),
+    SawWonder(NaturalWonder),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,6 +90,7 @@ pub(crate) struct Journal {
     entries: Vec<Notice>,
     met: BTreeSet<ActorId>,
     cities: BTreeSet<Hex>,
+    wonders: BTreeSet<NaturalWonder>,
     contacts: BTreeSet<(ActorId, UnitId)>,
     routes: BTreeMap<CityId, Steps>,
 }
@@ -165,6 +169,11 @@ impl Journal {
                 .iter()
                 .filter_map(|(&at, seen)| seen.foreign_city.as_ref().map(|_| at))
                 .collect(),
+            wonders: map
+                .tiles
+                .values()
+                .filter_map(|seen| seen.tile.wonder)
+                .collect(),
             contacts: map.contacts.iter().map(|u| (u.owner, u.id)).collect(),
             routes: routes_in_use(world),
         })
@@ -214,6 +223,9 @@ impl Journal {
         if world.seat() == 0 {
             for event in &events {
                 match *event {
+                    Event::SearchedRuins { at, ref find, .. } => {
+                        self.push(round, at, News::SearchedRuins(find.clone()));
+                    }
                     Event::CityFounded { city, at } => {
                         self.push(round, at, News::Founded(city));
                         self.sightings(world.map(), round);
@@ -349,6 +361,13 @@ impl Journal {
             .retain(|&(owner, id)| map.contacts.iter().any(|u| (u.owner, u.id) == (owner, id)));
         for unit in &map.contacts {
             self.contact(round, unit.owner, unit.id, unit.kind, unit.at);
+        }
+        for (&at, seen) in &map.tiles {
+            if let Some(wonder) = seen.tile.wonder
+                && self.wonders.insert(wonder)
+            {
+                self.push(round, at, News::SawWonder(wonder));
+            }
         }
         let foreign = map.tiles.iter();
         let foreign = foreign.filter_map(|(&at, seen)| Some((at, seen, seen.foreign_owner?)));

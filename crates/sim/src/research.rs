@@ -92,6 +92,10 @@ impl Research {
         Ok(())
     }
 
+    pub(crate) fn receive(&mut self, science: Quantity) {
+        self.overflow = self.overflow + science;
+    }
+
     pub(crate) fn settle(
         &mut self,
         book: &Rulebook,

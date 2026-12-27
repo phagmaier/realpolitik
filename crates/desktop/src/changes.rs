@@ -1,4 +1,4 @@
-use sim::{CityView, Output, Prospect, Quantity, UnitKind, Yield};
+use sim::{CityView, Output, Prospect, Quantity, Rulebook, UnitKind, Yield};
 
 use crate::symbols::{self, Symbol};
 use crate::wording;
@@ -55,7 +55,7 @@ pub(crate) fn yields(before: &CityView, after: &CityView) -> Vec<Figure> {
         .collect()
 }
 
-pub(crate) fn promised(prospect: &Prospect) -> Vec<Figure> {
+pub(crate) fn promised(book: &Rulebook, prospect: &Prospect) -> Vec<Figure> {
     let Prospect {
         without,
         with,
@@ -77,7 +77,7 @@ pub(crate) fn promised(prospect: &Prospect) -> Vec<Figure> {
         let taken = spare.checked_sub(after.spare).filter(|&taken| taken > 0)?;
         Some(Figure {
             amount: format!("−{taken}"),
-            symbol: symbols::of_resource(resource),
+            symbol: symbols::of_resource(book, resource),
             name: wording::name(resource.id()),
         })
     });

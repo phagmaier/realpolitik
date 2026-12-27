@@ -110,10 +110,11 @@ fn open_places(view: &MapView, kind: UnitKind) -> Vec<Hex> {
         .map(|unit| unit.at)
         .chain(view.contacts.iter().map(|unit| unit.at))
         .collect();
-    let visible = view.visible.iter().copied();
-    visible
-        .filter(|at| !occupied.contains(at) && view.tiles[at].tile.terrain.land_cost().is_some())
-        .collect()
+    let is_open = |at: &Hex| {
+        let tile = view.tiles[at].tile;
+        tile.terrain.land_cost().is_some() && !tile.ruins && !occupied.contains(at)
+    };
+    view.visible.iter().copied().filter(is_open).collect()
 }
 
 fn take_nearest(places: &mut Vec<Hex>, to: Hex) -> Option<Hex> {

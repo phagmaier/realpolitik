@@ -13,6 +13,7 @@ use sim::{CityId, Hex, Journeys, Moves, Observation, Order, Rulebook, Unit, Unit
 
 use outlook::Outlook;
 
+pub use expansion::best_known_site;
 pub use memory::Memory;
 pub use scouting::where_to_look;
 pub use trace::{Choice, Decision, Goal};

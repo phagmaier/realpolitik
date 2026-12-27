@@ -7,7 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::naming::SECOND_CHOICE;
 use crate::resource::Deposit;
-use crate::{Improvement, Resource, ResourceKind, Terrain, UnitKind};
+use crate::{Climate, FEWEST_DEPOSITS, Improvement, Resource, ResourceKind, Terrain, UnitKind};
 
 #[derive(Clone, Debug)]
 pub struct Content {
@@ -41,11 +41,18 @@ pub(crate) enum Source {
     Improvement {
         terrain: Terrain,
         rounds: NonZeroU16,
+        #[serde(default)]
+        only_on_deposit: bool,
     },
     Road {
         rounds: NonZeroU16,
     },
     Resource(Deposit),
+    NaturalWonder {
+        terrain: Terrain,
+        climates: Vec<Climate>,
+    },
+    Ruins,
     Technology(Technology),
     Policy,
     Process,
@@ -108,6 +115,8 @@ pub enum Kind {
     Yield(Yield),
     Grant(Granted),
     Unlock(String),
+    Pay(Yield),
+    Chart,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -124,6 +133,7 @@ pub enum Yield {
 #[serde(rename_all = "snake_case")]
 pub enum Granted {
     Worker,
+    Citizen,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -192,7 +202,7 @@ impl Content {
         let sources = || file.entries.iter().map(|(id, entry)| (id, &entry.source));
         let resources = sources()
             .filter_map(|(id, source)| match source {
-                Source::Resource(deposit) => Some((Resource::named(id), *deposit)),
+                Source::Resource(deposit) => Some((Resource::named(id), deposit.clone())),
                 _ => None,
             })
             .collect();
@@ -243,15 +253,23 @@ impl Content {
                 }
                 if matches!(
                     entry.source,
-                    Source::Improvement { .. } | Source::Resource(_)
+                    Source::Improvement { .. } | Source::Resource(_) | Source::NaturalWonder { .. }
                 ) && (!matches!(effect.kind, Kind::Yield(_))
                     || !unconditional
                     || !matches!(effect.amount, Amount::Flat(1..)))
                 {
                     return Err(format!(
-                        "{}: improvements and resources need unconditional flat yields",
+                        "{}: improvements and resources need unconditional flat yields, as \
+                         natural wonders do",
                         path()
                     ));
+                }
+                if matches!(
+                    effect.kind,
+                    Kind::Pay(_) | Kind::Chart | Kind::Grant(Granted::Citizen)
+                ) && !matches!(entry.source, Source::Ruins)
+                {
+                    return Err(format!("{}.kind: only ruins hold this", path()));
                 }
                 if matches!(entry.source, Source::Process)
                     && (matches!(
@@ -300,6 +318,7 @@ impl Content {
             }
         }
         content.validate_graph()?;
+        content.check_ruins()?;
         content.validate_civilizations()?;
         Ok(content)
     }
@@ -458,12 +477,46 @@ impl Content {
                 Source::Process if entry.effects.is_empty() => {
                     return Err(format!("entries.{id}.effects: a process needs a yield"));
                 }
+                Source::NaturalWonder { terrain, .. } if terrain.land_cost().is_some() => {
+                    return Err(format!(
+                        "entries.{id}.source.natural_wonder.terrain: a unit could enter it"
+                    ));
+                }
+                Source::NaturalWonder { climates, .. } if climates.is_empty() => {
+                    return Err(format!(
+                        "entries.{id}.source.natural_wonder.climates: it needs a climate"
+                    ));
+                }
+                Source::NaturalWonder { .. } if entry.effects.is_empty() => {
+                    return Err(format!(
+                        "entries.{id}.effects: a natural wonder needs a yield"
+                    ));
+                }
                 Source::Resource(deposit) => {
-                    if !self.changes_yields(deposit.improvement) {
+                    let connected_by = self.entries.get(deposit.improvement.id());
+                    let Some(Source::Improvement { terrain, .. }) =
+                        connected_by.map(|entry| &entry.source)
+                    else {
                         return Err(format!(
                             "entries.{id}.source.resource.improvement: no improvement {:?}",
                             deposit.improvement.id()
                         ));
+                    };
+                    if let Some(found) = &deposit.found {
+                        let at = |field: &str, problem: &str| {
+                            Err(format!(
+                                "entries.{id}.source.resource.found.{field}: {problem}"
+                            ))
+                        };
+                        if found.climates.is_empty() {
+                            return at("climates", "it needs a climate");
+                        }
+                        if found.deposits < FEWEST_DEPOSITS {
+                            return at("deposits", "a world holds at least two");
+                        }
+                        if found.feature.is_some() && *terrain != Terrain::Plain {
+                            return at("feature", "only a plain can have one");
+                        }
                     }
                     if deposit.kind == ResourceKind::Bonus && entry.effects.is_empty() {
                         return Err(format!(

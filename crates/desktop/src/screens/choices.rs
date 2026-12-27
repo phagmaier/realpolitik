@@ -106,7 +106,8 @@ fn choice(app: &App, ui: &mut Ui, city: &CityView, product: Product, index: usiz
     let prospect = view
         .observation
         .preview_product(&view.book, city, product.id);
-    let figures = prospect.as_ref().map(changes::promised).unwrap_or_default();
+    let promised = |prospect| changes::promised(&view.book, prospect);
+    let figures = prospect.as_ref().map(promised).unwrap_or_default();
     let nothing_yet = figures.is_empty() && product.kind == ProductKind::Building;
     let nothing_yet = nothing_yet.then_some("no change yet");
     let mut words = vec![time.clone()];

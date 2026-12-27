@@ -1,5 +1,6 @@
 mod climate;
 mod cover;
+mod finds;
 mod grid;
 mod homelands;
 mod noise;
@@ -9,10 +10,14 @@ mod rivers;
 use std::fmt;
 use std::num::NonZeroU16;
 
-use sim::{Hex, MapDefinition, MapSize, Terrain};
+use sim::{Content, Hex, MapDefinition, MapSize, Terrain};
 
-use grid::{Grid, regions};
+use grid::{Grid, everywhere, regions};
 use noise::Streams;
+
+pub use finds::{
+    CLUSTER_RADIUS, DEPOSITS_PER_START, NATURAL_WONDERS, RUINS_FROM_START, WONDER_SPACING,
+};
 
 pub const ATTEMPTS: u32 = 20;
 pub const CONTINENT_SIZE: usize = 120;
@@ -60,6 +65,10 @@ pub enum Rule {
     Spacing,
     Neighbors,
     CityStates,
+    Wonders,
+    LuxuryKinds,
+    Luxuries,
+    Resources,
 }
 
 impl fmt::Display for Rule {
@@ -71,6 +80,10 @@ impl fmt::Display for Rule {
             Self::Spacing => "starts that do not overlap",
             Self::Neighbors => "another empire within a walk of every start",
             Self::CityStates => "room for every city-state",
+            Self::Wonders => "ground for the natural wonders",
+            Self::LuxuryKinds => "two kinds of luxury in the rules for every empire",
+            Self::Luxuries => "two different luxuries within reach of every start",
+            Self::Resources => "every resource somewhere and enough of them at every start",
         })
     }
 }
@@ -125,13 +138,13 @@ fn check_continents(map: &MapDefinition) -> Result<(), Rule> {
     }
 }
 
-fn attempt(plan: Plan, streams: Streams) -> Result<GeneratedWorld, Rule> {
+fn attempt(plan: Plan, content: &Content, streams: Streams) -> Result<GeneratedWorld, Rule> {
     let size = plan.size;
     let relief = relief::raise(size, streams);
     let weather = climate::form(size, &relief, streams);
     let rivers = rivers::run(size, &relief, &weather, streams);
     let tiles = cover::cover(size, relief, &weather, &rivers, streams);
-    let map = MapDefinition {
+    let mut map = MapDefinition {
         columns: size.columns,
         rows: size.rows,
         tiles,
@@ -139,8 +152,10 @@ fn attempt(plan: Plan, streams: Streams) -> Result<GeneratedWorld, Rule> {
     };
     check_continents(&map)?;
     let mut listed = map.tiles.iter();
-    let tiles = Grid::new(size, |_| *listed.next().expect("one tile per hex"));
+    let mut tiles = Grid::new(size, |_| *listed.next().expect("one tile per hex"));
     let placed = homelands::place(plan, &tiles, streams)?;
+    finds::place(size, &mut tiles, &placed, content, streams)?;
+    map.tiles = everywhere(size).map(|at| tiles[at]).collect();
     Ok(GeneratedWorld {
         seed: streams.seed,
         attempts: streams.attempt,
@@ -150,14 +165,14 @@ fn attempt(plan: Plan, streams: Streams) -> Result<GeneratedWorld, Rule> {
     })
 }
 
-pub fn generate(plan: Plan, seed: u64) -> Result<GeneratedWorld, Unsolvable> {
+pub fn generate(plan: Plan, content: &Content, seed: u64) -> Result<GeneratedWorld, Unsolvable> {
     let mut broken = Rule::Continents;
     for number in 1..=ATTEMPTS {
         let streams = Streams {
             seed,
             attempt: number,
         };
-        match attempt(plan, streams) {
+        match attempt(plan, content, streams) {
             Ok(world) => return Ok(world),
             Err(rule) => broken = broken.max(rule),
         }

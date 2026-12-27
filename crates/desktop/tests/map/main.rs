@@ -1,3 +1,4 @@
+mod finds;
 mod improvements;
 mod land;
 #[allow(dead_code)]

@@ -406,6 +406,14 @@ impl City {
         Quantity::whole(16 + 4 * i64::from(self.claims))
     }
 
+    pub(crate) fn receive_culture(&mut self, culture: Quantity) {
+        self.culture_stored = self.culture_stored + culture;
+    }
+
+    pub(crate) fn receive_citizens(&mut self, count: u32) {
+        self.population += count;
+    }
+
     pub(crate) fn claim(&mut self, tile: Hex) {
         self.territory.insert(tile);
         self.claims += 1;
@@ -425,7 +433,7 @@ impl City {
             .size
             .hexes_within(self.at, WORK_RADIUS)
             .filter(|&tile| self.can_claim(tile, view, cities))
-            .min_by_key(|&tile| tile_rank(rules.tile(tile)))
+            .min_by_key(|&tile| tile_rank(rules.book.with_deposit(rules.tile(tile))))
     }
 
     pub(crate) fn lock(&mut self, tile: Hex, size: MapSize) -> Result<(), Refusal> {

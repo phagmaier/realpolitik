@@ -74,6 +74,8 @@ impl Effects {
                         | Source::Improvement { .. }
                         | Source::Road { .. }
                         | Source::Resource(_)
+                        | Source::NaturalWonder { .. }
+                        | Source::Ruins
                         | Source::Process
                         | Source::Connection
                         | Source::Civilization(_)
@@ -136,6 +138,8 @@ impl Effects {
                 | Source::Improvement { .. }
                 | Source::Road { .. }
                 | Source::Resource(_)
+                | Source::NaturalWonder { .. }
+                | Source::Ruins
                 | Source::Process
                 | Source::Connection
                 | Source::Civilization(_),
@@ -209,6 +213,8 @@ impl Effects {
             | Source::Improvement { .. }
             | Source::Road { .. }
             | Source::Resource(_)
+            | Source::NaturalWonder { .. }
+            | Source::Ruins
             | Source::Process
             | Source::Civilization(_) => false,
             Source::Building { .. } => self.buildings(city).contains(id),

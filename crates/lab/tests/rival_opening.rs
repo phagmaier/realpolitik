@@ -10,7 +10,7 @@ use rivals::{Choice, Decision, Goal, Memory, Turn};
 use serde_json::{Value, json};
 use session::Session;
 use sim::{
-    Climate, Event, Hex, Order, Terrain, TileDefinition, UnitDefinition, UnitId, UnitKind, World,
+    Event, Hex, Order, Terrain, TileDefinition, UnitDefinition, UnitId, UnitKind, World,
     WorldDefinition, Yields,
 };
 
@@ -31,14 +31,9 @@ fn walled(seed: u64) -> WorldDefinition {
 
 fn uniform(terrain: Terrain, yields: Yields) -> BTreeMap<Hex, TileDefinition> {
     let tile = |at| TileDefinition {
-        at,
         terrain,
-        climate: Climate::default(),
-        feature: None,
         yields,
-        improvement: None,
-        resource: None,
-        road: None,
+        ..TileDefinition::plain(at)
     };
     whole_map().map(|at| (at, tile(at))).collect()
 }

@@ -1,5 +1,5 @@
 use eframe::egui::{Frame, Grid, Margin, ScrollArea, TextStyle, TextWrapMode, Ui, WidgetText};
-use sim::{Rulebook, Terrain, UnitKind, Yield};
+use sim::{ResourceKind, Rulebook, Terrain, UnitKind, Yield};
 
 use super::parts;
 use crate::symbols::{self, Symbol};
@@ -61,7 +61,7 @@ pub(crate) fn show(book: &Rulebook, ui: &mut Ui) {
             ui.label("With a city open, a yellow square marks a citizen you placed. + and − show where one would come and leave.");
             ui.label("A dotted route or outline crosses land out of sight, where a unit may have to stop early.");
             ui.label("Pale lines are roads. Connections shows roads in use thick, open ones thin, closed or damaged ones dashed.");
-            ui.label("Hatched land is out of sight, drawn as you last saw it. Dotted gray land is unexplored. Ringed marks are resources, dark once improved.");
+            ui.label("Hatched land is out of sight, as last seen. Dotted gray land is unexplored. Ringed marks are finds, dark once improved.");
         });
     });
 }
@@ -90,11 +90,31 @@ fn legend(book: &Rulebook, ui: &mut Ui) {
     ];
     let improvements = book
         .improvements()
-        .filter(|&kind| !book.is_road(kind))
+        .filter(|&kind| !book.is_road(kind) && !book.only_on_deposit(kind))
         .map(|kind| (symbols::of_improvement(kind), wording::title(kind.id())));
-    let resources = book
+    let strategic = book
         .resources()
-        .map(|kind| (symbols::of_resource(kind), wording::title(kind.id())));
+        .filter(|&kind| book.resource_kind(kind) == Some(ResourceKind::Strategic))
+        .map(|kind| {
+            let symbol = symbols::of_resource(book, kind);
+            (symbol, wording::title(kind.id()))
+        });
+    let has = |sought| {
+        let mut resources = book.resources();
+        resources.any(|kind| book.resource_kind(kind) == Some(sought))
+    };
+    let finds = [
+        (has(ResourceKind::Luxury), symbols::LUXURY, "Luxury"),
+        (has(ResourceKind::Bonus), symbols::BONUS, "Bonus resource"),
+        (
+            book.has_natural_wonders(),
+            symbols::NATURAL_WONDER,
+            "Natural wonder",
+        ),
+        (book.has_ruins(), symbols::RUINS, "Ruins"),
+    ];
+    let finds = finds.into_iter().filter(|&(exists, ..)| exists);
+    let finds = finds.map(|(_, symbol, name)| (symbol, name.into()));
     let terrain = terrain.map(|kind| (symbols::of_terrain(kind), wording::terrain(kind).into()));
     let units = units.map(|kind| (symbols::of_unit(kind), wording::unit(kind).into()));
     let citizen = (symbols::CITIZEN, "Citizen".into());
@@ -110,7 +130,7 @@ fn legend(book: &Rulebook, ui: &mut Ui) {
     let connections = connections.map(|(symbol, name)| (symbol, name.into()));
     let land = terrain.into_iter().chain(improvements);
     let people = units.into_iter().chain([citizen]);
-    let goods = yields.into_iter().chain(resources);
+    let goods = yields.into_iter().chain(strategic).chain(finds);
     entries(ui, land.chain(people).chain(goods).chain(connections));
 }
 

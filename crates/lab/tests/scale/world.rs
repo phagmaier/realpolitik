@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use session::{News, Notice, Session};
 use sim::{
-    ActorId, Climate, Hex, Improvement, MapDefinition, MapSize, Order, Resource, RivalDefinition,
+    ActorId, Hex, Improvement, MapDefinition, MapSize, Order, Resource, RivalDefinition,
     RoadCondition, Settler, Terrain, TileDefinition, UnitDefinition, UnitId, UnitKind, WORK_RADIUS,
     WorldDefinition, Yields, fingerprint,
 };
@@ -397,14 +397,12 @@ fn tile(at: Hex, owned: bool, center: bool) -> TileDefinition {
         _ => {}
     }
     TileDefinition {
-        at,
         terrain,
-        climate: Climate::default(),
-        feature: None,
         yields,
         improvement,
         resource: improvement.and_then(|_| deposit(at, terrain)),
         road: is_paved.then_some(RoadCondition::Complete),
+        ..TileDefinition::plain(at)
     }
 }
 

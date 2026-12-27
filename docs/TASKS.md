@@ -4,13 +4,14 @@
 
 ## Pickup
 
-- **Next: RP-025.** RP-027 and RP-031 are also unblocked. IDs name tasks; the order on this page is the order of work.
-- **Last done: RP-024** on 2026-12-26. One seed makes a whole [world](rules/world.md) with starts for eight empires and 16 city-states, and `lab generate` prints it. The [evidence](evidence/rp-024.md) has the figures for 200 seeds. The game still opens on the fixed map until RP-026.
-- **Last measured before RP-024:** the [turn wait](evidence/rp-023.md#turn-wait) and the [panning](evidence/rp-023.md#panning). Since then each tile also holds a climate and a feature. The late-game world has neither and decides as before, so expect little change; RP-026 measures again on a real world. Both need AC power.
+- **Next: RP-026.** RP-027, RP-031 and RP-049 are also unblocked. IDs name tasks; the order on this page is the order of work.
+- **Last done: RP-025** on 2026-12-26. Every generated world holds 40 resources, eight of twelve natural wonders, and [ruins](rules/finds.md) that pay the first visitor. The [evidence](evidence/rp-025.md) has the figures. The game still opens on the fixed map until RP-026.
+- **What would invalidate it:** a change to the generator, to what finds yield, or to how rivals value a site. Rerun `generate` and `discovery` after one. Rivals now value a new luxury, so `scenarios/rival.json`, which has deposits, plays differently than before RP-025.
+- **Last measured in RP-025:** the [turn wait and the panning](evidence/rp-025.md#speed), both on AC power, but on a late-game world without finds. RP-026 measures the wait on a real one.
 - **Owner build 1 is answered.** The [record](evidence/owner-build-1.md) traces every point to a task. Turn rhythm, city management and the map are the owner's high priorities; the atlas stays, but the world in it should come alive. The owner noticed nothing wrong.
 - **Known limit from RP-014:** a wider probe of seeds 200 to 299 passed the same checks except seed 206. There the other seat held 20 cities, and the rival stopped at two: its settler spent rounds 77 to 99 walking to better sites that proved taken, and never tried the one poor hill still open. Judge this with the rival's later strategy work, not by tuning to one seed.
 - **Known limit from RP-041:** a computer rival's scout does not [remember units that blocked it](evidence/rp-041.md#why-a-scout-remembers-rivals), so one unit parked in a pass can keep it walking to and fro. The player's scouts do remember. Give rivals the same memory with their later strategy work.
-- **Saves are format 11.** Older saves are refused.
+- **Saves are format 12.** Older saves are refused.
 - **Tests use frozen rules.** Tune [the shipped rules](../content/rules.json) freely; [the copy](../scenarios/rules/first-cities.json) keeps M1's examples as they were. A task that adds a rule extends the copy only if its tests need it there.
 - **Retired unstarted:** RP-001 to RP-008 on 2026-12-25, when the owner redirected the game toward Vox Populi. Their route fixture became RP-020. Do not reuse those IDs.
 - **Review boundary:** M1 is reviewed through `898a8b6a3c65b79e55914a251210dd4fbbca8aff`. M2's review starts after it, so it also covers the RP-017 fixes. Review to a fixed end revision, never a moving branch.
@@ -52,13 +53,8 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
 
 ### The world
 
-- [ ] **RP-025 — Fill the world with things to find.** No dependency. [Content targets](SPEC.md#content-targets).
-  - Place them by [climate and feature](rules/world.md#climate), and add the start rule on [two luxuries](rules/world.md#starts). The generator reads no content yet, so give `lab generate` the `--rules` option too. Weigh the [land's yields](rules/world.md#yields) again.
-  - Add all 40 resources with the improvements they need, 12 natural wonders, and ruins that reward the first visitor. Rivals explore for them and value sites by them. A find should give a reason to settle somewhere else.
-  - Check `generate` again on 200 seeds: two different luxuries within reach of every start, and every resource placed somewhere. A ruin pays one seat once, across saves and replays. Report how often a find in the first 50 rounds changes the best known city site; if it rarely does, change what there is to find. Nothing out of sight shows in a yield, preview or refusal.
-
 - [ ] **RP-026 — Start a new game.** Depends on RP-025. [Setup](SPEC.md#how-a-campaign-runs), [city-states](SPEC.md#city-states).
-  - Open on a setup screen with an optional seed, in place of the fixed opening. `campaign` in the `generate` check already seats eight empires on a generated world; move that into the session and add the city-states. City-states are seats that hold one city and develop it; they do not deal until M4. Name all eight empires and all 16 city-states, so that no two seats [share a civilization](SPEC.md#round-order).
+  - Open on a setup screen with an optional seed, in place of the fixed opening. `campaign` in `crates/lab/tests/common/generated.rs` already seats eight empires on a generated world; move that into the session and add the city-states. City-states are seats that hold one city and develop it; they do not deal until M4. Name all eight empires and all 16 city-states, so that no two seats [share a civilization](SPEC.md#round-order).
   - Check `cargo test -p lab --test campaign`: on five seeds, eight computer empires and 16 city-states play 100 rounds without a refused order, a stall or an empty queue, and a resumed game matches. In the window, start by pointer and by keyboard; a failed setup leaves the current game alone. Record the turn wait at round 100, the first on a real world.
 
 - [ ] **RP-047 — Find your way around a large world.** Depends on RP-026. [Minimap](SPEC.md#interface).
@@ -66,11 +62,11 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
   - Check `map`: a jump lands on the chosen hex anywhere on an 80 × 52 world, and unexplored land gives nothing away, not even its shape. Then rerun `full_size` with the minimap open.
 
 - [ ] **RP-048 — Weigh a city site.** Depends on RP-026. [City sites](SPEC.md#interface).
-  - Mark possible sites while a settler is selected, with the reasons for and against: known yields and resources, spacing, what a road could join, and what is still unknown. The rivals' site score is a starting point, but show the reasons rather than a bare score.
+  - Mark possible sites while a settler is selected, with the reasons for and against: known yields and resources, spacing, what a road could join, and what is still unknown. The rivals' site score is a starting point, and `best_known_site` in `crates/rivals` returns its favorite, but show the reasons rather than a bare score.
   - Check `cargo test -p desktop --test sites`: every reason agrees with what founding there then gives. Two worlds that differ only out of sight mark the same sites, and advice never uses the refusal of a hidden neighbor.
 
 - [ ] **RP-049 — Bring the land to life.** Depends on RP-025. [Atlas style](SPEC.md#interface).
-  - Draw land that joins up: [climates and features](rules/world.md#climate), varied woods and hills, coasts, roads, improvements in the landscape, cities that grow with their population, and better unexplored land. Until then only the hex panel tells a desert from a meadow. Begin with two or three rendered samples and let the owner choose. Final art stays in M8.
+  - Draw land that joins up: [climates and features](rules/world.md#climate), varied woods and hills, coasts, roads, improvements in the landscape, cities that grow with their population, and better unexplored land. Until then only the hex panel tells a desert from a meadow or wine from silk. Begin with two or three rendered samples and let the owner choose. Final art stays in M8.
   - Check `map` again: every kind of land, improvement and city size can be told apart in grayscale, labels keep their contrast on all of them, and drawing takes nothing from the game's random numbers. Then rerun `full_size`.
 
 ### The economy
@@ -80,7 +76,7 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
   - Check `cargo test -p lab --test treasury`: a shortfall suspends spending in the displayed order, then disbands one unit a round until solvent, never blocks the end of a turn and never leaves a debt. An investment cannot be made twice, even across a save or a changed queue.
 
 - [ ] **RP-028 — Give citizens reasons to be unhappy.** Depends on RP-027. [Happiness](SPEC.md#happiness).
-  - Compare each city with public world medians. Add isolation and starvation, and let luxuries and buildings answer them. Name a cause and a remedy for every unhappy citizen. Rivals then weigh unhappiness itself, in place of the fixed value a [road](SPEC.md#opening-economy) gives it now. Rebels and defecting cities wait for combat in M3.
+  - Compare each city with public world medians. Add isolation and starvation, and let luxuries and buildings answer them. Name a cause and a remedy for every unhappy citizen. Rivals then weigh unhappiness itself, in place of the fixed values that a [road](SPEC.md#opening-economy) and a [new luxury](rules/finds.md#computer-rivals) give it now. `discovery` reports what that does to where they settle. Rebels and defecting cities wait for combat in M3.
   - Check `cargo test -p lab --test happiness`: every row of the spec's table; each need and local cause alone; and the closed pass, which moves the score only while it is closed. All seats see the same medians. A rival below 50 changes what it builds or where it settles.
 
 - [ ] **RP-029 — Celebrate.** Depends on RP-028. [Golden ages](SPEC.md#golden-ages-and-great-people).
@@ -98,7 +94,7 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
 ### Knowledge and government
 
 - [ ] **RP-031 — Design the technology graph.** No dependency. [Technology](SPEC.md#technology), [pacing](SPEC.md#pacing).
-  - Write `docs/rules/technology.md`: 80 entries in eight eras, with prerequisites, what each unlocks and a cost curve that fits the pacing table. Mark what M2 builds. Original names and structure, inside the [license boundary](research/strategy-games.md#license-boundary).
+  - Write `docs/rules/technology.md`: 80 entries in eight eras, with prerequisites, what each unlocks and a cost curve that fits the pacing table. Mark what M2 builds. Decide which technology reveals coal, oil and uranium, which [show from the start](rules/finds.md#deposits) for now, and where the five improvements that need a deposit belong. Original names and structure, inside the [license boundary](research/strategy-games.md#license-boundary).
   - Check `cargo test -p sim --test technology_design`, which reads the table: 80 distinct IDs, no cycle or missing reference, every entry unlocks something, nothing is unlocked twice, and most entries after the first era need two or more others.
 
 - [ ] **RP-032 — Reach the classical era.** Depends on RP-026, RP-030 and RP-031. [Pacing](SPEC.md#pacing).

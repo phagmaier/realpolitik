@@ -1,4 +1,5 @@
 mod checkpoint;
+mod ruins;
 
 pub use checkpoint::{Checkpoint, fingerprint};
 
@@ -22,7 +23,7 @@ use crate::resource::Holder;
 use crate::{
     ActorId, Connection, Content, Effects, Improved, Improvement, KnownLink, Ledger, Link, LinkId,
     Moves, PassageRight, ProductKind, Project, Quantity, ResearchReport, Resource, RoadCondition,
-    Rulebook, SeenTile, Stocks, Unit, UnitDefinition,
+    Rulebook, SeenTile, Stocks, TileDefinition, Unit, UnitDefinition,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +76,11 @@ pub enum Event {
         spent: Moves,
         remaining: Moves,
         stopped_before: Option<Hex>,
+    },
+    SearchedRuins {
+        unit: UnitId,
+        at: Hex,
+        find: String,
     },
     CityFounded {
         city: CityId,
@@ -173,6 +179,7 @@ pub enum Refusal {
     AlreadyImproved(Hex),
     NoSuchImprovement(Improvement),
     WrongTerrain(Hex),
+    NoDeposit(Hex),
     YieldLimit(Hex),
     NoSuchLink(LinkId),
     NotController(LinkId),
@@ -241,6 +248,9 @@ impl fmt::Display for Refusal {
                 write!(formatter, "there is no improvement {:?}", improvement.id())
             }
             Refusal::WrongTerrain(at) => write!(formatter, "unsuitable terrain at {at}"),
+            Refusal::NoDeposit(at) => {
+                write!(formatter, "{at} has no deposit that it would connect")
+            }
             Refusal::YieldLimit(at) => write!(formatter, "improvement exceeds yield limit at {at}"),
             Refusal::NoSuchLink(link) => write!(formatter, "you know of no link {link}"),
             Refusal::NotController(link) => write!(formatter, "you do not control link {link}"),
@@ -274,6 +284,8 @@ pub struct Position<'a> {
     seat: usize,
     actors: Cow<'a, [Actor]>,
     improvements: Vec<Improved>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    searched_ruins: BTreeSet<Hex>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     roads: Vec<Road>,
     #[serde(default, skip_serializing_if = "Rights::is_empty")]
@@ -472,6 +484,7 @@ impl World {
                 .iter()
                 .map(|(&at, &improvement)| Improved { at, improvement })
                 .collect(),
+            searched_ruins: self.rules.searched_ruins.clone(),
             roads: self
                 .rules
                 .roads()
@@ -514,6 +527,12 @@ impl World {
         if let Some(at) = initial.iter().find(|&&at| rules.tile(at).road.is_none()) {
             return Err(format!("the saved road at {at} is missing"));
         }
+        for at in position.searched_ruins {
+            if !rules.empty_ruins(at) {
+                return Err(format!("invalid saved ruins at {at}: none were there"));
+            }
+        }
+        let mut improved = BTreeSet::new();
         for change in position.improvements {
             let invalid =
                 |problem| format!("invalid saved improvement at {}: {problem}", change.at);
@@ -523,7 +542,21 @@ impl World {
             if rules.book.is_road(change.improvement) {
                 return Err(invalid(Refusal::NoSuchImprovement(change.improvement)));
             }
+            if !improved.insert(change.at) {
+                return Err(format!(
+                    "saved improvement at {} is listed twice",
+                    change.at
+                ));
+            }
             rules.improve(change).map_err(invalid)?;
+        }
+        let is_used = |tile: &&TileDefinition| tile.improvement.is_some() || tile.road.is_some();
+        let mut untouched = rules.tiles.values().filter(|tile| tile.ruins);
+        if let Some(tile) = untouched.find(is_used) {
+            return Err(format!(
+                "nobody has searched the saved ruins at {}",
+                tile.at
+            ));
         }
         let mut stacks = BTreeMap::<Hex, Vec<(ActorId, UnitKind)>>::new();
         let mut owned = BTreeSet::new();
@@ -546,6 +579,12 @@ impl World {
                 {
                     return Err(format!(
                         "invalid saved unit {}: {} is occupied",
+                        unit.id.0, unit.at
+                    ));
+                }
+                if rules.tile(unit.at).ruins {
+                    return Err(format!(
+                        "invalid saved unit {}: nobody has searched the ruins at {}",
                         unit.id.0, unit.at
                     ));
                 }
@@ -595,7 +634,9 @@ impl World {
             }
             let is_rival = |it| it != map.actor && definition.seats().any(|seat| seat == it);
             for (&at, seen) in &map.tiles {
-                let never_laid = seen.tile.road.is_some() && rules.tile(at).road.is_none();
+                let tile = rules.tile(at);
+                let never_laid = seen.tile.road.is_some() && tile.road.is_none();
+                let had_ruins = tile.ruins || rules.searched_ruins.contains(&at);
                 let problem = if !rules.size.contains(at) {
                     Some("off the map")
                 } else if never_laid {
@@ -604,6 +645,12 @@ impl World {
                     Some("seen in no round so far")
                 } else if seen.foreign_owner.is_some_and(|owner| !is_rival(owner)) {
                     Some("no such foreign owner")
+                } else if seen.tile.resource != tile.resource {
+                    Some("wrong resource")
+                } else if seen.tile.wonder != tile.wonder {
+                    Some("wrong natural wonder")
+                } else if seen.tile.ruins && !had_ruins || !seen.tile.ruins && tile.ruins {
+                    Some("wrong ruins")
                 } else {
                     None
                 };
@@ -614,12 +661,6 @@ impl World {
                     .book
                     .check_improvement(&seen.tile)
                     .map_err(|e| format!("invalid saved memory of {}: {e}", seen.tile.at))?;
-                if seen.tile.resource != rules.tile(seen.tile.at).resource {
-                    return Err(format!(
-                        "invalid saved memory of {}: wrong resource",
-                        seen.tile.at
-                    ));
-                }
             }
             let exploration = &mut actor.exploration;
             exploration.update_sight(&rules, &actor.empire.cities);
@@ -772,6 +813,7 @@ impl World {
             let seen = exploration.view.tiles.entry(at);
             let seen = seen.or_insert_with(|| now.clone());
             seen.tile.road = now.tile.road;
+            seen.tile.ruins &= now.tile.road.is_none() && now.foreign_city.is_none();
             seen.foreign_owner = now.foreign_owner;
             seen.foreign_city = now.foreign_city;
         }
@@ -853,7 +895,7 @@ impl World {
     ) -> Result<Vec<Event>, Refusal> {
         let actor = &mut self.actors[self.seat];
         match order {
-            Order::Move { unit, path } => Ok(vec![self.move_unit(*unit, path, step)?]),
+            Order::Move { unit, path } => self.move_unit(*unit, path, step),
             Order::FoundCity { settler } => {
                 let (city, at) = actor.found_city(*settler, &self.naming[self.seat])?;
                 self.rules.set_road(at, Some(RoadCondition::Complete));

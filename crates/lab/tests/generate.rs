@@ -9,20 +9,21 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 
 use common::frontier::play_human;
-use common::{RULES, assert_rejected, results, run_text};
+use common::generated::{SHIPPED, campaign};
+use common::{assert_rejected, results, run_text};
 use rivals::Memory;
 use serde_json::{Value, json};
 use session::Session;
 use sim::{
-    ActorId, CITY_SPACING, Climate, Feature, Hex, MapSize, RivalDefinition, Settler, Terrain,
-    TileDefinition, UnitDefinition, UnitId, UnitKind, WORK_RADIUS, WorldDefinition, Yields,
+    CITY_SPACING, Climate, Content, Feature, Hex, MapSize, Resource, ResourceKind, Terrain,
+    TileDefinition, WORK_RADIUS,
 };
 use worldgen::{
     ATTEMPTS, CONTINENT_SIZE, GeneratedWorld, Homeland, Plan, Rule, generate, landmasses,
 };
 
 const SEEDS: u64 = 200;
-const HUMAN: ActorId = ActorId(1);
+const SEEDS_WITH_FINDS_OUT_OF_REACH: [u64; 4] = [950, 980, 1071, 1135];
 const SETTLING_ROUNDS: u32 = 10;
 const SEAT_BIAS_PERCENT: u32 = 2;
 
@@ -98,7 +99,6 @@ fn check_starts(world: &GeneratedWorld) {
         (8, 16),
         "seed {seed}"
     );
-    let cities_of = |home: &Homeland| [&[home.start][..], &home.sites].concat();
     let homes = world.empires.iter().flat_map(cities_of);
     let cities: Vec<_> = homes.chain(world.city_states.iter().copied()).collect();
     assert_eq!(cities.len(), 8 * 4 + 16);
@@ -147,6 +147,124 @@ fn check_starts(world: &GeneratedWorld) {
             others.iter().any(|other| steps.contains_key(other)),
             "seed {seed}: {start} is alone"
         );
+    }
+}
+
+fn cities_of(home: &Homeland) -> Vec<Hex> {
+    [&[home.start][..], &home.sites].concat()
+}
+
+fn check_finds(world: &GeneratedWorld, content: &Content) {
+    let atlas = Atlas::new(world);
+    let seed = world.seed;
+    let homes = world.empires.iter().flat_map(cities_of);
+    let cities: Vec<_> = homes.chain(world.city_states.iter().copied()).collect();
+    let is_shore_of = |climates: &[Climate], at| {
+        let mut beside = atlas.size.neighbors(at).map(|beside| atlas.tiles[&beside]);
+        beside.any(|tile| tile.terrain != Terrain::Coast && climates.contains(&tile.climate))
+    };
+    let reached: BTreeSet<_> = world
+        .empires
+        .iter()
+        .flat_map(|home| atlas.steps_from(home.start).into_keys())
+        .collect();
+    let mut deposits = BTreeMap::<Resource, Vec<Hex>>::new();
+    let mut wonders = Vec::new();
+    let mut ruins = Vec::new();
+    for (&at, tile) in &atlas.tiles {
+        let finds = [tile.resource.is_some(), tile.wonder.is_some(), tile.ruins];
+        assert!(finds.into_iter().filter(|&it| it).count() <= 1, "{at}");
+        if finds.contains(&true) {
+            assert!(!cities.contains(&at), "seed {seed}: a find under a city");
+        }
+        if let Some(resource) = tile.resource {
+            deposits.entry(resource).or_default().push(at);
+        }
+        wonders.extend(tile.wonder.map(|wonder| (at, wonder)));
+        ruins.extend(tile.ruins.then_some(at));
+    }
+
+    let of_kind = |kind| content.occurrences().filter(|it| it.kind == kind).count();
+    assert_eq!(of_kind(ResourceKind::Bonus), 10);
+    assert_eq!(of_kind(ResourceKind::Luxury), 24);
+    assert_eq!(of_kind(ResourceKind::Strategic), 6);
+    assert_eq!(content.landmarks().count(), 12);
+
+    let mut luxuries = BTreeSet::new();
+    for occurrence in content.occurrences() {
+        let name = occurrence.resource.id();
+        let places = deposits.get(&occurrence.resource);
+        let places = places.unwrap_or_else(|| panic!("seed {seed}: no {name}"));
+        assert!((2..=occurrence.deposits).contains(&places.len()), "{name}");
+        let on_foot = places.iter().filter(|&at| reached.contains(at)).count();
+        assert!(on_foot >= 2, "seed {seed}: nobody can walk to {name}");
+        for &at in places {
+            let (tile, habitat) = (atlas.tiles[&at], occurrence.habitat);
+            assert_eq!(tile.terrain, habitat.terrain, "seed {seed}: {name}");
+            assert!(habitat.climates.contains(&tile.climate), "{name} at {at}");
+            assert!(habitat.feature.is_none() || tile.feature == habitat.feature);
+        }
+        if occurrence.kind == ResourceKind::Luxury {
+            luxuries.insert(occurrence.resource);
+            let widest = places
+                .iter()
+                .flat_map(|one| places.iter().map(|it| it.distance(*one)));
+            assert!(widest.max() <= Some(16), "seed {seed}: scattered {name}");
+        }
+    }
+    for home in &world.empires {
+        let start = home.start;
+        let walk = atlas.steps_from(start);
+        let connectable = |city: Hex| {
+            let around = atlas.size.hexes_within(city, WORK_RADIUS);
+            let around = around.filter(|at| walk.contains_key(at));
+            around.filter_map(|at| atlas.tiles[&at].resource)
+        };
+        let near: Vec<_> = connectable(start).collect();
+        assert!((4..=8).contains(&near.len()), "seed {seed}: {start}");
+        let own: BTreeSet<_> = near
+            .into_iter()
+            .filter(|it| luxuries.contains(it))
+            .collect();
+        let others = home.sites.into_iter().flat_map(connectable);
+        let others: BTreeSet<_> = others.filter(|it| luxuries.contains(it)).collect();
+        let has_two = own
+            .iter()
+            .any(|one| others.iter().any(|other| other != one));
+        assert!(has_two, "seed {seed}: {start} has {own:?}, then {others:?}");
+    }
+
+    assert_eq!(wonders.len(), 8, "seed {seed}: natural wonders");
+    let far_from =
+        |at: Hex, others: &[Hex], least| others.iter().all(|it| it.distance(at) >= least);
+    for (index, &(at, wonder)) in wonders.iter().enumerate() {
+        let landmark = content.landmarks().find(|it| it.wonder == wonder).unwrap();
+        let (tile, habitat) = (atlas.tiles[&at], landmark.habitat);
+        assert_eq!(
+            (tile.terrain, tile.yields),
+            (habitat.terrain, landmark.yields)
+        );
+        assert!(
+            tile.terrain == Terrain::Mountain && habitat.climates.contains(&tile.climate)
+                || tile.terrain == Terrain::Coast && is_shore_of(habitat.climates, at)
+        );
+        let earlier = &wonders[..index];
+        assert!(earlier.iter().all(|(other, _)| other.distance(at) >= 10));
+        assert!(earlier.iter().all(|&(_, other)| other != wonder));
+        assert!(far_from(at, &cities, 4), "seed {seed}: {wonder:?} is taken");
+        let mut beside = atlas.size.neighbors(at);
+        assert!(
+            beside.any(|it| reached.contains(&it) && far_from(it, &cities, 4)),
+            "seed {seed}: nobody can settle beside {wonder:?}"
+        );
+    }
+
+    let starts: Vec<_> = world.empires.iter().map(|home| home.start).collect();
+    let land = atlas.tiles.values();
+    let land = land.filter(|tile| tile.terrain != Terrain::Coast).count();
+    assert_eq!(ruins.len(), land / 50, "seed {seed}: ruins");
+    for at in ruins {
+        assert!(reached.contains(&at) && far_from(at, &starts, 4), "{at}");
     }
 }
 
@@ -243,6 +361,7 @@ struct Survey {
     worth: Vec<u32>,
     climates: usize,
     features: BTreeSet<Feature>,
+    deposits: usize,
 }
 
 fn survey(world: &GeneratedWorld) -> Survey {
@@ -269,6 +388,7 @@ fn survey(world: &GeneratedWorld) -> Survey {
         worth,
         climates: climates.len(),
         features: tiles.iter().filter_map(|tile| tile.feature).collect(),
+        deposits: tiles.iter().filter(|tile| tile.resource.is_some()).count(),
     }
 }
 
@@ -285,6 +405,7 @@ fn report(name: &str, surveys: &[Survey], value: impl Fn(&Survey) -> usize) {
 
 #[test]
 fn two_hundred_seeds_meet_every_start_rule() {
+    let content = Content::load(SHIPPED).unwrap();
     let next = AtomicU64::new(1);
     let workers = thread::available_parallelism().map_or(1, |count| count.get());
     let mut surveys: Vec<_> = thread::scope(|scope| {
@@ -295,9 +416,11 @@ fn two_hundred_seeds_meet_every_start_rule() {
                 if seed > SEEDS {
                     return surveys;
                 }
-                let world = generate(Plan::STANDARD, seed).unwrap_or_else(|e| panic!("{e}"));
+                let world =
+                    generate(Plan::STANDARD, &content, seed).unwrap_or_else(|e| panic!("{e}"));
                 check_land(&world);
                 check_starts(&world);
+                check_finds(&world, &content);
                 check_rivers(&world);
                 surveys.push(survey(&world));
             }
@@ -318,6 +441,7 @@ fn two_hundred_seeds_meet_every_start_rule() {
     });
     report("climates", &surveys, |it| it.climates);
     report("features", &surveys, |it| it.features.len());
+    report("deposits", &surveys, |it| it.deposits);
     report("attempts", &surveys, |it| it.attempts as usize);
     let seats: Vec<u32> = (0..Plan::STANDARD.empires)
         .map(|seat| surveys.iter().map(|it| it.worth[seat]).sum())
@@ -351,8 +475,9 @@ fn a_seed_always_prints_the_same_world() {
     let first = printed("5");
     assert_eq!(first, printed("5"));
     assert_ne!(first, printed("6"));
-    let world = generate(Plan::STANDARD, 5).unwrap();
-    assert_eq!(world, generate(Plan::STANDARD, 5).unwrap());
+    let content = Content::load(SHIPPED).unwrap();
+    let world = generate(Plan::STANDARD, &content, 5).unwrap();
+    assert_eq!(world, generate(Plan::STANDARD, &content, 5).unwrap());
 
     let (summary, drawing) = first.split_once("rivers\n\n").unwrap();
     let land = world.map.tiles.iter();
@@ -369,6 +494,15 @@ fn a_seed_always_prints_the_same_world() {
     }
     for (&at, mark) in world.city_states.iter().zip('A'..) {
         assert_eq!(marked(at), Some(mark));
+    }
+}
+
+#[test]
+fn every_promised_find_can_be_reached_on_foot() {
+    let content = Content::load(SHIPPED).unwrap();
+    for seed in SEEDS_WITH_FINDS_OUT_OF_REACH {
+        let world = generate(Plan::STANDARD, &content, seed).unwrap();
+        check_finds(&world, &content);
     }
 }
 
@@ -411,8 +545,15 @@ fn a_layout_without_a_solution_stops_and_names_the_seed_and_the_rule() {
             },
             Rule::CityStates,
         ),
+        (
+            Plan {
+                empires: 13,
+                ..standard
+            },
+            Rule::LuxuryKinds,
+        ),
     ] {
-        let failure = generate(plan, 7).unwrap_err();
+        let failure = generate(plan, &Content::load(SHIPPED).unwrap(), 7).unwrap_err();
         assert_eq!(
             (failure.seed, failure.attempts, failure.broken),
             (7, ATTEMPTS, rule)
@@ -420,61 +561,10 @@ fn a_layout_without_a_solution_stops_and_names_the_seed_and_the_rule() {
     }
 }
 
-fn campaign(world: &GeneratedWorld) -> WorldDefinition {
-    let atlas = Atlas::new(world);
-    let starts = world.empires.iter().map(|home| home.start);
-    let units = starts.zip(1..).flat_map(|(start, seat)| {
-        let mut beside = atlas.size.neighbors(start);
-        let scout = beside.find(|&at| atlas.is_open(at)).unwrap();
-        [
-            (1, UnitKind::Settler, start),
-            (2, UnitKind::Warrior, start),
-            (3, UnitKind::Scout, scout),
-        ]
-        .map(|(id, kind, at)| UnitDefinition {
-            id: UnitId(id),
-            owner: ActorId(seat),
-            kind,
-            at,
-        })
-    });
-    let mut units = units.collect::<Vec<_>>().into_iter();
-    let settler = units.next().unwrap();
-    let rivals = (2..=world.empires.len() as u32).map(|seat| RivalDefinition {
-        actor: ActorId(seat),
-        civilization: None,
-        computer: true,
-        sources: Vec::new(),
-    });
-    WorldDefinition {
-        seed: world.seed,
-        map: world.map.clone(),
-        city_center: Yields {
-            food: 3,
-            production: 2,
-            gold: 1,
-            science: 2,
-            culture: 1,
-        },
-        buildings: Vec::new(),
-        sources: Vec::new(),
-        rivals: rivals.collect(),
-        settler: Settler {
-            id: settler.id,
-            at: settler.at,
-        },
-        actor: HUMAN,
-        civilization: None,
-        units: units.collect(),
-        cities: Vec::new(),
-        passage_rights: Vec::new(),
-    }
-}
-
 #[test]
 fn empires_settle_a_generated_world_and_a_save_keeps_its_land() {
-    let world = generate(Plan::STANDARD, 11).unwrap();
-    let mut game = Session::new(campaign(&world), RULES).unwrap();
+    let world = generate(Plan::STANDARD, &Content::load(SHIPPED).unwrap(), 11).unwrap();
+    let mut game = Session::new(campaign(&world, true), SHIPPED).unwrap();
     let mut memory = Memory::default();
     while game.world().round() <= SETTLING_ROUNDS {
         play_human(&mut game, &mut memory);
@@ -487,15 +577,16 @@ fn empires_settle_a_generated_world_and_a_save_keeps_its_land() {
 
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("generated.json");
     game.save(&path).unwrap();
-    let loaded = Session::load(&path, RULES).unwrap();
+    let loaded = Session::load(&path, SHIPPED).unwrap();
     let seen = loaded.world().observe();
     assert_eq!(seen, game.world().observe());
     let atlas = Atlas::new(&world);
     for (at, tile) in &seen.map.tiles {
         let (tile, made) = (&tile.tile, atlas.tiles[at]);
         assert_eq!((tile.climate, tile.feature), (made.climate, made.feature));
+        assert_eq!((tile.resource, tile.wonder), (made.resource, made.wonder));
     }
-    loaded.replay(RULES).unwrap();
+    loaded.replay(SHIPPED).unwrap();
 }
 
 #[test]

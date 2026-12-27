@@ -4,6 +4,7 @@ mod content;
 mod definition;
 mod effects;
 mod exploration;
+mod finds;
 mod hex;
 mod improvement;
 mod interned;
@@ -31,6 +32,7 @@ pub use definition::{
 };
 pub use effects::{Effects, Ledger, LedgerLine, Output, Situation};
 pub use exploration::{ActorId, MapView, Observation, SeenTile, Unit, UnitDefinition, UnitKind};
+pub use finds::{FEWEST_DEPOSITS, Habitat, Landmark, NaturalWonder, Occurrence};
 pub use hex::{Hex, MapSize};
 pub use improvement::{Improved, Improvement};
 pub use movement::{Journeys, MovePreview};

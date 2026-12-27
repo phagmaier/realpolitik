@@ -58,6 +58,12 @@ A `road` entry gives only the rounds a hex takes. There can be one, it needs an 
 
 A `resource` entry names its kind (`bonus`, `luxury` or `strategic`) and the improvement that connects it. Its flat yields join that improvement's own when the work finishes on a deposit. A training entry may name one strategic resource as `needs`, and each unit kind has at most one training entry, so the unit's kind says [what it occupies](../rules/resources.md#who-can-use-it).
 
+An improvement marked `only_on_deposit` can be built only where it connects a deposit. A resource's `found` lists the climates it occurs in, any feature it needs and how many deposits a world should hold. The ground follows from the improvement that connects it. Only the generator reads `found`; a scenario puts a deposit wherever that improvement can stand.
+
+A `natural_wonder` entry gives its ground, mountain or coast, and its climates. Its effects are flat yields that its hex has from the start.
+
+A `ruins` entry is one thing that ruins may hold. It has one effect, paid to whoever enters: `{"pay": "gold"}` adds to a store once, where `yield` would add to every settlement; `chart` shows the land within so many hexes; `{"grant": "citizen"}` adds to the capital. One entry must pay gold, so that there is always something any finder can use. [Things to find](../rules/finds.md#ruins) says who gets what.
+
 A `connection` entry applies to each city that [reaches its capital over links](../rules/passage.md#what-a-connection-pays). It may only change yields. An effect counts the city's citizens in whole groups through `"per": {"citizens": 3}`.
 
 A project records its worker, hex, improvement and rounds left. On completion add the entry's yields to the tile as it is then, once. A save lists each finished improvement as a hex and an ID, never the resulting yields, so a feature that changed the same hex survives. It lists every road with its condition, those from the setup included, because damage can change them. A fixture tile's yields already include any listed `improvement`; it belongs to the setup and is not saved as a change.

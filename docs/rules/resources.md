@@ -12,13 +12,14 @@ Some hexes hold a **deposit** of a resource. Vox Populi adds every improved depo
 
 A resource is a [content entry](../adr/0002-content-effects.md#first-content-file) that names its kind, the improvement that connects it and the yields its hex gains with that improvement. The [content targets](../SPEC.md#content-targets) say how many there will be.
 
-These yields are starting values. Wheat and iron add half of what their improvement gives by itself, enough to pick that hex first without making a single field decide where to settle. Silver adds a little more because gold buys less than food or production. Weigh them again when [the world is generated](../SPEC.md#content-targets) with all its deposits.
+[Things to find](finds.md) lists all 40 and says where they lie. These yields are starting values. Wheat and iron add half of what their improvement gives by itself, enough to pick that hex first without making a single field decide where to settle. Silver adds a little more because gold buys less than food or production. The other resources follow the same scale: 1 or 2 more for a bonus, 2 for a luxury, and up to 3 for what no unit needs yet.
 
 ## Connecting a deposit
 
 - One deposit supplies one unit of its resource. It counts from the settlement that finishes the right improvement on it, whether or not a citizen works the hex.
 - It belongs to the city whose land it lies on. Land nobody owns supplies nobody.
 - A city standing on a deposit uses it without an improvement, once its empire can build that improvement. Otherwise founding on iron would waste it. The city center's yields stay the same.
+- The right improvement can [replace another](finds.md#deposits) that was there first.
 - A deposit shows as soon as its hex has been seen. No technology reveals it yet. The map rings it, and fills the mark once the right improvement stands there.
 - A setup lists a deposit as `"resource": "iron"` on a tile. As with improvements, the tile's listed yields already include everything on it.
 
@@ -59,4 +60,4 @@ Every report lists, for each city, the supply, use, spare amount and shortage of
 
 ## Computer rivals
 
-A rival values the yields a deposit adds, so it improves a wheat field before an ordinary one. It trains no soldiers until they can fight in M3: until then one would give nothing back for its production.
+A rival values the yields a deposit adds, so it improves a wheat field before an ordinary one. A new kind of luxury [counts extra](finds.md#computer-rivals). It trains no soldiers until they can fight in M3: until then one would give nothing back for its production.

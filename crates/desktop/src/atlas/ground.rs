@@ -130,28 +130,36 @@ impl Atlas<'_> {
         if !self.shows_glyphs() {
             return;
         }
-        let improvement = seen.tile.improvement;
-        let resource = seen.tile.resource.filter(|_| !self.has_city(hex));
+        let tile = &seen.tile;
         let book = &self.scene.view.book;
-        let (symbol, fill, ink) = match (resource, improvement) {
-            (Some(resource), Some(_)) if book.connected_by(resource) == improvement => {
-                (symbols::of_resource(resource), theme::INK, theme::PAPER)
-            }
-            (Some(resource), None) => (symbols::of_resource(resource), theme::PAPER, theme::INK),
-            (_, Some(improvement)) => (
-                symbols::of_improvement(improvement),
-                theme::PAPER,
-                theme::INK,
-            ),
-            (None, None) => return,
+        let waiting = (theme::PAPER, theme::INK);
+        let resource = tile.resource.filter(|_| !self.has_city(hex));
+        let is_find = resource.is_some() || tile.wonder.is_some() || tile.ruins;
+        let (symbol, (fill, ink)) = if let Some(resource) = resource {
+            let is_connected = tile.improvement.is_some_and(|by| book.connects(by, tile));
+            let colors = if is_connected {
+                (theme::INK, theme::PAPER)
+            } else {
+                waiting
+            };
+            (symbols::of_resource(book, resource), colors)
+        } else if tile.wonder.is_some() {
+            (symbols::NATURAL_WONDER, waiting)
+        } else if tile.ruins {
+            (symbols::RUINS, waiting)
+        } else if let Some(improvement) = tile.improvement {
+            (symbols::of_improvement(improvement), waiting)
+        } else {
+            return;
         };
         let visible = self.map().visible.contains(&hex);
         let shade = |color: Color32| if visible { color } else { faded(color) };
         let at = self.place.offset(hex, 0.0, FOOT_ROW);
         let radius = self.place.radius * 0.18;
-        let edge = match resource {
-            Some(_) => Stroke::new((radius * 0.2).max(1.0), shade(theme::INK)),
-            None => Stroke::NONE,
+        let edge = if is_find {
+            Stroke::new((radius * 0.2).max(1.0), shade(theme::INK))
+        } else {
+            Stroke::NONE
         };
         self.painter.circle(at, radius * 1.35, shade(fill), edge);
         symbols::draw(self.painter, symbol, at, radius, shade(ink));

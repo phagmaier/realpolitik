@@ -8,8 +8,8 @@ use crate::exploration::{ActorId, Exploration, UnitDefinition};
 use crate::hex::{Hex, MapSize};
 use crate::naming::Naming;
 use crate::{
-    CITY_SPACING, CityId, Content, Effects, Improved, Improvement, PassageRight, Refusal, Resource,
-    RoadCondition, Rulebook, WORK_RADIUS,
+    CITY_SPACING, CityId, Content, Effects, Improved, Improvement, NaturalWonder, PassageRight,
+    Refusal, Resource, RoadCondition, Rulebook, WORK_RADIUS,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,7 +92,28 @@ pub struct TileDefinition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource: Option<Resource>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wonder: Option<NaturalWonder>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ruins: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub road: Option<RoadCondition>,
+}
+
+impl TileDefinition {
+    pub fn plain(at: Hex) -> Self {
+        Self {
+            at,
+            terrain: Terrain::Plain,
+            climate: Climate::Temperate,
+            feature: None,
+            yields: Yields::default(),
+            improvement: None,
+            resource: None,
+            wonder: None,
+            ruins: false,
+            road: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -188,25 +209,19 @@ impl std::error::Error for InvalidDefinition {}
 
 #[derive(Clone, Debug)]
 pub(crate) struct Rules {
+    pub(crate) seed: u64,
     pub(crate) size: MapSize,
     pub(crate) tiles: BTreeMap<Hex, TileDefinition>,
     pub(crate) rivers: BTreeSet<[Hex; 2]>,
     pub(crate) improved: BTreeMap<Hex, Improvement>,
+    pub(crate) searched_ruins: BTreeSet<Hex>,
     pub(crate) book: Rulebook,
 }
 
 impl Rules {
     pub(crate) fn tile(&self, at: Hex) -> TileDefinition {
-        self.tiles.get(&at).copied().unwrap_or(TileDefinition {
-            at,
-            terrain: Terrain::Plain,
-            climate: Climate::default(),
-            feature: None,
-            yields: Yields::default(),
-            improvement: None,
-            resource: None,
-            road: None,
-        })
+        let listed = self.tiles.get(&at).copied();
+        listed.unwrap_or(TileDefinition::plain(at))
     }
 
     pub(crate) fn improve(&mut self, change: Improved) -> Result<(), Refusal> {
@@ -217,6 +232,19 @@ impl Rules {
             self.improved.insert(at, improvement);
         }
         Ok(())
+    }
+
+    pub(crate) fn empty_ruins(&mut self, at: Hex) -> bool {
+        let tile = self.tile(at);
+        if tile.ruins {
+            let emptied = TileDefinition {
+                ruins: false,
+                ..tile
+            };
+            self.tiles.insert(at, emptied);
+            self.searched_ruins.insert(at);
+        }
+        tile.ruins
     }
 
     pub(crate) fn roads(&self) -> impl Iterator<Item = (Hex, RoadCondition)> {
@@ -241,6 +269,7 @@ impl Rules {
 impl WorldDefinition {
     pub(crate) fn rules(&self, content: Content) -> Result<Rules, InvalidDefinition> {
         let mut rules = Rules {
+            seed: self.seed,
             book: Rulebook {
                 content,
                 city_center: self.city_center,
@@ -253,6 +282,7 @@ impl WorldDefinition {
             tiles: BTreeMap::new(),
             rivers: BTreeSet::new(),
             improved: BTreeMap::new(),
+            searched_ruins: BTreeSet::new(),
         };
 
         for (index, &tile) in self.map.tiles.iter().enumerate() {
@@ -271,6 +301,14 @@ impl WorldDefinition {
                 .book
                 .check_resource(&tile)
                 .map_err(|problem| invalid(format!("map.tiles[{index}].resource"), problem))?;
+            rules
+                .book
+                .check_wonder(&tile)
+                .map_err(|problem| invalid(format!("map.tiles[{index}].wonder"), problem))?;
+            rules
+                .book
+                .check_ruins(&tile)
+                .map_err(|problem| invalid(format!("map.tiles[{index}].ruins"), problem))?;
             if tile.feature.is_some() && tile.terrain != Terrain::Plain {
                 let field = format!("map.tiles[{index}].feature");
                 return Err(invalid(field, "only a plain can have one".into()));
@@ -335,6 +373,9 @@ impl WorldDefinition {
             require_on_map(rules, city.at, || field("at"))?;
             if rules.tile(city.at).terrain.land_cost().is_none() {
                 return Err(invalid(field("at"), format!("{} is impassable", city.at)));
+            }
+            if rules.tile(city.at).ruins {
+                return Err(invalid(field("at"), "a city cannot start on ruins".into()));
             }
             let earlier = &self.cities[..index];
             if earlier
@@ -465,6 +506,9 @@ impl WorldDefinition {
             require_on_map(rules, unit.at, || field("at"))?;
             if rules.tile(unit.at).terrain.land_cost().is_none() {
                 return Err(invalid(field("at"), format!("{} is impassable", unit.at)));
+            }
+            if rules.tile(unit.at).ruins {
+                return Err(invalid(field("at"), "a unit cannot start on ruins".into()));
             }
             let stack = stacks.entry(unit.at).or_default();
             if stack

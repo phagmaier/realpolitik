@@ -20,7 +20,7 @@ const USAGE: &str = "usage: lab run <scenario> [--save <file> [--at-round <n>] |
        lab resume <save> [scenario]
        lab replay <save> [scenario]
        lab generate --seed <n> [--empires <n>]
-Every command but generate reads content/rules.json unless it is given --rules <file>.";
+Every command reads content/rules.json unless it is given --rules <file>.";
 const SHIPPED_RULES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../content/rules.json");
 
 enum Command<'a> {
@@ -95,10 +95,11 @@ fn parse_generation(args: &[OsString]) -> Option<(Plan, u64)> {
     Some((plan, seed.to_str()?.parse().ok()?))
 }
 
-fn generate(plan: Plan, seed: u64) -> Result<(), String> {
-    let world = worldgen::generate(plan, seed).map_err(|e| e.to_string())?;
+fn generate(plan: Plan, seed: u64, rules: &Path) -> Result<(), String> {
+    let content = Content::load(&checked_rules(rules)?)?;
+    let world = worldgen::generate(plan, &content, seed).map_err(|e| e.to_string())?;
     let mut output = io::stdout().lock();
-    write!(output, "{}", chart::describe(&world)).map_err(|e| e.to_string())
+    write!(output, "{}", chart::describe(&world, &content)).map_err(|e| e.to_string())
 }
 
 fn take_rules(args: &mut Vec<OsString>) -> Option<PathBuf> {
@@ -111,15 +112,15 @@ fn take_rules(args: &mut Vec<OsString>) -> Option<PathBuf> {
 
 fn main() -> ExitCode {
     let mut args: Vec<_> = env::args_os().skip(1).collect();
-    let done = if let Some((plan, seed)) = parse_generation(&args) {
-        generate(plan, seed)
+    let rules = take_rules(&mut args);
+    let generation = rules.as_deref().zip(parse_generation(&args));
+    let done = if let Some((rules, (plan, seed))) = generation {
+        generate(plan, seed, rules)
+    } else if let Some((rules, (path, command))) = rules.as_deref().zip(parse(&args)) {
+        run(path, command, rules)
     } else {
-        let rules = take_rules(&mut args);
-        let Some((rules, (path, command))) = rules.zip(parse(&args)) else {
-            eprintln!("{USAGE}");
-            return ExitCode::from(2);
-        };
-        run(path, command, &rules)
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,

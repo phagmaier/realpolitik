@@ -26,9 +26,9 @@ A **link** is an unbroken run of road on one owner's land between two **places**
 
 A city is **connected** if a usable route reaches its own capital, and **isolated** if not. Isolation cuts access to shared resources, not ownership or local output. A **blockade** is one cause of isolation, not another word for it. To the player, an isolated city is **cut off** if roads they know of lead to it but cannot all be used, and **not connected** if no known road joins it to the capital.
 
-## Yield, resource and deposit
+## Yield, resource, deposit and find
 
-A **yield** is what a city makes each settlement: food, production, gold, science or culture. A **resource** is a thing found on the map, such as iron. A **deposit** is one hex that holds one. The **shared pool** is what connected cities supply together, and an isolated city draws on its own land instead.
+A **yield** is what a city makes each settlement: food, production, gold, science or culture. A **resource** is a thing found on the map, such as iron. A **deposit** is one hex that holds one. A **find** is anything worth finding on a hex: a deposit, a natural wonder or ruins. A **natural wonder** is part of the land, while a world or national wonder is built. The **shared pool** is what connected cities supply together, and an isolated city draws on its own land instead.
 
 ## Terrain, climate and feature
 

@@ -4,8 +4,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::interned::interned;
 use crate::{
-    CityId, Connection, Delivery, Effects, Hex, Improvement, Observation, Rulebook, TileDefinition,
-    Unit,
+    CityId, Climate, Connection, Delivery, Effects, Feature, Hex, Improvement, Observation,
+    Rulebook, TileDefinition, Unit,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -19,11 +19,20 @@ pub enum ResourceKind {
     Strategic,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Deposit {
     pub kind: ResourceKind,
     pub improvement: Improvement,
+    pub found: Option<Found>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Found {
+    pub climates: Vec<Climate>,
+    pub feature: Option<Feature>,
+    pub deposits: u16,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]

@@ -369,12 +369,13 @@ impl World {
         id: UnitId,
         path: &[Hex],
         mut visited: impl FnMut(&World, Hex, Unit),
-    ) -> Result<Event, Refusal> {
+    ) -> Result<Vec<Event>, Refusal> {
         self.map().preview_move(id, path)?;
         let index = self.map().unit_index(id)?;
         let mut unit = self.map().units[index];
         let initial = unit.movement;
         let mut stopped_before = None;
+        let mut searched = Vec::new();
         for &at in path {
             let Ok(step) = self.map().step(unit, MovePreview::start(unit), at) else {
                 stopped_before = Some(at);
@@ -384,14 +385,16 @@ impl World {
             unit.movement = unit.movement - step.cost;
             unit.at = at;
             self.move_and_reveal(index, unit);
+            searched.extend(self.search_ruins(id, at));
             visited(self, from, unit);
         }
-        Ok(Event::Moved {
+        let moved = Event::Moved {
             unit: id,
             at: unit.at,
             spent: initial - unit.movement,
             remaining: unit.movement,
             stopped_before,
-        })
+        };
+        Ok(std::iter::once(moved).chain(searched).collect())
     }
 }

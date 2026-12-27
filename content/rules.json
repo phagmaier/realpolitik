@@ -14,21 +14,576 @@
       "effects": []
     },
     "wheat": {
-      "source": { "resource": { "kind": "bonus", "improvement": "farm" } },
+      "source": {
+        "resource": {
+          "kind": "bonus", "improvement": "farm",
+          "found": { "climates": ["temperate", "steppe"], "deposits": 14 }
+        }
+      },
       "effects": [
         { "kind": { "yield": "food" }, "amount": { "flat": 1 } }
       ]
     },
-    "silver": {
-      "source": { "resource": { "kind": "luxury", "improvement": "mine" } },
+    "rice": {
+      "source": {
+        "resource": {
+          "kind": "bonus", "improvement": "farm",
+          "found": { "climates": ["temperate", "tropical"], "feature": "marsh", "deposits": 8 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "food" }, "amount": { "flat": 2 } }
+      ]
+    },
+    "millet": {
+      "source": {
+        "resource": {
+          "kind": "bonus", "improvement": "farm",
+          "found": { "climates": ["steppe", "desert"], "deposits": 8 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "food" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "copper": {
+      "source": {
+        "resource": {
+          "kind": "bonus", "improvement": "mine",
+          "found": { "climates": ["temperate", "tropical", "steppe", "desert", "cold"], "deposits": 12 }
+        }
+      },
       "effects": [
         { "kind": { "yield": "gold" }, "amount": { "flat": 2 } }
       ]
     },
-    "iron": {
-      "source": { "resource": { "kind": "strategic", "improvement": "mine" } },
+    "cattle": {
+      "source": {
+        "resource": {
+          "kind": "bonus", "improvement": "pasture",
+          "found": { "climates": ["temperate", "tropical"], "deposits": 12 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "food" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "sheep": {
+      "source": {
+        "resource": {
+          "kind": "bonus", "improvement": "pasture",
+          "found": { "climates": ["temperate", "steppe", "cold"], "deposits": 12 }
+        }
+      },
       "effects": [
         { "kind": { "yield": "production" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "dates": {
+      "source": {
+        "resource": {
+          "kind": "bonus", "improvement": "plantation",
+          "found": { "climates": ["desert"], "deposits": 6 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "food" }, "amount": { "flat": 2 } }
+      ]
+    },
+    "deer": {
+      "source": {
+        "resource": {
+          "kind": "bonus", "improvement": "camp",
+          "found": { "climates": ["temperate", "cold"], "deposits": 10 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "food" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "boar": {
+      "source": {
+        "resource": {
+          "kind": "bonus", "improvement": "camp",
+          "found": { "climates": ["temperate", "tropical", "steppe"], "deposits": 10 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "food" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "stone": {
+      "source": {
+        "resource": {
+          "kind": "bonus", "improvement": "quarry",
+          "found": { "climates": ["temperate", "tropical", "steppe", "desert", "cold"], "deposits": 12 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "production" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "silver": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "mine",
+          "found": { "climates": ["temperate", "cold"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "gold" }, "amount": { "flat": 2 } }
+      ]
+    },
+    "jade": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "mine",
+          "found": { "climates": ["temperate", "tropical"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "gold" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "culture" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "lapis_lazuli": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "mine",
+          "found": { "climates": ["steppe", "desert"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "gold" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "culture" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "turquoise": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "mine",
+          "found": { "climates": ["steppe", "desert"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "gold" }, "amount": { "flat": 2 } }
+      ]
+    },
+    "amber": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "mine",
+          "found": { "climates": ["temperate", "cold"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "gold" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "culture" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "wine": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "plantation",
+          "found": { "climates": ["temperate"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "gold" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "culture" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "olives": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "plantation",
+          "found": { "climates": ["temperate", "steppe"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "food" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "gold" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "cotton": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "plantation",
+          "found": { "climates": ["tropical", "steppe"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "gold" }, "amount": { "flat": 2 } }
+      ]
+    },
+    "sugar": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "plantation",
+          "found": { "climates": ["tropical"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "food" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "gold" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "tea": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "plantation",
+          "found": { "climates": ["temperate", "tropical"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "gold" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "science" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "coffee": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "plantation",
+          "found": { "climates": ["tropical"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "production" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "gold" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "indigo": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "plantation",
+          "found": { "climates": ["tropical"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "gold" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "culture" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "incense": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "plantation",
+          "found": { "climates": ["desert"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "gold" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "culture" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "silk": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "plantation",
+          "found": { "climates": ["temperate"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "gold" }, "amount": { "flat": 2 } }
+      ]
+    },
+    "saffron": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "plantation",
+          "found": { "climates": ["steppe"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "gold" }, "amount": { "flat": 2 } }
+      ]
+    },
+    "furs": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "camp",
+          "found": { "climates": ["temperate", "cold"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "gold" }, "amount": { "flat": 2 } }
+      ]
+    },
+    "ivory": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "camp",
+          "found": { "climates": ["tropical", "steppe"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "production" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "gold" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "honey": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "camp",
+          "found": { "climates": ["temperate", "steppe"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "food" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "gold" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "cinnamon": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "camp",
+          "found": { "climates": ["tropical"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "gold" }, "amount": { "flat": 2 } }
+      ]
+    },
+    "lacquer": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "camp",
+          "found": { "climates": ["temperate"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "gold" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "culture" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "musk": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "camp",
+          "found": { "climates": ["steppe", "cold"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "gold" }, "amount": { "flat": 2 } }
+      ]
+    },
+    "salt": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "quarry",
+          "found": { "climates": ["steppe", "desert"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "food" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "gold" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "marble": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "quarry",
+          "found": { "climates": ["temperate", "steppe"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "gold" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "culture" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "obsidian": {
+      "source": {
+        "resource": {
+          "kind": "luxury", "improvement": "quarry",
+          "found": { "climates": ["temperate", "tropical"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "production" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "gold" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "iron": {
+      "source": {
+        "resource": {
+          "kind": "strategic", "improvement": "mine",
+          "found": { "climates": ["temperate", "tropical", "steppe", "desert", "cold"], "deposits": 10 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "production" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "horses": {
+      "source": {
+        "resource": {
+          "kind": "strategic", "improvement": "pasture",
+          "found": { "climates": ["temperate", "steppe", "desert"], "deposits": 10 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "production" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "coal": {
+      "source": {
+        "resource": {
+          "kind": "strategic", "improvement": "mine",
+          "found": { "climates": ["temperate", "tropical", "cold"], "deposits": 8 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "production" }, "amount": { "flat": 2 } }
+      ]
+    },
+    "saltpeter": {
+      "source": {
+        "resource": {
+          "kind": "strategic", "improvement": "mine",
+          "found": { "climates": ["tropical", "steppe", "desert"], "deposits": 7 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "production" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "oil": {
+      "source": {
+        "resource": {
+          "kind": "strategic", "improvement": "well",
+          "found": { "climates": ["tropical", "steppe", "desert", "cold"], "deposits": 7 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "production" }, "amount": { "flat": 3 } }
+      ]
+    },
+    "uranium": {
+      "source": {
+        "resource": {
+          "kind": "strategic", "improvement": "mine",
+          "found": { "climates": ["temperate", "tropical", "steppe", "desert", "cold"], "deposits": 5 }
+        }
+      },
+      "effects": [
+        { "kind": { "yield": "production" }, "amount": { "flat": 2 } }
+      ]
+    },
+    "mount_etna": {
+      "source": { "natural_wonder": { "terrain": "mountain", "climates": ["temperate"] } },
+      "effects": [
+        { "kind": { "yield": "food" }, "amount": { "flat": 3 } },
+        { "kind": { "yield": "production" }, "amount": { "flat": 2 } }
+      ]
+    },
+    "meteora": {
+      "source": { "natural_wonder": { "terrain": "mountain", "climates": ["temperate"] } },
+      "effects": [
+        { "kind": { "yield": "gold" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "culture" }, "amount": { "flat": 4 } }
+      ]
+    },
+    "mount_elbrus": {
+      "source": { "natural_wonder": { "terrain": "mountain", "climates": ["cold"] } },
+      "effects": [
+        { "kind": { "yield": "food" }, "amount": { "flat": 2 } },
+        { "kind": { "yield": "science" }, "amount": { "flat": 3 } }
+      ]
+    },
+    "mount_damavand": {
+      "source": { "natural_wonder": { "terrain": "mountain", "climates": ["steppe"] } },
+      "effects": [
+        { "kind": { "yield": "production" }, "amount": { "flat": 2 } },
+        { "kind": { "yield": "science" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "culture" }, "amount": { "flat": 2 } }
+      ]
+    },
+    "cappadocia": {
+      "source": { "natural_wonder": { "terrain": "mountain", "climates": ["steppe"] } },
+      "effects": [
+        { "kind": { "yield": "production" }, "amount": { "flat": 2 } },
+        { "kind": { "yield": "gold" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "culture" }, "amount": { "flat": 2 } }
+      ]
+    },
+    "ennedi": {
+      "source": { "natural_wonder": { "terrain": "mountain", "climates": ["desert"] } },
+      "effects": [
+        { "kind": { "yield": "food" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "culture" }, "amount": { "flat": 4 } }
+      ]
+    },
+    "kerepakupai_meru": {
+      "source": { "natural_wonder": { "terrain": "mountain", "climates": ["tropical"] } },
+      "effects": [
+        { "kind": { "yield": "food" }, "amount": { "flat": 3 } },
+        { "kind": { "yield": "culture" }, "amount": { "flat": 2 } }
+      ]
+    },
+    "wulingyuan": {
+      "source": { "natural_wonder": { "terrain": "mountain", "climates": ["tropical", "temperate"] } },
+      "effects": [
+        { "kind": { "yield": "production" }, "amount": { "flat": 2 } },
+        { "kind": { "yield": "science" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "culture" }, "amount": { "flat": 2 } }
+      ]
+    },
+    "ilulissat_icefjord": {
+      "source": { "natural_wonder": { "terrain": "coast", "climates": ["cold"] } },
+      "effects": [
+        { "kind": { "yield": "food" }, "amount": { "flat": 3 } },
+        { "kind": { "yield": "science" }, "amount": { "flat": 2 } }
+      ]
+    },
+    "naruto_whirlpools": {
+      "source": { "natural_wonder": { "terrain": "coast", "climates": ["temperate"] } },
+      "effects": [
+        { "kind": { "yield": "food" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "science" }, "amount": { "flat": 4 } }
+      ]
+    },
+    "phang_nga_bay": {
+      "source": { "natural_wonder": { "terrain": "coast", "climates": ["tropical"] } },
+      "effects": [
+        { "kind": { "yield": "food" }, "amount": { "flat": 3 } },
+        { "kind": { "yield": "gold" }, "amount": { "flat": 2 } }
+      ]
+    },
+    "skeleton_coast": {
+      "source": { "natural_wonder": { "terrain": "coast", "climates": ["desert"] } },
+      "effects": [
+        { "kind": { "yield": "production" }, "amount": { "flat": 2 } },
+        { "kind": { "yield": "gold" }, "amount": { "flat": 3 } }
+      ]
+    },
+    "hoard": {
+      "source": "ruins",
+      "effects": [
+        { "kind": { "pay": "gold" }, "amount": { "flat": 30 } }
+      ]
+    },
+    "charts": {
+      "source": "ruins",
+      "effects": [
+        { "kind": "chart", "amount": { "flat": 5 } }
+      ]
+    },
+    "tablets": {
+      "source": "ruins",
+      "effects": [
+        { "kind": { "pay": "science" }, "amount": { "flat": 12 } }
+      ]
+    },
+    "relics": {
+      "source": "ruins",
+      "effects": [
+        { "kind": { "pay": "culture" }, "amount": { "flat": 10 } }
+      ]
+    },
+    "survivors": {
+      "source": "ruins",
+      "effects": [
+        { "kind": { "grant": "citizen" }, "amount": { "flat": 1 } }
       ]
     },
     "storehouse": {
@@ -47,26 +602,30 @@
     "furrows": {
       "source": { "technology": { "era": "ancient", "cost": 12, "prerequisites": [] } },
       "effects": [
-        { "kind": { "unlock": "farm" }, "amount": { "flat": 1 } }
+        { "kind": { "unlock": "farm" }, "amount": { "flat": 1 } },
+        { "kind": { "unlock": "pasture" }, "amount": { "flat": 1 } }
       ]
     },
     "stone_cutting": {
       "source": { "technology": { "era": "ancient", "cost": 15, "prerequisites": [] } },
       "effects": [
         { "kind": { "unlock": "mine" }, "amount": { "flat": 1 } },
+        { "kind": { "unlock": "quarry" }, "amount": { "flat": 1 } },
         { "kind": { "unlock": "road" }, "amount": { "flat": 1 } }
       ]
     },
     "canals": {
       "source": { "technology": { "era": "ancient", "cost": 30, "prerequisites": ["furrows"] } },
       "effects": [
-        { "kind": { "unlock": "cistern" }, "amount": { "flat": 1 } }
+        { "kind": { "unlock": "cistern" }, "amount": { "flat": 1 } },
+        { "kind": { "unlock": "plantation" }, "amount": { "flat": 1 } }
       ]
     },
     "tallies": {
       "source": { "technology": { "era": "ancient", "cost": 27, "prerequisites": ["furrows"] } },
       "effects": [
-        { "kind": { "unlock": "ledger_house" }, "amount": { "flat": 1 } }
+        { "kind": { "unlock": "ledger_house" }, "amount": { "flat": 1 } },
+        { "kind": { "unlock": "camp" }, "amount": { "flat": 1 } }
       ]
     },
     "metal_casting": {
@@ -91,7 +650,8 @@
     "surveying": {
       "source": { "technology": { "era": "ancient", "cost": 75, "prerequisites": ["towpaths", "weights"] } },
       "effects": [
-        { "kind": { "unlock": "survey_hall" }, "amount": { "flat": 1 } }
+        { "kind": { "unlock": "survey_hall" }, "amount": { "flat": 1 } },
+        { "kind": { "unlock": "well" }, "amount": { "flat": 1 } }
       ]
     },
     "farm": {
@@ -101,6 +661,38 @@
     "mine": {
       "source": { "improvement": { "terrain": "hill", "rounds": 3 } },
       "effects": [{ "kind": { "yield": "production" }, "amount": { "flat": 2 } }]
+    },
+    "pasture": {
+      "source": { "improvement": { "terrain": "plain", "rounds": 3, "only_on_deposit": true } },
+      "effects": [
+        { "kind": { "yield": "food" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "production" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "plantation": {
+      "source": { "improvement": { "terrain": "plain", "rounds": 3, "only_on_deposit": true } },
+      "effects": [
+        { "kind": { "yield": "food" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "gold" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "camp": {
+      "source": { "improvement": { "terrain": "woodland", "rounds": 2, "only_on_deposit": true } },
+      "effects": [
+        { "kind": { "yield": "food" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "gold" }, "amount": { "flat": 1 } }
+      ]
+    },
+    "quarry": {
+      "source": { "improvement": { "terrain": "hill", "rounds": 3, "only_on_deposit": true } },
+      "effects": [{ "kind": { "yield": "production" }, "amount": { "flat": 2 } }]
+    },
+    "well": {
+      "source": { "improvement": { "terrain": "plain", "rounds": 4, "only_on_deposit": true } },
+      "effects": [
+        { "kind": { "yield": "production" }, "amount": { "flat": 1 } },
+        { "kind": { "yield": "gold" }, "amount": { "flat": 1 } }
+      ]
     },
     "road": {
       "source": { "road": { "rounds": 2 } },

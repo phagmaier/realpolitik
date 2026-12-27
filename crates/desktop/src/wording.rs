@@ -13,6 +13,11 @@ pub(crate) fn title(id: &str) -> String {
     capitalized(&name(id))
 }
 
+pub(crate) fn place(id: &str) -> String {
+    let words = id.split('_').map(capitalized);
+    words.collect::<Vec<_>>().join(" ")
+}
+
 pub(crate) fn one(id: &str) -> String {
     let article = if id.starts_with(['a', 'e', 'i', 'o', 'u']) {
         "an"
@@ -158,6 +163,15 @@ pub(crate) fn effect(effect: &Effect, converts: bool) -> String {
         }
         (Kind::Grant(Granted::Worker), Amount::Flat(n) | Amount::Percent(n)) => {
             format!("{n} free workers, once per empire")
+        }
+        (Kind::Grant(Granted::Citizen), Amount::Flat(n) | Amount::Percent(n)) => {
+            format!("{} for the capital", citizens(u32::from(n)))
+        }
+        (Kind::Pay(gain), Amount::Flat(n) | Amount::Percent(n)) => {
+            format!("{n} {}", yield_name(*gain))
+        }
+        (Kind::Chart, Amount::Flat(n) | Amount::Percent(n)) => {
+            format!("a map of the land within {n} hexes")
         }
         (Kind::Unlock(id), _) => format!("Allows {}", title(id)),
     };

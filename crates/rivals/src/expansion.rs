@@ -1,10 +1,11 @@
 use std::collections::BTreeSet;
 
 use sim::{
-    CITY_SPACING, Hex, Journeys, MapView, Moves, Order, Unit, UnitId, UnitKind, WORK_RADIUS,
+    CITY_SPACING, Hex, Journeys, MapView, Moves, Observation, Order, Rulebook, Unit, UnitId,
+    UnitKind, WORK_RADIUS,
 };
 
-use crate::outlook::{GOLD, HORIZON, Outlook, price, worth};
+use crate::outlook::{GOLD, HORIZON, NEW_LUXURY, Outlook, price, worth};
 use crate::trace::{Candidate, Decision, Goal, Points, ranked, resume_plan};
 use crate::{Memory, Turn};
 
@@ -14,7 +15,7 @@ const FIRST_CITY_PATIENCE: u32 = 10;
 const SITE_LIMIT: usize = 200;
 const CITIES_PER_EXTRA_SETTLER: usize = 4;
 
-pub(crate) type Site = Candidate<Hex, 4>;
+pub(crate) type Site = Candidate<Hex, 5>;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Caution {
@@ -47,6 +48,25 @@ fn walking_score(value: Points, turns: u32, patience: u32, bars: Points) -> Poin
     } else {
         value * (1 + bars) - turns
     }
+}
+
+fn future_settler(from: Hex) -> Unit {
+    Unit {
+        id: UnitId(u32::MAX),
+        kind: UnitKind::Settler,
+        at: from,
+        movement: Moves::ZERO,
+        supplied_by: None,
+    }
+}
+
+pub fn best_known_site(observation: &Observation, book: &Rulebook, memory: &Memory) -> Option<Hex> {
+    let capital = observation.cities.first()?.at;
+    let journeys = observation.map.journeys(future_settler(capital));
+    let outlook = Outlook { observation, book };
+    let none = BTreeSet::new();
+    let sites = outlook.sites(&journeys, memory, &none, None, Caution::AvoidSuspected);
+    sites.first().map(|site| site.item)
 }
 
 impl Outlook<'_> {
@@ -100,6 +120,7 @@ impl Outlook<'_> {
             .collect();
         nearest.sort();
         nearest.truncate(SITE_LIMIT);
+        let known_luxuries = self.owned_luxuries();
         let mut sites = ranked(nearest.into_iter().map(|(turns, at)| {
             let land = |radius| {
                 let owned = &owned;
@@ -107,18 +128,21 @@ impl Outlook<'_> {
                     .size
                     .hexes_within(at, radius)
                     .filter(move |tile| *tile != at && !owned.contains(tile))
-                    .filter_map(|tile| self.tile(tile))
+                    .filter_map(|tile| Some(self.book.with_deposit(self.tile(tile)?)))
             };
             let early = self.new_city(EARLY_SIZE, land(1));
             let later = self.new_city(LATER_SIZE, land(WORK_RADIUS));
+            let luxuries = self.luxuries(land(WORK_RADIUS).chain(self.tile(at)));
+            let luxuries = luxuries.difference(&known_luxuries).count() as Points * NEW_LUXURY;
             let bars = memory.barred_sites.iter();
             let bars = bars.filter(|bar| bar.distance(at) < CITY_SPACING).count() as Points;
             Site {
                 item: at,
-                score: walking_score((early + later) / 2, turns, patience, bars),
+                score: walking_score((early + later) / 2 + luxuries, turns, patience, bars),
                 factors: [
                     ("early_yields", early),
                     ("later_yields", later),
+                    ("new_luxuries", luxuries),
                     ("bars_nearby", bars),
                     ("turns", Points::from(turns)),
                 ],
@@ -139,14 +163,7 @@ impl Outlook<'_> {
         if already_coming + self.living(UnitKind::Settler) >= limit {
             return None;
         }
-        let traveler = Unit {
-            id: UnitId(u32::MAX),
-            kind: UnitKind::Settler,
-            at: from,
-            movement: Moves::ZERO,
-            supplied_by: None,
-        };
-        let journeys = self.observation.map.journeys(traveler);
+        let journeys = self.observation.map.journeys(future_settler(from));
         let mut apart: Vec<Site> = Vec::new();
         for site in self.sites(&journeys, memory, &reserved, None, Caution::AvoidSuspected) {
             if apart
@@ -213,16 +230,21 @@ impl Turn<'_> {
             .cities
             .iter()
             .filter(|city| city.purchase_cost <= seen.gold);
+        let known_luxuries = outlook.owned_luxuries();
         let options = ranked(affordable.flat_map(|city| {
             let mut land = outlook.land(city);
             let before = worth(outlook.next_size(city, outlook.effects(), &land));
             let cost = price(city.purchase_cost, GOLD);
+            let known_luxuries = &known_luxuries;
             seen.claimable(city)
                 .filter_map(|at| {
-                    land.push(outlook.tile(at)?);
+                    let tile = outlook.book.with_deposit(outlook.tile(at)?);
+                    let luxuries = outlook.luxuries([tile]);
+                    let is_new = !luxuries.is_subset(known_luxuries);
+                    land.push(tile);
                     let after = worth(outlook.next_size(city, outlook.effects(), &land));
                     land.pop();
-                    let gain = after - before;
+                    let gain = after - before + Points::from(is_new) * NEW_LUXURY;
                     let score = gain * HORIZON * 100 / cost;
                     (score >= 100).then_some(Candidate {
                         item: (at, city.city),

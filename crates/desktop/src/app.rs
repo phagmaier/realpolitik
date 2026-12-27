@@ -9,7 +9,8 @@ use eframe::egui::{
 };
 use session::{Committed, Instruction, Standing};
 use sim::{
-    CityId, CityView, Event, Hex, Improvement, Journeys, Moves, Order, Refusal, Unit, UnitId, Yield,
+    CityId, CityView, Event, Hex, Improvement, Journeys, Moves, Order, Refusal, TileDefinition,
+    Unit, UnitId, Yield,
 };
 
 use crate::alerts::{Alert, Log};
@@ -704,12 +705,22 @@ impl App {
         self.view.book.road()
     }
 
+    pub(crate) fn improvements_on(&self, tile: &TileDefinition) -> Vec<Improvement> {
+        let book = &self.view.book;
+        let improvements = book.improvements();
+        let mut offered: Vec<_> = improvements
+            .filter(|&it| !book.only_on_deposit(it) || book.connects(it, tile))
+            .collect();
+        offered.sort_by_key(|&it| !book.connects(it, tile));
+        offered
+    }
+
     fn improve(&mut self, chosen: Option<Improvement>) {
-        let Selection::Unit(worker) = self.selection else {
+        let Some(&Unit { id: worker, at, .. }) = self.selected_unit() else {
             return;
         };
         let seen = &self.view.observation;
-        let offered = self.view.book.improvements();
+        let offered = self.improvements_on(&seen.map.tiles[&at].tile).into_iter();
         let is_wanted = |improvement: &Improvement| match chosen {
             Some(chosen) => chosen == *improvement,
             None => !self.view.book.is_road(*improvement),

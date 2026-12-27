@@ -170,6 +170,16 @@ impl Alert {
                 format!("Found {name}, a city of {}", view.empire(*owner)),
                 here,
             ),
+            News::SearchedRuins(id) => {
+                let effects = view.book.effects(id).iter();
+                let gifts: Vec<_> = effects.map(|it| wording::effect(it, false)).collect();
+                let find = wording::title(id);
+                Self::note(format!("{find} in the ruins: {}", gifts.join(", ")), here)
+            }
+            News::SawWonder(wonder) => {
+                let name = wording::place(wonder.id());
+                Self::note(format!("Found {name}, a natural wonder"), here)
+            }
             News::Sighted { owner, kind } => Self::note(
                 format!(
                     "Sighted a {} of {}",

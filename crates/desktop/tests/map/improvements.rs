@@ -94,13 +94,13 @@ fn opened_with(name: &str, rules: &str, road: Option<&str>) -> Table {
 
 pub(crate) fn disc_on(table: &Table, at: Hex) -> Rect {
     let place = table.app().projection();
-    let land = Rect::from_points(&place.corners(at));
+    let center = place.center_of(at);
     let discs = table.shapes().into_iter().filter_map(|(shape, _)| {
         let Shape::Circle(circle) = shape else {
             return None;
         };
         let fits = (circle.radius - place.radius * DISC).abs() < 0.01;
-        (fits && land.contains(circle.center))
+        (fits && circle.center.distance(center) < place.radius)
             .then(|| Rect::from_center_size(circle.center, vec2(2.0, 2.0) * circle.radius))
     });
     let discs: Vec<_> = discs.collect();

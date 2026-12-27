@@ -4,8 +4,8 @@ use std::num::NonZeroU16;
 use rivals::{Memory, Turn};
 use session::Session;
 use sim::{
-    ActorId, Climate, Event, Hex, MapDefinition, MapSize, RivalDefinition, Settler, Terrain,
-    TileDefinition, UnitDefinition, UnitId, UnitKind, WorldDefinition, Yields,
+    ActorId, Event, Hex, MapDefinition, MapSize, RivalDefinition, Settler, Terrain, TileDefinition,
+    UnitDefinition, UnitId, UnitKind, WorldDefinition, Yields,
 };
 
 pub const HUMAN: ActorId = ActorId(1);
@@ -81,14 +81,9 @@ fn random_tile(at: Hex, barrier: u64, dice: &mut Dice) -> TileDefinition {
         _ => {}
     }
     TileDefinition {
-        at,
         terrain,
-        climate: Climate::default(),
-        feature: None,
         yields,
-        improvement: None,
-        resource: None,
-        road: None,
+        ..TileDefinition::plain(at)
     }
 }
 

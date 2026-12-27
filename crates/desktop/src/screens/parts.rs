@@ -33,14 +33,19 @@ fn is_strategic(view: &View, resource: Resource) -> bool {
     view.book.resource_kind(resource) == Some(ResourceKind::Strategic)
 }
 
-fn stock(ui: &mut Ui, resource: Resource, stock: &Stock, is_occupied: bool) {
+fn stock(ui: &mut Ui, view: &View, resource: Resource, stock: &Stock, is_occupied: bool) {
     let name = wording::name(resource.id());
     let text = match stock.short {
         _ if !is_occupied => WidgetText::from(format!("{} {name}", stock.supply)),
         0 => format!("{} of {} {name} spare", stock.spare, stock.supply).into(),
         short => theme::warning(format!("{short} {name} too few")).into(),
     };
-    icon(ui, symbols::of_resource(resource), 6.0, theme::INK);
+    icon(
+        ui,
+        symbols::of_resource(&view.book, resource),
+        6.0,
+        theme::INK,
+    );
     ui.add(Label::new(text).extend());
 }
 
@@ -62,7 +67,7 @@ pub(super) fn empire_stocks(view: &View, ui: &mut Ui) {
             ui.add(Label::new(theme::quiet(pool)).extend());
             for (&resource, amounts) in held {
                 ui.add_space(8.0);
-                stock(ui, resource, amounts, is_strategic(view, resource));
+                stock(ui, view, resource, amounts, is_strategic(view, resource));
             }
         });
     }
@@ -73,7 +78,7 @@ pub(super) fn city_stocks(view: &View, ui: &mut Ui, city: &CityView) {
         ui.horizontal(|ui| {
             let resources = city.resources.iter();
             for (&resource, amounts) in resources.filter(|(kind, _)| is_strategic(view, **kind)) {
-                stock(ui, resource, amounts, true);
+                stock(ui, view, resource, amounts, true);
             }
         });
     });

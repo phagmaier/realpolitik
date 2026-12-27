@@ -3,7 +3,8 @@ use std::time::Duration;
 
 use desktop::Selection;
 use eframe::egui::{Color32, Key, Pos2, Rect, pos2};
-use sim::CityView;
+use session::Session;
+use sim::{CityView, Hex};
 
 use crate::measure::{Pair, lettering, measure, near, open_both};
 use crate::table::{Hands, Table};
@@ -28,6 +29,12 @@ fn banners_and_choices_on_a_monitor() {
     banners_and_choices("monitor", MONITOR);
 }
 
+fn foreign_cities(game: &Session) -> Vec<Hex> {
+    let tiles = game.world().observe().map.tiles.into_iter();
+    let cities = tiles.filter(|(_, seen)| seen.foreign_city.is_some());
+    cities.map(|(at, _)| at).collect()
+}
+
 fn banners_and_choices(name: &str, screen: Display) {
     for round in [WITH_IDLE_CITIES, WITH_LONG_CHOICES] {
         let name = format!("{name}-{round}");
@@ -43,7 +50,13 @@ fn banners_and_choices(name: &str, screen: Display) {
         for _ in 0..FARTHEST {
             table.key(Key::Minus);
         }
-        center_on(&mut table, cities[0].at);
+        let foreign: Vec<_> = foreign_cities(&game);
+        let near_a_rival = cities.iter().map(|city| city.at);
+        let near_a_rival = near_a_rival.min_by_key(|own| {
+            let away = foreign.iter().map(|at| at.distance(*own));
+            away.min()
+        });
+        center_on(&mut table, near_a_rival.unwrap());
         measure(&stage, &mut table, &format!("banners-{name}"));
         let capture = stage.capture();
         let texts = table.map_texts();

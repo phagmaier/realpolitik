@@ -6,12 +6,13 @@ use crate::trace::{Candidate, Decision, Goal, Points, ranked};
 
 const PATROL_RADIUS: u32 = 6;
 const STALE_AFTER: u32 = 20;
+const RUINS_IN_UNKNOWN_HEXES: Points = 20;
 
 pub fn where_to_look(seen: &Observation, unit: Unit, journeys: &Journeys) -> Option<Hex> {
     Some(places_to_look(seen, unit, journeys).first()?.item)
 }
 
-fn places_to_look(seen: &Observation, unit: Unit, journeys: &Journeys) -> Vec<Candidate<Hex, 3>> {
+fn places_to_look(seen: &Observation, unit: Unit, journeys: &Journeys) -> Vec<Candidate<Hex, 4>> {
     let near_home = |at: Hex| {
         seen.cities
             .iter()
@@ -30,18 +31,24 @@ fn places_to_look(seen: &Observation, unit: Unit, journeys: &Journeys) -> Vec<Ca
                 Some(_) => {}
             }
         }
-        let interest = if unknown > 0 { unknown } else { stale };
+        let has_ruins = seen.map.tiles.get(&at).is_some_and(|seen| seen.tile.ruins);
+        let ruins = Points::from(has_ruins) * RUINS_IN_UNKNOWN_HEXES;
+        let interest = match unknown + ruins {
+            0 => stale,
+            news => news,
+        };
         (interest > 0).then(|| Candidate {
             item: at,
             score: interest * 100 / Points::from(turns + 1),
             factors: [
                 ("unknown_tiles", unknown),
+                ("ruins", ruins),
                 ("stale_tiles", stale),
                 ("turns", Points::from(turns)),
             ],
         })
     }));
-    let reveals = |option: &Candidate<Hex, 3>| option.factors[0].1 > 0;
+    let reveals = |option: &Candidate<Hex, 4>| option.factors[0].1 + option.factors[1].1 > 0;
     if options.iter().any(reveals) {
         options.retain(reveals);
     }

@@ -231,13 +231,11 @@ impl Session {
                     &mut committed.travel,
                 )
                 .expect("a step from the player's own route is legal");
-            let [
-                Event::Moved {
-                    at, stopped_before, ..
-                },
-            ] = events[..]
+            let Some(&Event::Moved {
+                at, stopped_before, ..
+            }) = events.first()
             else {
-                unreachable!("a move reports only where it ended")
+                unreachable!("a move reports first where it ended")
             };
             committed.events.extend(events);
             moved = true;

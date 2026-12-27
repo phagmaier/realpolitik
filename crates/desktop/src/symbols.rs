@@ -1,5 +1,5 @@
 use eframe::egui::{Color32, Painter, Pos2, Shape, Stroke, vec2};
-use sim::{Improvement, Resource, Terrain, UnitKind, Yield};
+use sim::{Improvement, Resource, ResourceKind, Rulebook, Terrain, UnitKind, Yield};
 
 type Point = [f32; 2];
 
@@ -201,23 +201,72 @@ const OTHER_IMPROVEMENT: Symbol = &[
     Fill(&[[-0.95, -0.1], [0.0, -0.85], [0.95, -0.1]]),
     Line(&[[-0.62, -0.1], [-0.62, 0.8], [0.62, 0.8], [0.62, -0.1]]),
 ];
-const WHEAT: Symbol = &[
-    Line(&[[-0.62, -0.9], [0.4, 0.95]]),
-    Line(&[[0.62, -0.9], [-0.4, 0.95]]),
-    Line(&[[0.0, -1.0], [0.0, 0.95]]),
-    Fill(&[[-0.55, 0.08], [0.55, 0.08], [0.55, 0.42], [-0.55, 0.42]]),
+pub(crate) const BONUS: Symbol = &[
+    Fill(&[[-0.95, 0.0], [0.95, 0.0], [0.62, 0.85], [-0.62, 0.85]]),
+    Line(&[
+        [-0.7, 0.0],
+        [-0.55, -0.6],
+        [0.0, -0.88],
+        [0.55, -0.6],
+        [0.7, 0.0],
+    ]),
 ];
-const SILVER: Symbol = &[
-    Fill(&[[-0.95, 0.75], [-0.72, 0.1], [-0.18, 0.1], [0.02, 0.75]]),
-    Fill(&[[0.08, 0.75], [0.3, 0.1], [0.75, 0.1], [0.98, 0.75]]),
-    Fill(&[[-0.46, -0.02], [-0.25, -0.65], [0.28, -0.65], [0.5, -0.02]]),
+pub(crate) const LUXURY: Symbol = &[
+    Fill(&[[-0.6, -0.8], [0.6, -0.8], [0.98, -0.3], [-0.98, -0.3]]),
+    Fill(&[[-0.98, -0.1], [-0.38, -0.1], [-0.1, 0.8]]),
+    Fill(&[[-0.2, -0.1], [0.2, -0.1], [0.0, 0.85]]),
+    Fill(&[[0.38, -0.1], [0.98, -0.1], [0.1, 0.8]]),
 ];
 const IRON: Symbol = &[
     Fill(&[[-1.0, -0.6], [1.0, -0.6], [0.45, -0.05], [-0.45, -0.05]]),
     Fill(&[[-0.28, -0.05], [0.28, -0.05], [0.28, 0.45], [-0.28, 0.45]]),
     Fill(&[[-0.7, 0.45], [0.7, 0.45], [0.7, 0.8], [-0.7, 0.8]]),
 ];
-const OTHER_RESOURCE: Symbol = &[Fill(&[[0.0, -0.9], [0.8, 0.0], [0.0, 0.9], [-0.8, 0.0]])];
+const HORSES: Symbol = &[
+    Line(&[
+        [-0.5, 0.9],
+        [-0.8, 0.1],
+        [-0.55, -0.6],
+        [0.0, -0.85],
+        [0.55, -0.6],
+        [0.8, 0.1],
+        [0.5, 0.9],
+    ]),
+    Line(&[[-0.85, 0.9], [-0.25, 0.9]]),
+    Line(&[[0.25, 0.9], [0.85, 0.9]]),
+];
+const COAL: Symbol = &[
+    Disc([0.0, -0.42], 0.44),
+    Disc([-0.5, 0.42], 0.44),
+    Disc([0.5, 0.42], 0.44),
+];
+const SALTPETER: Symbol = &[
+    Line(&[[0.0, -0.95], [0.0, 0.95]]),
+    Line(&[[-0.82, -0.48], [0.82, 0.48]]),
+    Line(&[[-0.82, 0.48], [0.82, -0.48]]),
+];
+const OIL: Symbol = &[
+    Fill(&[[0.0, -1.0], [0.5, 0.05], [-0.5, 0.05]]),
+    Disc([0.0, 0.35], 0.58),
+];
+const URANIUM: Symbol = &[
+    Disc([0.0, 0.0], 0.24),
+    Fill(&[[-0.2, -0.36], [0.2, -0.36], [0.5, -0.88], [-0.5, -0.88]]),
+    Fill(&[[0.42, 0.0], [0.2, 0.36], [0.5, 0.88], [1.0, 0.0]]),
+    Fill(&[[-0.42, 0.0], [-0.2, 0.36], [-0.5, 0.88], [-1.0, 0.0]]),
+];
+const OTHER_STRATEGIC: Symbol = &[Fill(&[[0.0, -0.9], [0.8, 0.0], [0.0, 0.9], [-0.8, 0.0]])];
+pub(crate) const NATURAL_WONDER: Symbol = &[
+    Fill(&[[-0.3, -0.85], [0.3, 0.7], [-0.95, 0.7]]),
+    Fill(&[[0.45, -0.3], [0.98, 0.7], [0.4, 0.7]]),
+    Line(&[[-0.95, 0.92], [0.98, 0.92]]),
+];
+pub(crate) const RUINS: Symbol = &[
+    Fill(&[[-0.95, 0.65], [0.95, 0.65], [0.95, 0.92], [-0.95, 0.92]]),
+    Fill(&[[-0.78, -0.85], [-0.42, -0.65], [-0.42, 0.65], [-0.78, 0.65]]),
+    Fill(&[[-0.18, 0.05], [0.18, -0.15], [0.18, 0.65], [-0.18, 0.65]]),
+    Fill(&[[0.42, -0.45], [0.78, -0.25], [0.78, 0.65], [0.42, 0.65]]),
+];
 
 pub(crate) fn of_unit(kind: UnitKind) -> Symbol {
     match kind {
@@ -247,12 +296,17 @@ pub(crate) fn of_improvement(improvement: Improvement) -> Symbol {
     }
 }
 
-pub(crate) fn of_resource(resource: Resource) -> Symbol {
-    match resource.id() {
-        "wheat" => WHEAT,
-        "silver" => SILVER,
-        "iron" => IRON,
-        _ => OTHER_RESOURCE,
+pub(crate) fn of_resource(book: &Rulebook, resource: Resource) -> Symbol {
+    match (book.resource_kind(resource), resource.id()) {
+        (Some(ResourceKind::Bonus), _) => BONUS,
+        (Some(ResourceKind::Luxury), _) => LUXURY,
+        (_, "iron") => IRON,
+        (_, "horses") => HORSES,
+        (_, "coal") => COAL,
+        (_, "saltpeter") => SALTPETER,
+        (_, "oil") => OIL,
+        (_, "uranium") => URANIUM,
+        _ => OTHER_STRATEGIC,
     }
 }
 

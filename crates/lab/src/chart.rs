@@ -1,13 +1,32 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
-use sim::{Climate, Feature, Hex, MapSize, Terrain, TileDefinition};
+use sim::{
+    Climate, Content, Feature, Hex, MapSize, Resource, ResourceKind, Terrain, TileDefinition,
+};
 use worldgen::{CONTINENT_SIZE, GeneratedWorld, landmasses};
 
 const KEY: &str = "  ~ shallows  ^ mountain  n hill  t woodland
   plains: \" temperate  ' tropical  - steppe  : desert  * cold
   features: % marsh  = floodplain  o oasis
+  deposits: , bonus  $ luxury  & strategic  @ natural wonder  ! ruins
   1-9 empires, then +  A-Z city-states  | \\ / V rivers";
+
+type Kinds = BTreeMap<Resource, ResourceKind>;
+
+fn find(tile: &TileDefinition, kinds: &Kinds) -> Option<char> {
+    if tile.wonder.is_some() {
+        return Some('@');
+    }
+    if tile.ruins {
+        return Some('!');
+    }
+    Some(match kinds[&tile.resource?] {
+        ResourceKind::Bonus => ',',
+        ResourceKind::Luxury => '$',
+        ResourceKind::Strategic => '&',
+    })
+}
 
 fn symbol(tile: &TileDefinition) -> char {
     match (tile.terrain, tile.feature, tile.climate) {
@@ -30,7 +49,7 @@ fn empire_marks() -> impl Iterator<Item = char> {
     ('1'..='9').chain(std::iter::repeat('+'))
 }
 
-fn draw(world: &GeneratedWorld) -> String {
+fn draw(world: &GeneratedWorld, kinds: &Kinds) -> String {
     let size = MapSize {
         columns: world.map.columns,
         rows: world.map.rows,
@@ -41,6 +60,8 @@ fn draw(world: &GeneratedWorld) -> String {
     let is_open_sea = |at: &Hex| is_water(*at) && size.neighbors(*at).all(is_water);
     let open_sea: Vec<_> = symbols.keys().copied().filter(is_open_sea).collect();
     symbols.extend(open_sea.into_iter().map(|at| (at, ' ')));
+    let finds = tiles.iter();
+    symbols.extend(finds.filter_map(|tile| Some((tile.at, find(tile, kinds)?))));
     symbols.extend(
         world
             .empires
@@ -104,7 +125,29 @@ fn places(hexes: impl Iterator<Item = Hex>, names: impl Iterator<Item = char>) -
     places.collect::<Vec<_>>().join("  ")
 }
 
-pub fn describe(world: &GeneratedWorld) -> String {
+fn deposits(found: impl Iterator<Item = Resource>) -> String {
+    let mut counts = BTreeMap::<_, usize>::new();
+    for resource in found {
+        *counts.entry(resource.id()).or_default() += 1;
+    }
+    let counts = counts.iter().map(|(name, count)| format!("{name} {count}"));
+    counts.collect::<Vec<_>>().join(", ")
+}
+
+pub fn describe(world: &GeneratedWorld, content: &Content) -> String {
+    let kinds: Kinds = content
+        .occurrences()
+        .map(|occurrence| (occurrence.resource, occurrence.kind))
+        .collect();
+    let of_kind = |kind| {
+        let held = world.map.tiles.iter().filter_map(|tile| tile.resource);
+        deposits(held.filter(|it| kinds[it] == kind))
+    };
+    let wonders = world.map.tiles.iter().filter_map(|tile| {
+        let at = tile.at;
+        let name = tile.wonder?.id();
+        Some(format!("{name} {},{}", at.column, at.row))
+    });
     let tiles = &world.map.tiles;
     let land: Vec<_> = tiles
         .iter()
@@ -122,6 +165,11 @@ continents {continents:?}, islands {islands:?}
 terrain: {terrain}
 climates: {climates}
 features: {features} hexes, {rivers} river banks
+bonus: {bonus}
+luxury: {luxury}
+strategic: {strategic}
+natural wonders: {wonders}
+ruins: {ruins}
 empires: {empires}
 city-states: {city_states}
 
@@ -137,8 +185,13 @@ city-states: {city_states}
         climates = counted(land.iter().map(|tile| tile.climate), land.len()),
         features = land.iter().filter(|tile| tile.feature.is_some()).count(),
         rivers = world.map.rivers.len(),
+        bonus = of_kind(ResourceKind::Bonus),
+        luxury = of_kind(ResourceKind::Luxury),
+        strategic = of_kind(ResourceKind::Strategic),
+        wonders = wonders.collect::<Vec<_>>().join("  "),
+        ruins = tiles.iter().filter(|tile| tile.ruins).count(),
         empires = places(world.empires.iter().map(|home| home.start), empire_marks()),
         city_states = places(world.city_states.iter().copied(), 'A'..='Z'),
-        drawing = draw(world),
+        drawing = draw(world, &kinds),
     )
 }

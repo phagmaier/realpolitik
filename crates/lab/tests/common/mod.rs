@@ -1,5 +1,6 @@
 pub mod closed_pass;
 pub mod frontier;
+pub mod generated;
 
 use std::fs;
 use std::path::Path;
