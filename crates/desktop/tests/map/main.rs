@@ -4,6 +4,7 @@ mod land;
 #[allow(dead_code)]
 #[path = "../first_cities/measure.rs"]
 mod measure;
+mod minimap;
 #[allow(dead_code)]
 #[path = "../cities/names.rs"]
 mod names;
@@ -57,7 +58,10 @@ const PLACED: Color32 = Color32::from_rgb(0xf4, 0xb9, 0x1f);
 fn opening_at(round: u32) -> Session {
     let scenario: Value = serde_json::from_str(OPENING).unwrap();
     let world: WorldDefinition = serde_json::from_value(scenario["world"].clone()).unwrap();
-    let mut game = Session::new(world, RULES).unwrap();
+    played(Session::new(world, RULES).unwrap(), round)
+}
+
+fn played(mut game: Session, round: u32) -> Session {
     let book = game.world().rulebook().clone();
     let mut memory = Memory::default();
     while game.world().round() < round {
@@ -491,7 +495,10 @@ fn hexes_in_view(table: &Table) -> Vec<Hex> {
     let place = table.app().projection();
     let whole = place.area.shrink(place.radius);
     let known = table.app().view().observation.map.tiles.keys();
-    let shown = known.filter(|&&hex| whole.contains(place.center_of(hex)));
+    let shown = known.filter(|&&hex| {
+        let bounds = Rect::from_points(&place.corners(hex));
+        whole.contains(bounds.center()) && !table.is_under_the_minimap(bounds)
+    });
     shown.copied().collect()
 }
 
@@ -513,6 +520,7 @@ fn small_marks(shapes: Vec<(Shape, Rect)>, largest: f32) -> Vec<Rect> {
 fn yields_are_figures_up_close_and_symbols_from_afar() {
     let game = full_size();
     let mut table = opened("yields", &game, LAPTOP);
+    table.key(Key::V);
     let seen = game.world().observe();
     table.key(Key::Y);
     for level in 0..ZOOMS {

@@ -20,10 +20,10 @@ const SCOUTS_NEAR_A_RIVAL: u32 = 12;
 const VISIBLY_DIFFERENT: f32 = 3.0;
 const DARK: f32 = 120.0;
 const UNEXPLORED: f32 = 143.0;
-const CLEARLY_LIGHTER: f32 = 15.0;
+pub const CLEARLY_LIGHTER: f32 = 15.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Owner {
+pub enum Owner {
     Nobody,
     Player,
     Rival,
@@ -48,7 +48,7 @@ fn main_color(capture: &Capture, area: Rect) -> Color32 {
     Color32::from_rgb(red, green, blue)
 }
 
-fn owner(seen: &Observation, hex: Hex) -> Owner {
+pub fn owner(seen: &Observation, hex: Hex) -> Owner {
     if seen.cities.iter().any(|city| city.territory.contains(&hex)) {
         Owner::Player
     } else if seen.map.tiles[&hex].foreign_owner.is_some() {

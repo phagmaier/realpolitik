@@ -105,7 +105,7 @@ fn sweep(since: Duration) -> Pos2 {
     let traveled = since.as_secs_f32() * POINTS_PER_SECOND;
     let along = traveled % (2.0 * SWEEP);
     let along = along.min(2.0 * SWEEP - along);
-    pos2(750.0 - along, 650.0 - along * 0.8)
+    pos2(750.0 - along, 560.0 - along * 0.8)
 }
 
 fn moves(game: &mut Session) -> Vec<Vec<Key>> {

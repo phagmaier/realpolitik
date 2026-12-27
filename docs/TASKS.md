@@ -4,10 +4,10 @@
 
 ## Pickup
 
-- **Next: RP-047.** RP-027, RP-031, RP-048 and RP-049 are also unblocked. IDs name tasks; the order on this page is the order of work.
-- **Last done: RP-026** on 2026-12-26. The game opens on [setup](SPEC.md#how-a-campaign-runs) and starts eight empires and 16 city-states on a generated world. The [evidence](evidence/rp-026.md) has the figures.
+- **Next: RP-048.** RP-027, RP-031 and RP-049 are also unblocked. IDs name tasks; the order on this page is the order of work.
+- **Last done: RP-047** on 2026-12-26. The map has a [minimap](SPEC.md#interface) that jumps anywhere by pointer or keyboard. The [evidence](evidence/rp-047.md) has the figures. Before it, RP-026 made the game open on [setup](SPEC.md#how-a-campaign-runs) and start a [generated campaign](evidence/rp-026.md).
 - **What would invalidate it:** a change to the generator, to who sits where, or to how rivals plan. Rerun `campaign` after one, and `generate` and `discovery` after a change to the generator or to what finds yield. Rivals now go around units they remember, so all 20 opening fingerprints differ from those before RP-026.
-- **Last measured in RP-026:** the [turn wait at round 100](evidence/rp-026.md#speed) of five generated worlds, p95 261 ms, and the panning, both on AC power. The late-game wait was last measured [in RP-025](evidence/rp-025.md#speed), on a synthetic world.
+- **Last measured:** panning [in RP-047](evidence/rp-047.md#speed), p95 26 ms with the minimap open, and the [turn wait at round 100](evidence/rp-026.md#speed) of five generated worlds in RP-026, p95 261 ms, both on AC power. The late-game wait was last measured [in RP-025](evidence/rp-025.md#speed), on a synthetic world.
 - **Owner build 1 is answered.** The [record](evidence/owner-build-1.md) traces every point to a task. Turn rhythm, city management and the map are the owner's high priorities; the atlas stays, but the world in it should come alive. The owner noticed nothing wrong.
 - **Known limit from RP-014:** a wider probe of seeds 200 to 299 passed the same checks except seed 206. There the other seat held 20 cities, and the rival stopped at two: its settler spent rounds 77 to 99 walking to better sites that proved taken, and never tried the one poor hill still open. Judge this with the rival's later strategy work, not by tuning to one seed.
 - **Known limits from RP-026:** some rivals [stay at one or two cities](evidence/rp-026.md#what-the-campaigns-look-like) because others take each site before their settler arrives. A foreign unit that stands in the only pass closes it for good, for the player too, until there is war. Judge both with the rival's later strategy work, not by tuning to one seed.
@@ -52,10 +52,6 @@ Goal: the first 100 rounds feel like the opening of Vox Populi. Before each syst
 **A second look at build 1.** The owner played [the opening after RP-046](evidence/rp-046.md#the-opening). Everything seemed to work as intended, but it was too early to judge repeated decisions or how the map felt. No new tasks came out of this playtest. The [original feedback](evidence/owner-build-1.md) also names the work that needs a generated world first.
 
 ### The world
-
-- [ ] **RP-047 — Find your way around a large world.** Depends on RP-026. [Minimap](SPEC.md#interface).
-  - Show known land, borders and the part in view, and jump there by pointer or keyboard.
-  - Check `map`: a jump lands on the chosen hex anywhere on an 80 × 52 world, and unexplored land gives nothing away, not even its shape. Then rerun `full_size` with the minimap open.
 
 - [ ] **RP-048 — Weigh a city site.** Depends on RP-026. [City sites](SPEC.md#interface).
   - Mark possible sites while a settler is selected, with the reasons for and against: known yields and resources, spacing, what a road could join, and what is still unknown. The rivals' site score is a starting point, and `best_known_site` in `crates/rivals` returns its favorite, but show the reasons rather than a bare score.

@@ -41,6 +41,8 @@ const FOCUS_PAUSE: Duration = Duration::from_millis(35);
 const KEY_PAUSE: Duration = Duration::from_millis(6);
 const SHIFT_KEY: u32 = 42;
 const SHIFT: u32 = 1;
+const CONTROL_KEY: u32 = 29;
+const CONTROL: u32 = 4;
 const KEYMAP: &str = r#"xkb_keymap {
     xkb_keycodes { include "evdev+aliases(qwerty)" };
     xkb_types { include "complete" };
@@ -390,14 +392,19 @@ impl VirtualHands {
 
     fn press(&self, time: u32, modifiers: Modifiers, key: Key) {
         let code = key_code(key);
-        if modifiers.shift {
-            self.keyboard.key(time, SHIFT_KEY, 1);
-            self.keyboard.modifiers(SHIFT, 0, 0, 0);
+        let held = [
+            (modifiers.shift, SHIFT_KEY, SHIFT),
+            (modifiers.ctrl, CONTROL_KEY, CONTROL),
+        ];
+        let held = held.into_iter().find(|(is_held, ..)| *is_held);
+        if let Some((_, key, mask)) = held {
+            self.keyboard.key(time, key, 1);
+            self.keyboard.modifiers(mask, 0, 0, 0);
         }
         self.keyboard.key(time, code, 1);
         self.keyboard.key(time, code, 0);
-        if modifiers.shift {
-            self.keyboard.key(time, SHIFT_KEY, 0);
+        if let Some((_, key, _)) = held {
+            self.keyboard.key(time, key, 0);
             self.keyboard.modifiers(0, 0, 0, 0);
         }
     }
@@ -436,6 +443,7 @@ fn key_code(key: Key) -> u32 {
         Key::F => 33,
         Key::L => 38,
         Key::C => 46,
+        Key::V => 47,
         Key::B => 48,
         Key::N => 49,
         Key::M => 50,

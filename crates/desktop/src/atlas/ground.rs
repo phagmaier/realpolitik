@@ -1,10 +1,11 @@
 use std::collections::BTreeSet;
 
 use eframe::egui::{Color32, Pos2, Shape, Stroke, StrokeKind, Vec2};
-use sim::{ActorId, Hex, Terrain};
+use sim::{Hex, Terrain};
 
 use super::{Atlas, FEATURE_ROW, FOOT_ROW};
 use crate::camera::{SIDES, neighbor};
+use crate::claims::Owner;
 use crate::{symbols, theme};
 
 const FOG: f32 = 0.6;
@@ -14,13 +15,6 @@ const BORDER: f32 = 0.95;
 const BAND: f32 = 0.74;
 const MARGIN: f32 = 0.6;
 const STUDS_FROM: f32 = 24.0;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Owner {
-    Nobody,
-    Player,
-    Rival(ActorId),
-}
 
 pub(super) fn faded(color: Color32) -> Color32 {
     color.lerp_to_gamma(theme::WASHED_OUT, FOG)
@@ -48,15 +42,6 @@ impl Atlas<'_> {
         }
     }
 
-    fn owner(&self, hex: Hex) -> Owner {
-        let seen = self.map().tiles.get(&hex);
-        match seen.and_then(|seen| seen.foreign_owner) {
-            _ if self.own_land.contains(&hex) => Owner::Player,
-            Some(rival) => Owner::Rival(rival),
-            None => Owner::Nobody,
-        }
-    }
-
     pub(super) fn land(&self, hex: Hex) {
         let Some(seen) = self.map().tiles.get(&hex) else {
             self.unexplored(hex);
@@ -67,7 +52,7 @@ impl Atlas<'_> {
         let visible = self.map().visible.contains(&hex);
         let plain = theme::land(seen.tile.terrain);
         let land = if visible { plain } else { faded(plain) };
-        let fill = match self.owner(hex) {
+        let fill = match self.claims.owner(hex) {
             Owner::Nobody => land,
             Owner::Player => land.lerp_to_gamma(theme::OWN, OWN_TINT),
             Owner::Rival(_) => land.lerp_to_gamma(theme::FOREIGN_LAND, FOREIGN_TINT),
@@ -207,11 +192,11 @@ impl Atlas<'_> {
     pub(super) fn borders(&self, shown: &[Hex]) {
         let owned: Vec<_> = shown
             .iter()
-            .map(|&hex| (hex, self.owner(hex)))
+            .map(|&hex| (hex, self.claims.owner(hex)))
             .filter(|&(_, owner)| owner != Owner::Nobody)
             .collect();
         for &(hex, owner) in &owned {
-            for side in self.outer_sides(hex, owner) {
+            for side in self.claims.outer_sides(hex, owner) {
                 self.band(hex, side, owner);
             }
             if owner != Owner::Player {
@@ -219,17 +204,10 @@ impl Atlas<'_> {
             }
         }
         for &(hex, owner) in &owned {
-            for side in self.outer_sides(hex, owner) {
+            for side in self.claims.outer_sides(hex, owner) {
                 self.border(hex, side, owner);
             }
         }
-    }
-
-    fn outer_sides(&self, hex: Hex, owner: Owner) -> impl Iterator<Item = usize> + use<'_> {
-        (0..SIDES).filter(move |&side| {
-            let beyond = neighbor(hex, side, self.map().size);
-            beyond.is_none_or(|at| self.owner(at) != owner)
-        })
     }
 
     fn band(&self, hex: Hex, side: usize, owner: Owner) {
@@ -267,7 +245,7 @@ impl Atlas<'_> {
         let above: BTreeSet<_> = [4, 5]
             .into_iter()
             .filter_map(|side| neighbor(hex, side, self.map().size))
-            .filter(|&at| self.owner(at) == owner)
+            .filter(|&at| self.claims.owner(at) == owner)
             .collect();
         if above.len() < 2 || self.has_city(hex) || self.place.radius < STUDS_FROM {
             return;

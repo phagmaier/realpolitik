@@ -15,10 +15,11 @@ use sim::{
 
 use crate::alerts::{Alert, Log};
 use crate::atlas::{self, Motion, Scene};
-use crate::camera::{Camera, Projection, Sheet};
+use crate::camera::{self, Camera, Projection, Sheet};
 use crate::citizens::Change;
 use crate::decisions::{self, Place};
 use crate::desk::{Command, Link, Outcome, Reply, View};
+use crate::minimap::Minimap;
 use crate::network::{self, Stretch, WayToJoin};
 use crate::saves::{self, Saves};
 use crate::settings::{Choices, Settings};
@@ -26,6 +27,7 @@ use crate::{screens, wording};
 
 const PAN_STEP: f32 = 60.0;
 const ZOOM_STEP: f32 = 1.2;
+const LEAP: i32 = 10;
 const REPLY_CHECK: Duration = Duration::from_millis(250);
 const SECOND_PRESS: f64 = 0.3;
 
@@ -63,6 +65,8 @@ pub(crate) enum Action {
     Hurry(usize, String),
     Press(Hex),
     Step(i32, i32),
+    Leap(i32, i32),
+    Jump(Hex),
     MoveTo(Hex),
     Improve(Option<Improvement>),
     Found,
@@ -88,6 +92,7 @@ pub(crate) enum Action {
     Choose(Choices),
     ToggleYields,
     ToggleConnections,
+    ToggleMinimap,
     ToggleFullscreen,
     Center,
     Pan(Vec2),
@@ -100,6 +105,8 @@ impl Action {
             self,
             Self::Press(_)
                 | Self::Step(..)
+                | Self::Leap(..)
+                | Self::Jump(_)
                 | Self::Visit(_)
                 | Self::Show(_)
                 | Self::Close
@@ -107,6 +114,7 @@ impl Action {
                 | Self::Choose(_)
                 | Self::ToggleYields
                 | Self::ToggleConnections
+                | Self::ToggleMinimap
                 | Self::ToggleFullscreen
                 | Self::Center
                 | Self::Pan(_)
@@ -151,6 +159,7 @@ pub struct App {
     pub(crate) hover: Option<Hex>,
     pub(crate) journeys: Option<Journeys>,
     pub(crate) walk: Option<Walk>,
+    minimap: Minimap,
     camera: Camera,
     map_area: Rect,
     pending: Option<Pending>,
@@ -207,6 +216,7 @@ impl App {
             hover: None,
             journeys: None,
             walk: None,
+            minimap: Minimap::default(),
             camera: Camera::at(start),
             map_area: Rect::ZERO,
             pending: None,
@@ -659,6 +669,21 @@ impl App {
         }
     }
 
+    fn leap(&mut self, columns: i32, rows: i32) {
+        let along = |from: u16, by: i32| i32::from(from) + by * LEAP;
+        self.jump(camera::nearest(
+            along(self.cursor.column, columns),
+            along(self.cursor.row, rows),
+            self.view.observation.map.size,
+        ));
+    }
+
+    fn jump(&mut self, hex: Hex) {
+        self.cursor = hex;
+        self.hover = None;
+        self.camera.look_at(hex, &self.sheet());
+    }
+
     pub(crate) fn standing(&self) -> Option<Standing> {
         let unit = self.selected_unit()?;
         self.view.standing.get(&unit.id).copied()
@@ -893,6 +918,8 @@ impl App {
             }),
             Action::Press(hex) => self.press(hex),
             Action::Step(columns, rows) => self.step(columns, rows),
+            Action::Leap(columns, rows) => self.leap(columns, rows),
+            Action::Jump(hex) => self.jump(hex),
             Action::MoveTo(hex) => self.move_to(hex),
             Action::Improve(chosen) => self.improve(chosen),
             Action::Found => {
@@ -955,6 +982,7 @@ impl App {
             }
             Action::ToggleYields => self.show_yields = !self.show_yields,
             Action::ToggleConnections => self.show_connections = !self.show_connections,
+            Action::ToggleMinimap => self.minimap.toggle(),
             Action::ToggleFullscreen => {
                 let full = ctx.input(|input| input.viewport().fullscreen == Some(true));
                 ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!full));
@@ -993,24 +1021,27 @@ impl App {
     }
 
     fn shortcut(&self, key: Key, modifiers: Modifiers, repeat: bool) -> Option<Action> {
+        let on_the_map = self.screen == Screen::Map && !self.had_focus;
+        let arrow = match key {
+            Key::ArrowLeft => Some((-1, 0)),
+            Key::ArrowRight => Some((1, 0)),
+            Key::ArrowUp => Some((0, -1)),
+            Key::ArrowDown => Some((0, 1)),
+            _ => None,
+        };
+        let arrow = arrow.filter(|_| on_the_map);
+        if modifiers.ctrl && !modifiers.alt && !modifiers.shift {
+            return arrow.map(|(columns, rows)| Action::Leap(columns, rows));
+        }
         if modifiers.ctrl || modifiers.alt || modifiers.command {
             return None;
         }
-        if self.screen == Screen::Map && !self.had_focus {
-            let arrow = match key {
-                Key::ArrowLeft => Some((-1, 0)),
-                Key::ArrowRight => Some((1, 0)),
-                Key::ArrowUp => Some((0, -1)),
-                Key::ArrowDown => Some((0, 1)),
-                _ => None,
-            };
-            if let Some((columns, rows)) = arrow {
-                return Some(if modifiers.shift {
-                    Action::Pan(vec2(columns as f32, rows as f32) * -PAN_STEP)
-                } else {
-                    Action::Step(columns, rows)
-                });
-            }
+        if let Some((columns, rows)) = arrow {
+            return Some(if modifiers.shift {
+                Action::Pan(vec2(columns as f32, rows as f32) * -PAN_STEP)
+            } else {
+                Action::Step(columns, rows)
+            });
         }
         match key {
             Key::Plus | Key::Equals => return Some(Action::Zoom(ZOOM_STEP)),
@@ -1055,6 +1086,7 @@ impl App {
         match key {
             Key::Space if !self.had_focus => Some(Action::Press(self.cursor)),
             Key::C => Some(Action::Center),
+            Key::V => Some(Action::ToggleMinimap),
             Key::M => Some(Action::MoveTo(self.cursor)),
             Key::F => Some(Action::Found),
             Key::I => Some(Action::Improve(None)),
@@ -1093,6 +1125,9 @@ impl App {
         };
         atlas::paint(&ui.painter_at(area), self.projection(), &scene, &mut moving);
         self.moving_tokens = moving;
+        let place = self.projection();
+        self.minimap
+            .show(&self.view, &place, self.cursor, ui, actions);
         screens::alerts(self, ui, area, actions);
     }
 

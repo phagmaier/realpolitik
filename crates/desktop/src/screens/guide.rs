@@ -16,16 +16,24 @@ const CONTROLS: [(&str, &str, &str); 16] = [
     ("Add to a city's queue", "Buttons", "1 to 9"),
     ("Work, release or buy a hex", "Buttons", "W or B"),
     ("Technology tree, event log", "Research button, Log", "T, L"),
-    ("Show yields or connections", "Yields, Connections", "Y, N"),
+    (
+        "Show yields, connections, minimap",
+        "Yields, Connections, Hide",
+        "Y, N, V",
+    ),
     (
         "Pan, center on the cursor",
         "Drag or two fingers",
         "Shift+arrows, C",
     ),
-    ("Zoom the map", "Wheel or pinch", "+ or −"),
+    ("Jump across the world", "Minimap", "Ctrl+arrows"),
+    (
+        "Zoom the map, the whole window",
+        "Wheel or pinch",
+        "+ or −, Ctrl with + or −",
+    ),
     ("Games, save or load quickly", "Games", "F10, F5, F9"),
     ("Settings, full screen", "Settings", "F2, F11"),
-    ("Larger or smaller interface", "", "Ctrl with + or −"),
 ];
 
 const SYMBOL_ROOM: f32 = 40.0;

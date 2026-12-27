@@ -20,6 +20,8 @@ pub const RULES: &str = include_str!("../../../../scenarios/rules/first-cities.j
 const OPENING: &str = include_str!("../../../../scenarios/rival.json");
 const LONGEST_TAB_WALK: usize = 60;
 const USUAL_STEP: f32 = 0.25;
+const MINIMAP_FRAME: f32 = 3.0;
+const MINIMAP_BUTTONS: [&str; 2] = ["Hide", "Minimap"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hands {
@@ -257,8 +259,11 @@ impl Table {
 
     pub fn painted(&self) -> Vec<(String, Rect)> {
         let texts = self.written().into_iter();
+        let texts = texts.map(|(text, rect)| (text.galley.text().to_owned(), rect));
         texts
-            .map(|(text, rect)| (text.galley.text().to_owned(), rect))
+            .filter(|(text, rect)| {
+                MINIMAP_BUTTONS.contains(&text.as_str()) || !self.is_under_the_minimap(*rect)
+            })
             .collect()
     }
 
@@ -272,12 +277,28 @@ impl Table {
         sizes.fold(f32::INFINITY, f32::min)
     }
 
+    pub fn minimap(&self) -> Option<Rect> {
+        let is_minimap = |node: &AccessKitNode| {
+            node.role() == Role::Canvas && node.label().as_deref() == Some("Minimap")
+        };
+        self.nodes(is_minimap).first().map(|&(_, rect)| rect)
+    }
+
+    pub fn is_under_the_minimap(&self, rect: Rect) -> bool {
+        let button = self.buttons().into_iter();
+        let button = button.filter(|(name, _)| name.ends_with(" the minimap"));
+        let picture = self.minimap().map(|rect| rect.expand(MINIMAP_FRAME));
+        let mut covers = button.map(|(_, rect)| rect).chain(picture);
+        covers.any(|cover| cover.intersects(rect))
+    }
+
     pub fn map_texts(&self) -> Vec<(String, Rect)> {
         let buttons = self.buttons();
         let area = self.app().projection().area;
         let mut texts = self.written();
         texts.retain(|(text, rect)| {
-            let covered = buttons.iter().any(|(_, over)| over.contains_rect(*rect));
+            let covered = buttons.iter().any(|(_, over)| over.contains_rect(*rect))
+                || self.is_under_the_minimap(*rect);
             area.contains_rect(*rect) && rect.width() > text.galley.rect.width() - 0.1 && !covered
         });
         let texts = texts.into_iter();

@@ -258,6 +258,7 @@ fn sixty_rounds_by_keyboard_match_the_headless_game() {
 #[test]
 fn clicks_pick_the_hex_under_the_pointer_at_every_zoom() {
     let mut table = opened("picking");
+    table.key(Key::V);
     for key in [
         Key::Num0,
         Key::Minus,

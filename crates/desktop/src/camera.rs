@@ -56,6 +56,14 @@ pub(crate) fn neighbor(hex: Hex, side: usize, size: MapSize) -> Option<Hex> {
     size.contains(hex).then_some(hex)
 }
 
+pub(crate) fn nearest(column: i32, row: i32, size: MapSize) -> Hex {
+    let within = |at: i32, count: u16| at.clamp(0, i32::from(count) - 1) as u16;
+    Hex {
+        column: within(column, size.columns.get()),
+        row: within(row, size.rows.get()),
+    }
+}
+
 impl Sheet {
     fn land(&self) -> Rect {
         let last = plane(Hex {
@@ -65,6 +73,21 @@ impl Sheet {
         let shifted = if self.size.rows.get() > 1 { 1.0 } else { 0.5 };
         let right = WIDTH * (f32::from(self.size.columns.get() - 1) + shifted);
         Rect::from_min_max(pos2(-WIDTH / 2.0, -1.0), pos2(right, last.y + 1.0))
+    }
+
+    pub(crate) fn miniature_size(&self) -> Vec2 {
+        let land = self.land().size();
+        land * (self.area.size() / land).min_elem()
+    }
+
+    pub(crate) fn miniature(&self) -> Projection {
+        let land = self.land();
+        Projection {
+            area: self.area,
+            radius: self.area.width() / land.width(),
+            land: self.area,
+            center: land.center().to_vec2(),
+        }
     }
 
     fn room(&self) -> Rect {
@@ -195,7 +218,26 @@ impl Projection {
         })
     }
 
+    pub(crate) fn frame_of(&self, view: &Projection) -> Rect {
+        let center = self.area.center() + (view.center - self.center) * self.radius;
+        Rect::from_center_size(center, view.area.size() * (self.radius / view.radius))
+    }
+
     pub fn hex_at(&self, at: Pos2, size: MapSize) -> Option<Hex> {
+        let (column, row) = self.position_at(at);
+        let hex = Hex {
+            column: u16::try_from(column).ok()?,
+            row: u16::try_from(row).ok()?,
+        };
+        size.contains(hex).then_some(hex)
+    }
+
+    pub(crate) fn nearest_hex(&self, at: Pos2, size: MapSize) -> Hex {
+        let (column, row) = self.position_at(at);
+        nearest(column, row, size)
+    }
+
+    fn position_at(&self, at: Pos2) -> (i32, i32) {
         let from_origin = (at - self.area.center()) / self.radius + self.center;
         let r = from_origin.y / ROW_STEP;
         let q = from_origin.x / WIDTH - r / 2.0;
@@ -208,11 +250,7 @@ impl Projection {
             row = -column - diagonal;
         }
         let (column, row) = (column as i32, row as i32);
-        let hex = Hex {
-            column: u16::try_from(column + row.div_euclid(2)).ok()?,
-            row: u16::try_from(row).ok()?,
-        };
-        size.contains(hex).then_some(hex)
+        (column + row.div_euclid(2), row)
     }
 
     pub(crate) fn hexes(&self, size: MapSize) -> impl Iterator<Item = Hex> + use<> {

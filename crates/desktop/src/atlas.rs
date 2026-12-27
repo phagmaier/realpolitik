@@ -14,6 +14,7 @@ use crate::app::Walk;
 use crate::banners;
 use crate::camera::{Projection, SIDES};
 use crate::citizens::Move;
+use crate::claims::Claims;
 use crate::desk::View;
 use crate::symbols::{self, Symbol};
 use crate::{theme, wording};
@@ -65,7 +66,7 @@ struct Atlas<'a> {
     painter: &'a Painter,
     place: Projection,
     scene: &'a Scene<'a>,
-    own_land: BTreeSet<Hex>,
+    claims: Claims<'a>,
 }
 
 pub(crate) fn paint(
@@ -75,12 +76,11 @@ pub(crate) fn paint(
     moving: &mut Vec<(UnitId, Pos2, f32)>,
 ) {
     moving.clear();
-    let cities = scene.view.observation.cities.iter();
     let atlas = Atlas {
         painter,
         place,
         scene,
-        own_land: cities.flat_map(|city| city.territory.clone()).collect(),
+        claims: Claims::known_to(scene.view),
     };
     let headings = atlas.headings();
     let banners: Vec<_> = banners::all(scene.view, scene.show_connections).collect();
